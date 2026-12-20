@@ -13,7 +13,9 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint .",
-    "inspect": "node tools/inspect.ts"
+    "inspect": "node tools/inspect.ts",
+    "map": "node tools/map.ts",
+    "tiles": "node tools/tiles.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

@@ -3,13 +3,36 @@
 *A new engine for SSI's 1985 tactical fantasy role-playing game, in TypeScript, for the browser and later the
 desktop. Like OpenMW for Morrowind, it ships none of the game: it plays your own copy.*
 
-**Status: early.** The engine reads the game's disks. It does not play it yet.
+**Status: early.** The engine reads the game's files. It does not play it yet.
+
+## Which copies it plays
+
+Any of them. The aim is one engine that takes whichever version you own:
+
+| Version | What it reads | Reader |
+|---|---|---|
+| **DOS** (likely the most common, e.g. GOG's) | The game's loose files | `web/src/data/dosFiles.ts` |
+| **Atari ST** | The two `.st` disk images | `web/src/data/atariSt.ts` |
+| **C64, disks** | The two `.d64` disk images | `web/src/data/d64.ts` |
+| **C64, cartridge** | The EasyFlash `.crt` image | `web/src/data/easyflash.ts` |
+
+**Best of all worlds.** The engine is meant to be the best of every version combined, so that whichever copy you have,
+you get the same best experience: nothing in the game's rules, screens or features may depend on which version the
+data came from. Where one version holds something another lacks, the engine fills the gap from the rest of the files
+it is given, or makes it itself; where you own several versions, it uses what each does best. None of the original
+data is shipped either way.
 
 ## What works today
 
-- Reading the Atari ST disk images (`web/src/data/atariSt.ts`): the FAT12 file system, folders included.
-- Reading the C64 EasyFlash cartridge image (`web/src/data/easyflash.ts`): its CHIP packets, by bank.
-- `npm run inspect` lists everything found on your disks and cartridge.
+- Reading all four kinds of media above, and telling which versions a folder holds (`web/src/data/files.ts`).
+- Reading the seven 30 by 30 maps and encounter tables from DOS, Atari ST and C64 into one common model
+  (`web/src/data/load.ts`, `web/src/game/model.ts`). The three agree cell for cell on the maps; where they differ
+  (three encounter cells), the loader notes it, and the encounter tables follow the most complete copy (DOS first).
+- Reading the 16 by 16 tile pictures from the DOS and Atari ST shape files (`web/src/data/shapes.ts`) and the outdoor
+  terrain table that links the maps' tile numbers to them (`web/src/data/terrain.ts`). With them, `npm run map` draws
+  the seven maps in their real tiles.
+- `npm run inspect` lists everything found, per version; `npm run map -- 1` draws a map; and
+  `npm run tiles -- atari-st OUT` or `npm run tiles -- dos char` draws a set of tile pictures.
 - The file formats found so far are written down in [docs/file-formats.md](docs/file-formats.md).
 
 ## Where it is going
@@ -18,14 +41,16 @@ The aim follows the [Ultima V engine](https://github.com/synthwave-pixel/ultima5
 original game, played the way a modern player expects, without giving up what made it itself.
 
 - **Ship none of the game.** Every map, picture, word and table is read from the player's own files.
+- **One game, whichever copy.** The versions are read into one common model, so the rules and the screens never know
+  which one they came from.
 - **Keep the original one setting away.** Changes to the rules are options, with the original as a choice.
 - **A controller is enough.** Every choice can be made with a d-pad and two buttons.
 - **Measure before changing.** The rules are worked out from the game's own code and data, and tested against them.
 
 ## Your copy of the game
 
-Put your Atari ST disk images (`.st`) and, optionally, the C64 EasyFlash cartridge (`.crt`) in
-`gamedata/wizardscrown/`. [gamedata/README.md](gamedata/README.md) has the details.
+Put your copy in `gamedata/wizardscrown/`: the DOS files in a folder (`DOS/`), and/or the Atari ST disk images (`.st`),
+the C64 disk images (`.d64`) or the C64 EasyFlash cartridge (`.crt`). [gamedata/README.md](gamedata/README.md) has the details.
 
 ## Building
 

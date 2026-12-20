@@ -11,6 +11,9 @@ gamedata/*
 # The player's own disk images and cartridge, as first dropped into the project
 /src/
 
+# Map renders (npm run map)
+web/map-*.png
+
 # Tools' working folders
 .playwright-mcp/
 
@@ -23,3 +26,5 @@ AGENTS.md
 *.zip
 *.st
 *.crt
+
+web/tiles-*.png

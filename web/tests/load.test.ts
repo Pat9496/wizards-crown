@@ -1,0 +1,30 @@
+import { describe, expect, it } from 'vitest';
+import { findImages, versions } from '../src/data/files.ts';
+import { loadGameData } from '../src/data/load.ts';
+import { GRID_CELLS, MAP_COUNT } from '../src/game/model.ts';
+
+describe('loadGameData', () => {
+  const images = findImages();
+  const data = loadGameData(images);
+  it('reads the seven maps and encounter tables', () => {
+    expect(data.versions).toEqual(versions(images).filter((v) => v !== 'c64-cartridge'));
+    expect(data.maps.length).toBe(MAP_COUNT);
+    expect(data.encounters.length).toBe(MAP_COUNT);
+    for (const m of data.maps) expect(m.tiles.length).toBe(GRID_CELLS);
+  });
+  it('finds every version agreeing on the maps', () => {
+    expect(data.differences.filter((d) => d.kind === 'map')).toEqual([]);
+  });
+  it('finds each map marked on exactly two cells, except 0 and 3', () => {
+    expect(data.maps.map((m) => m.marked.reduce((a, b) => a + b, 0))).toEqual([0, 2, 2, 0, 2, 2, 2]);
+  });
+  it('finds DOS differing from Atari ST and C64 on three cells of one encounter table, and takes the DOS values', () => {
+    if (data.versions.length < 3) return;
+    expect(data.differences.map((d) => [d.kind, d.index, d.cell, d.chosen])).toEqual([
+      ['encounter', 1, 23, 19],
+      ['encounter', 1, 567, 31],
+      ['encounter', 1, 763, 33],
+    ]);
+    expect(data.encounters[1][567]).toBe(31);
+  });
+});

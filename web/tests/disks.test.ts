@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { cartridge, dataDisk, programDisk } from './helpers.ts';
+import { atariTileSet, dosTileSet } from '../src/data/shapes.ts';
+import { c64Disks, cartridge, dataDisk, dosFiles, gameImages, programDisk } from './helpers.ts';
 
 describe("Wizard's Crown, Atari ST program disk", () => {
   const disk = programDisk();
@@ -32,5 +33,52 @@ describe("Wizard's Crown, C64 EasyFlash cartridge", () => {
     expect(crt.name).toBe('EasyFlash');
     expect(crt.chips.length).toBe(59);
     expect(crt.banks().length).toBeGreaterThan(0);
+  });
+});
+
+describe("Wizard's Crown, DOS files", () => {
+  const files = dosFiles();
+  it('holds the program, the maps and the encounter tables', () => {
+    expect(files.read('wc.exe').length).toBe(185894);
+    expect(files.read('wiz.exe').length).toBe(6772);
+    for (const n of [0, 1, 2, 3, 4, 5, 6]) {
+      expect(files.read(`map${n}`).length).toBe(901);
+      expect(files.read(`enc${n}`).length).toBe(901);
+    }
+  });
+});
+
+describe("Wizard's Crown, C64 disks", () => {
+  const disks = c64Disks();
+  it('are the two game disks', () => {
+    expect(disks.map((d) => d.name)).toEqual(['DISK1', 'DISK2']);
+    expect(disks.map((d) => d.entries.length)).toEqual([27, 41]);
+  });
+  it('read every file to a whole number of blocks', () => {
+    for (const disk of disks)
+      for (const entry of disk.entries) {
+        const size = disk.read(entry.name).length;
+        expect(size).toBeGreaterThan((entry.blocks - 1) * 254);
+        expect(size).toBeLessThanOrEqual(entry.blocks * 254);
+      }
+  });
+  it('hold maps of 900 bytes behind a 2-byte load address', () => {
+    expect(disks[0].read('MAP0').length).toBe(902);
+  });
+});
+
+describe("Wizard's Crown, tile sets", () => {
+  it('decode in every version, within their palettes', () => {
+    const images = gameImages();
+    if (images.data) {
+      const st = dataDisk();
+      for (const name of ['OUT', 'DUN', 'ALT', 'CHAR']) {
+        const set = atariTileSet(st.read(`WIZARD.DAT/${name}.SHP`));
+        expect(set.palette[0]).toEqual([0, 0, 0]);
+        for (const tile of set.tiles) expect(Math.max(...tile)).toBeLessThan(set.palette.length);
+      }
+    }
+    if (images.dos)
+      for (const name of ['town', 'char', 'alt', 'add', 'bat']) expect(dosTileSet(images.dos.read(`${name}shp.ds3`)).tiles.length).toBe(64);
   });
 });

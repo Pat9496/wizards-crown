@@ -1,13 +1,13 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
+import { findImages, versions } from './src/data/files.ts';
 
 const GAMEDATA = fileURLToPath(new URL('../gamedata/wizardscrown', import.meta.url));
-const SRC = fileURLToPath(new URL('../src', import.meta.url));
 
 function hasImages(): boolean {
-  return [GAMEDATA, SRC].some((dir) => existsSync(dir) && readdirSync(dir).some((f) => f.toLowerCase().endsWith('.st')));
+  return versions(findImages()).length > 0;
 }
 
 function tests(mode: string): string[] {
@@ -20,7 +20,7 @@ function tests(mode: string): string[] {
     console.error(
       [
         '',
-        `The tests need your copy of Wizard's Crown (the Atari ST disk images and the C64 cartridge) in ${GAMEDATA}`,
+        `The tests need your copy of Wizard's Crown (the DOS files, the Atari ST disk images, the C64 disk images or the C64 cartridge) in ${GAMEDATA}`,
         'Without it, `npm run test:nodata` runs the tests that need no game files.',
         '',
       ].join('\n'),

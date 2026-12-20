@@ -1,10 +1,10 @@
 import { writeFileSync } from 'node:fs';
 import { findImages } from '../src/data/files.ts';
-import { outdoorTileSets } from '../src/data/tilesets.ts';
+import { dungeonTileSets, outdoorTileSets } from '../src/data/tilesets.ts';
 import { MAP_PIXELS, renderMap } from '../src/ui/render.ts';
 import { png } from './png.ts';
 import { loadGameData } from '../src/data/load.ts';
-import { GRID_SIZE, MAP_COUNT } from '../src/game/model.ts';
+import { DUNGEON_COUNT, GRID_SIZE, MAP_COUNT } from '../src/game/model.ts';
 
 const CELL = 16;
 
@@ -23,22 +23,26 @@ function colour(tile: number): [number, number, number] {
   return [Math.round(r * level), Math.round(g * level), Math.round(b * level)];
 }
 
-const index = Number(process.argv[2]);
-const out = process.argv[3] ?? `map-${process.argv[2]}.png`;
-if (!Number.isInteger(index) || index < 0 || index >= MAP_COUNT) {
-  console.error(`Usage: npm run map -- <0-${MAP_COUNT - 1}> [output.png]`);
+const which = process.argv[2] ?? '';
+const dungeon = /^[A-La-l]$/.test(which);
+const index = dungeon ? which.toUpperCase().charCodeAt(0) - 65 : Number(which);
+const out = process.argv[3] ?? `map-${which}.png`;
+const wanted = process.argv[4];
+if (!Number.isInteger(index) || index < 0 || index >= (dungeon ? DUNGEON_COUNT : MAP_COUNT)) {
+  console.error(`Usage: npm run map -- <0-${MAP_COUNT - 1}|A-L> [output.png] [atari-st|c64|dos]`);
   process.exit(1);
 }
 const images = findImages();
 const data = loadGameData(images);
-const tiles = outdoorTileSets(images)[0];
-const map = data.maps[index];
+const looks = dungeon ? dungeonTileSets(images) : outdoorTileSets(images);
+const tiles = looks.find((l) => l.version === wanted) ?? looks[0];
+const map = dungeon ? data.dungeons[index].map : data.maps[index];
 if (tiles) {
   const rgba = renderMap(map, tiles);
   const rgb = new Uint8Array(MAP_PIXELS * MAP_PIXELS * 3);
   for (let i = 0; i < MAP_PIXELS * MAP_PIXELS; i++) rgb.set(rgba.subarray(i * 4, i * 4 + 3), i * 3);
   writeFileSync(out, png(MAP_PIXELS, MAP_PIXELS, rgb));
-  console.log(`Wrote ${out}: map ${index} with ${tiles.label} tiles`);
+  console.log(`Wrote ${out}: ${dungeon ? 'dungeon ' + which.toUpperCase() : 'map ' + index} with ${tiles.label} tiles`);
 } else {
   const size = GRID_SIZE * CELL;
   const rgb = new Uint8Array(size * size * 3);

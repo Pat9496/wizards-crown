@@ -132,13 +132,27 @@ Each table has 128 entries, one per tile number. `web/src/data/terrain.ts` reads
 
 - **Outdoor.** `OUT.TER` and `outterr.dst` agree for tile numbers 0 to 81, the ones the maps use. Past 81 the ST's entries
   are zero and DOS's are leftover bytes, so the reader ignores them. In `OUT.TER` the attribute bytes are all zero.
-- **Dungeon and battle.** `DUN.TER` and `batterr.dst` are the same idea with attributes, but they differ in a few shape
-  numbers (the first is 13 in the ST, 12 in DOS), so their pairing is not understood yet.
+- **Dungeon and battle.** `DUN.TER` and `batterr.dst` are the same idea with attributes. The ST's shape numbers are the
+  DOS's plus one, because its tile set has an extra tile inserted, so each version has to be drawn with its own set and
+  table. `web/src/data/terrain.ts` reads 127 entries (`DUNGEON_TERRAIN_USED`). Tile numbers 64 and up mostly name a filler
+  shape, and in DOS those from 120 are garbage, so the renderer draws a blank for a shape number outside the set.
 - **C64.** `CROWN.INIT` on the cartridge (639 bytes): the outdoor table is 1 byte a tile number at offset `$180`, and its 82
   entries equal the Atari ST's. `INN.INIT` and `MON.INIT` hold tables of the same kind from the same offset (the inn's and
-  the battlefield's); only the first 33 entries of `INN.INIT` match the outdoor one.
+  the battlefield's); only the first 33 entries of `INN.INIT` match the outdoor one. `MON.INIT` equals DOS's
+  `batterr.dst` in 126 of 127 entries.
 - **Inn.** `innter.dst` (108 bytes, 27 entries of 4 bytes) starts with shape numbers 0, 1, 2, 3 like `OUT.TER`, so it is probably
   the inn's table; it has not been checked further.
+
+## Dungeon maps
+
+Twelve dungeons, A to L, each a 30 by 30 grid in the same layout as the outdoor maps with tile numbers up to 126:
+`dmapa.src` to `dmapl.src` (DOS), `DUNXMAP.A` to `DUNXMAP.L` (ST) and `DUNMAP A` to `DUNMAP L` (C64). They are drawn with
+the battle tile sets: `DUN.SHP` (ST), `batshp.ds3` (DOS), `CHAR.SET` with `BATTLE.SHAPE` (C64).
+
+D to K are identical in all versions. The others differ, in cells: A, ST and DOS 7, DOS and C64 disk 671, DOS and C64
+cartridge 6; B, ST and DOS 64, DOS and C64 disk 64, DOS and cartridge 4; C, the ST, DOS and C64 disk agree and the
+cartridge differs in 566; L, ST and cartridge agree, DOS and disk agree, and the two pairs differ in 5. The model keeps
+every version's map, DOS first by default.
 
 ## DOS files
 

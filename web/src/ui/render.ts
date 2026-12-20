@@ -1,9 +1,10 @@
 import { GRID_SIZE, type MapData } from '../game/model.ts';
-import type { OutdoorTiles } from '../data/tilesets.ts';
+import type { MapTiles } from '../data/tilesets.ts';
 import { TILE_SIZE } from '../data/shapes.ts';
 
 export const MAP_PIXELS = GRID_SIZE * TILE_SIZE;
 const NO_ENCOUNTER = 255;
+const BLANK = new Uint8Array(TILE_SIZE * TILE_SIZE);
 const ZONE_ALPHA = 0.45;
 
 export interface RenderOptions {
@@ -25,12 +26,12 @@ function zoneColour(group: number): [number, number, number] {
   return [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)];
 }
 
-export function renderMap(map: MapData, tiles: OutdoorTiles, options: RenderOptions = {}): Uint8ClampedArray {
+export function renderMap(map: MapData, tiles: MapTiles, options: RenderOptions = {}): Uint8ClampedArray {
   const rgba = new Uint8ClampedArray(MAP_PIXELS * MAP_PIXELS * 4);
   for (let y = 0; y < MAP_PIXELS; y++)
     for (let x = 0; x < MAP_PIXELS; x++) {
       const cell = Math.floor(y / TILE_SIZE) * GRID_SIZE + Math.floor(x / TILE_SIZE);
-      const shape = tiles.set.tiles[tiles.shapes[map.tiles[cell]]];
+      const shape: Uint8Array = tiles.set.tiles[tiles.shapes[map.tiles[cell]]] ?? BLANK;
       let [r, g, b] = tiles.set.palette[shape[(y % TILE_SIZE) * TILE_SIZE + (x % TILE_SIZE)]];
       const group = options.encounters?.[cell];
       if (group !== undefined && group !== NO_ENCOUNTER) {

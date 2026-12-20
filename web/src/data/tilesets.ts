@@ -2,17 +2,24 @@ import { AtariStDisk } from './atariSt.ts';
 import { c64Files } from './c64.ts';
 import type { GameImages, Version } from './images.ts';
 import { atariTileSet, c64TileSet, dosTileSet, type TileSet } from './shapes.ts';
-import { atariOutdoorShapes, c64OutdoorShapes, dosOutdoorShapes } from './terrain.ts';
+import {
+  atariDungeonShapes,
+  atariOutdoorShapes,
+  c64DungeonShapes,
+  c64OutdoorShapes,
+  dosDungeonShapes,
+  dosOutdoorShapes,
+} from './terrain.ts';
 
-export interface OutdoorTiles {
+export interface MapTiles {
   version: Version;
   label: string;
   set: TileSet;
   shapes: Uint8Array;
 }
 
-export function outdoorTileSets(images: GameImages): OutdoorTiles[] {
-  const out: OutdoorTiles[] = [];
+export function outdoorTileSets(images: GameImages): MapTiles[] {
+  const out: MapTiles[] = [];
   if (images.data) {
     const disk = new AtariStDisk(images.data);
     out.push({
@@ -32,8 +39,29 @@ export function outdoorTileSets(images: GameImages): OutdoorTiles[] {
   return out;
 }
 
-export function plainTiles(): OutdoorTiles {
-  const count = 82;
+export function dungeonTileSets(images: GameImages): MapTiles[] {
+  const out: MapTiles[] = [];
+  if (images.data) {
+    const disk = new AtariStDisk(images.data);
+    out.push({
+      version: 'atari-st',
+      label: 'Atari ST',
+      set: atariTileSet(disk.read('WIZARD.DAT/DUN.SHP')),
+      shapes: atariDungeonShapes(disk),
+    });
+  }
+  const c64 = c64Files(images);
+  const glyphs = c64?.readFromCartridge('CHAR.SET');
+  const shapes = c64?.readFromCartridge('BATTLE.SHAPE');
+  if (c64 && glyphs && shapes && c64.readFromCartridge('MON.INIT'))
+    out.push({ version: 'c64', label: 'Commodore 64', set: c64TileSet(glyphs, shapes), shapes: c64DungeonShapes(c64) });
+  if (images.dos)
+    out.push({ version: 'dos', label: 'DOS', set: dosTileSet(images.dos.read('batshp.ds3')), shapes: dosDungeonShapes(images.dos) });
+  return out;
+}
+
+export function plainTiles(): MapTiles {
+  const count = 127;
   const palette: [number, number, number][] = [];
   const tiles: Uint8Array[] = [];
   for (let n = 0; n < count; n++) {

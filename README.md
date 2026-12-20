@@ -26,7 +26,7 @@ data is shipped either way.
 
 - **A map viewer in the browser** (`npm run dev` in `web/`). On the first visit it asks for your game files: the DOS
   folder, the Atari ST disk images, the C64 disk images or cartridge, or a `.zip` of them, picked as files or as a
-  folder or dropped on the page. They stay in your browser's storage and are not uploaded. It draws the seven maps with
+  folder or dropped on the page. They stay in your browser's storage and are not uploaded. It draws the seven maps and the twelve dungeons with
   the tile pictures of whichever versions you have (Atari ST, C64 or DOS, to choose between), and can show the encounter
   zones and the marked squares and read out any square under the pointer. Left and right arrow keys change map.
 
@@ -44,7 +44,7 @@ data is shipped either way.
 - Reading the 16 by 16 tile pictures from the DOS and Atari ST shape files (`web/src/data/shapes.ts`) and the outdoor
   terrain table that links the maps' tile numbers to them (`web/src/data/terrain.ts`). With them, `npm run map` draws
   the seven maps in their real tiles.
-- `npm run inspect` lists everything found, per version; `npm run map -- 1` draws a map; and
+- `npm run inspect` lists everything found, per version; `npm run map -- 1` draws a map (`npm run map -- D` a dungeon); and
   `npm run tiles -- atari-st OUT` or `npm run tiles -- dos char` draws a set of tile pictures.
 - The file formats found so far are written down in [docs/file-formats.md](docs/file-formats.md).
 

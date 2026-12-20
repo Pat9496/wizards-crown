@@ -18,8 +18,7 @@ function split(values: ArrayLike<number>, markBit: number, tileMask: number): Ma
 }
 
 export function dosMap(raw: Uint8Array): MapData {
-  if (raw.length !== GRID_CELLS + 1 || raw[GRID_CELLS] !== DOS_END_OF_FILE)
-    throw new Error('A DOS map is 900 bytes and an end-of-file mark');
+  if (raw.length !== GRID_CELLS + 1) throw new Error('A DOS map is 900 bytes and a last byte');
   return split(raw, MARK_BIT, TILE_MASK);
 }
 

@@ -6,9 +6,11 @@ import { atariScreen, c64Screen, dosScreen } from './screens.ts';
 import { atariItems, c64Items, dosItems, ITEM_COUNT, type ItemRecord } from './items.ts';
 import { atariMonsters, c64Monsters, dosMonsters, MONSTER_COUNT, type MonsterRecord } from './monsters.ts';
 import {
+  DUNGEON_COUNT,
   GRID_CELLS,
   MAP_COUNT,
   type Difference,
+  type Dungeon,
   type GameData,
   type MapData,
   type Item,
@@ -111,6 +113,14 @@ export function loadGameData(images: GameImages): GameData {
     for (const v of found) if (itemTables[v]) variants[v] = itemTables[v][k]!;
     return { ...variants[found.find((v) => variants[v])!]!, variants };
   });
+  const dungeons: Dungeon[] = Array.from({ length: DUNGEON_COUNT }, (_, d) => {
+    const letter = String.fromCharCode(65 + d);
+    const variants: Dungeon['variants'] = {};
+    if (images.dos) variants.dos = dosMap(images.dos.read(`dmap${letter.toLowerCase()}.src`));
+    if (st && found.includes('atari-st')) variants['atari-st'] = atariMap(st.read(`${ST_FOLDER}/DUNXMAP.${letter}`));
+    if (c64?.exists(`DUNMAP ${letter}`)) variants.c64 = c64Map(c64.read(`DUNMAP ${letter}`));
+    return { map: variants[found.find((v) => variants[v])!]!, variants };
+  });
   return {
     versions: found,
     maps: Array.from({ length: MAP_COUNT }, (_, n) => ({
@@ -122,5 +132,6 @@ export function loadGameData(images: GameImages): GameData {
     messages,
     monsters,
     items,
+    dungeons,
   };
 }

@@ -28,6 +28,55 @@ the maps, which agree everywhere, are decided by majority.
 `npm run map -- <0-6>` draws a map as coloured squares (one colour per tile number, the marked cells white) until the
 tile pictures are decoded.
 
+## Encounter zones and groups (DOS)
+
+Read from the DOS program (`wc.exe`, routine at image offset `0xF5C0`) and checked against the files.
+
+- **`encount.dat` in the other versions:** the same 648 bytes sit byte for byte in the Atari ST's `WIZARD.DAT/MONSTBLS.DAT`
+  at offset `0x51` and in the C64's `MONSTER` at file offset `0xE07` (the disk copy; the cartridge copy is 2 bytes earlier).
+- **`e000e104.dat` in the other versions:** not found in the Atari ST files. The C64's `INN` holds it as a packed stream of 596
+  bytes that starts at file offset `0x4458` on disk (`0x4454` on the cartridge). Each record is its count byte, its fixed
+  byte and its entries (count plus one of them), except that the entry is left out when the record has just one and it is
+  `0`, and the records 35 and 47, which are all zero in DOS, are the single byte `0xEA`. Unpacked this way it equals the DOS
+  file except for one entry: record 17 has `83 83 13` on the C64 and `83 13 13` in DOS, so its second entry is a monster
+  group (3) on the C64 and the event 19 in DOS. Nothing reads this table in the engine yet, so which value it takes is still to be decided.
+- `e000e104.dat` (2,100 bytes) is 105 records of 20 bytes, one for each number an encounter cell can hold (0 to 104). In a
+  record, byte 0 is the number of entries minus one, byte 1 is a single fixed entry (`0` for none) that the program uses
+  instead of a random pick in some calls, and the entries follow from byte 2. The program picks one entry at random.
+  - An entry with its top bit set is a monster group: its low 7 bits are a record number in `encount.dat`. The highest one used
+    is `0xD0`, record 80, which is the last of the 81 records in that file.
+  - An entry without the top bit is an event, not a fight. The program sends it to a switch at image offset `0xF772`
+    (values 0 to 30, nothing above), and what each one does follows from the text its routine shows:
+
+    | Event | Place or scene |
+    |---|---|
+    | 0 | The Crossed Swords Inn |
+    | 1, 12, 15, 17 | Taverns: The Bluebird Tavern, The Unicorn's Horn, The Charging Bull, The Cloak and Dagger |
+    | 2 | The Alchemist laboratory |
+    | 3 | A temple |
+    | 4 | The market square, where a caravan merchant offers goods |
+    | 5 | The Armory |
+    | 6 | The Moneychanger |
+    | 7, 8, 9, 11 | Shops: one routine called with 2, 7, 8, 9 and 11 ("A shop, here sells ...") |
+    | 13 | A routine that shows no text of its own; not yet identified |
+    | 14 | The Town Mayor, with the reward for clearing something out |
+    | 16, 21, 25, 26 | The Rusty Nail, A Ruined Building, A Mansion, The Palace: each sets the program's dungeon selector (`DS:[0x7311]` to `0x81`, `0x82`, `0x84`, `0x87`) and returns 4, so they look like ways into dungeons; not confirmed |
+    | 18 | A shop where an item is bought |
+    | 19 | Merchants with guards, who turn out to be brigands |
+    | 20 | The crowds in a square |
+    | 22 | Thugs chasing a girl, who names a mansion to the northeast |
+    | 23 | The Lord of the Manor, with a magic sword as reward |
+    | 24 | Old weapons and equipment among bones |
+    | 27 | The Wizard's Shop, which improves a magical item |
+    | 28, 29 | A magic gate that asks for a spoken word (the words in the program are "Breakfast" and "Robin") |
+    | 30 | The temple's magical front door, with a guard word |
+  - Byte 1 is non-zero in records 1 to 12, 18, 19, 22 to 26, 29, 49, 60, 61, 71, 87, 93 and 103; records 24 and 60 also have
+    random entries. Records 0, 35, 47 and 95 are all zero.
+- `encount.dat` (648 bytes) is 81 records of 8 bytes: four monster numbers (an index into the monster table, `255` for an
+  empty slot; the highest is 73) followed by four numbers, one per slot. The program reads a record by seeking to
+  `record * 8`. The second four numbers run from 0 to 10; they are probably how many of that monster appear, which is not
+  confirmed.
+
 ## Tile pictures (DOS and Atari ST)
 
 A shape file holds 64 tiles of 16 by 16 pixels, `web/src/data/shapes.ts` reads them. Checked by drawing them: the
@@ -238,13 +287,14 @@ The GOG copy, 93 loose files in one folder, read by `web/src/data/dosFiles.ts`. 
 |---|---|
 | `wc.exe` (185,894), `wiz.exe` (6,772), `wiz-p.exe` (3,249) | MS-DOS executables (`MZ`). `wc.exe` is the largest and probably the game. |
 | `map0` to `map6` | 901 bytes each. The ST's `MAP.0` to `MAP.6` are 1,800. |
-| `enc0` to `enc6`, `encount.dat` | 901 bytes each, and 648. Encounter tables. |
+| `enc0` to `enc6`, `encount.dat` | 901 bytes each, and 648. Encounter tables, and the monster groups they lead to. |
 | `ddata.src` to `ddatl.src`, `dmapa.src` to `dmapl.src`, `hardataa.src` to `hardatal.src` | Per-dungeon data, maps and hard-mode data (A to L). |
 | `dunaptab.msg` to `dunlptab.msg` | Per-dungeon message tables. |
 | `dunmess.src`, `dunmess2.src`, `dunmess3.src`, `dunmaze.src`, `fm1.src` to `fm3.src`, `innmap.src`, `qstn.src` | Dungeon messages, maze, and other `.src` data. |
 | `addshp.ds3`, `altshp.ds3`, `batshp.ds3`, `charshp.ds3`, `townshp.ds3` | 4,097 bytes each. Shape sets. |
 | `batterr.dst`, `innter.dst`, `outterr.dst`, `party1.dst`, `party2.dst` | Terrain and party data. |
-| `conver.wcr`, `monsrec.dat`, `e000e104.dat` | *unknown* |
+| `e000e104.dat` | 2,100 bytes. Entries for each encounter number (see above). |
+| `conver.wcr`, `monsrec.dat` | *unknown* |
 | `goggame-*` | GOG's installer metadata, not game data. |
 
 Roles are guessed from names and sizes; nothing here is confirmed yet.

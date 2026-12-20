@@ -73,3 +73,21 @@ Found so far: five arrays of 105 bytes in the data group at `0x338A`, `0x33F3`, 
 each tile number up to 104, are read by the routine at image offset `0xF5C0` to `0xF720`, which looks up a map square (the map
 pointer is at `0x7BEB`, a tile's high bit stops it) and keeps a counter per tile at `0x7BED`. The arrays set limits and
 step sizes for that counter. What the counter is for (it may be a resource that wears down and grows back) is not yet known.
+
+A far call written as segment `S` and offset `O` lies at image offset `S * 16 + O` when the tool's unrelocated segment values are
+used as they stand (for example `0x0EF1:0x0002` is image offset `0xEF12`); this held for the routines below.
+
+The command loop for the maps is at image offset `0xEF12`. It reads a key, looks it up in a table of key and target pairs (`S`,
+`M`, `C` in both cases) and sends every other key to the movement routine at `0xF1DC`. The party position is a byte pair at
+`DS:[0x6DEC]`, `DS:[0x6DED]`; the map number at `DS:[0x6DE8]` follows from it as `(y / 30) * 2 + x / 30 + 1`, with 0 used for the
+walled city. A map square is read by the routine at `0x08B0` and `0x08DD`: the whole byte goes to `DS:[0x7B66]` and the byte
+without its high bit to `DS:[0x7B44]`.
+
+In the movement routine at `0xF393` the square the party tries to enter is blocked when its tile number (high bit removed) is
+below 8 and not 5, and also when it is 43 or 59; every other tile lets the party move. On the walled city map the tiles 0 to 7
+are the wall and gate pieces, 5 is a gate and 24 is open ground, which fits. What tiles 43 and 59 are is not known. The terrain
+attribute tables do not follow this rule (open ground has attribute 0, wall pieces 2 or 50), so their meaning is still open.
+
+The routine at `0xF5C0` turns the encounter cell under the party into a fight or an event: it picks an entry from the 20-byte
+record of `e000e104.dat` (the buffer at `DS:[0x82BA]`), and an entry with its top bit set is a record number for `encount.dat`
+(opened at image offset `0x12C03`, read as 8 bytes at `record * 8`). The record layouts are in `file-formats.md`.

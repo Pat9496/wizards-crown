@@ -55,6 +55,7 @@ it. DOS is the first to support well, being the most common copy.
 | `web/src/data/monsters.ts` | Reads the 76 monster records of each version (DOS `monsrec.dat`, ST `MONSTBLS.DAT`, C64 `MONSTER`). |
 | `web/src/data/screens.ts` | Reads the 24 by 40 text screens of each version (DOS Apple II page, C64 screen codes, ST lines). |
 | `web/src/data/shapes.ts`, `web/src/data/terrain.ts` | Read the 16 by 16 tile pictures of the DOS and Atari ST shape files, and the terrain table linking tile numbers to them. |
+| `web/src/game/world.ts` | The outdoor world: the six maps as one 60 by 90 grid, the walled city, and one step of the party with the passability rule found in the DOS program. |
 | `web/src/data/files.ts` | Node only: finds the player's copy in `gamedata/wizardscrown/` and `src/` (the tests and tools use it). The browser uses `images.ts` instead. |
 | `web/tests/` | The tests (vitest, in Node). `synthetic.test.ts` needs no game files; `disks.test.ts` reads yours. |
 | `web/tools/` | Command-line tools. |

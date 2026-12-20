@@ -1,8 +1,16 @@
 import { loadGameData } from '../data/load.ts';
 import type { GameImages, Version } from '../data/images.ts';
-import { dungeonTileSets, outdoorTileSets, plainTiles, type MapTiles } from '../data/tilesets.ts';
-import { DUNGEON_COUNT, GRID_SIZE, MAP_COUNT, type MapData } from '../game/model.ts';
-import { MAP_PIXELS, renderMap } from './render.ts';
+import {
+  alternateTileSets,
+  characterTileSets,
+  dungeonTileSets,
+  outdoorTileSets,
+  plainTiles,
+  type FigureTiles,
+  type MapTiles,
+} from '../data/tilesets.ts';
+import { DUNGEON_COUNT, GRID_SIZE, itemRecord, MAP_COUNT, monsterStats, type MapData } from '../game/model.ts';
+import { MAP_PIXELS, renderMap, renderSheet, SHEET_PIXELS } from './render.ts';
 
 const VERSION_NAMES: Record<Version, string> = { dos: 'DOS', 'atari-st': 'Atari ST', c64: 'Commodore 64' };
 
@@ -173,6 +181,76 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     }
   };
 
+  const figureSets: Record<string, FigureTiles[]> = {
+    character: characterTileSets(images),
+    alternate: alternateTileSets(images),
+  };
+  const sheetCanvas = element('canvas', '', {
+    width: String(SHEET_PIXELS),
+    height: String(SHEET_PIXELS),
+    'aria-label': 'The figure tiles',
+  });
+  const sheetContext = sheetCanvas.getContext('2d');
+  if (!sheetContext) throw new Error('The browser cannot draw on a canvas');
+  const sheetControls = element('div', '', { class: 'controls' });
+  const figureSelect = element('select', '', { 'aria-label': 'Which figures' });
+  figureSelect.append(
+    element('option', 'Characters', { value: 'character' }),
+    element('option', 'Alternate poses', { value: 'alternate' }),
+  );
+  const figureLookSelect = element('select', '', { 'aria-label': 'Figures from' });
+  const drawSheet = () => {
+    const sets = figureSets[figureSelect.value] ?? [];
+    const chosen = sets[Number(figureLookSelect.value)];
+    if (!chosen) return;
+    const image = sheetContext.createImageData(SHEET_PIXELS, SHEET_PIXELS);
+    image.data.set(renderSheet(chosen.set));
+    sheetContext.putImageData(image, 0, 0);
+  };
+  const fillFigureLooks = () => {
+    const sets = figureSets[figureSelect.value] ?? [];
+    fill(
+      figureLookSelect,
+      sets.map((s, n): [string, string] => [String(n), s.label]),
+      '0',
+    );
+    drawSheet();
+  };
+  figureSelect.addEventListener('change', fillFigureLooks);
+  figureLookSelect.addEventListener('change', drawSheet);
+  sheetControls.append(field('Figures', figureSelect), field('from', figureLookSelect));
+  const sheetHeading = element('h2', 'Figures');
+  const hasFigures = Object.values(figureSets).some((sets) => sets.length > 0);
+
+  const rulesHeading = element('h2', 'Rules');
+  const rulesSelect = element('select', '', { 'aria-label': 'Rules from' });
+  fill(rulesSelect, [['default', 'Default'], ...data.versions.map((v): [string, string] => [v, VERSION_NAMES[v]])], 'default');
+  const rulesControls = element('div', '', { class: 'controls' });
+  rulesControls.append(field('Rules from', rulesSelect));
+  const rulesTable = element('table', '', { class: 'rules' });
+  const drawRules = () => {
+    const from = rulesSelect.value === 'default' ? undefined : (rulesSelect.value as Version);
+    const row = (cells: string[], tag: 'td' | 'th' = 'td') => {
+      const tr = element('tr');
+      tr.append(...cells.map((text) => element(tag, text)));
+      return tr;
+    };
+    rulesTable.replaceChildren(
+      row(['Monster', 'Stats'], 'th'),
+      ...data.monsters.map((m) => row([m.name, [...monsterStats(m, from)].join(' ')])),
+      row(['Item', 'Hands', 'Value', 'Category', 'Power'], 'th'),
+      ...data.items.map((item) => {
+        const r = itemRecord(item, from);
+        return row([r.name, String(r.hands), String(r.value), String(r.category), String(r.power)]);
+      }),
+    );
+  };
+  rulesSelect.addEventListener('change', drawRules);
+  drawRules();
+
   root.append(heading, versions, controls, canvas, info);
+  root.append(rulesHeading, rulesControls, rulesTable);
+  if (hasFigures) root.append(sheetHeading, sheetControls, sheetCanvas);
   apply();
+  if (hasFigures) fillFigureLooks();
 }

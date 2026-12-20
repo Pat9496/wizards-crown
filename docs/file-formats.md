@@ -182,6 +182,21 @@ DOS and the ST have the same number of messages in ten dungeons; in I and J the 
 many messages, as it does for the three shared dungeon messages above. The model keeps each version's list.
 `web/src/data/dungeonTexts.ts` reads them.
 
+## Dungeon data
+
+Two blocks per dungeon, read by `web/src/data/dungeonData.ts` and kept raw, as the meaning of their fields is not known.
+
+- **Settings, 288 bytes:** `ddata.src` to `ddatl.src` (DOS, 289 bytes with the `1A`, 312 in dungeons A and B), `DUNDATA.A` to
+  `DUNDATA.L` (ST) and `DUNDATA A` to `DUNDATA L` (C64, behind a load address). The first byte is `80`. Most of the rest is
+  zero, with small values from offset 34 on and a table of small numbers from offset 160. DOS and the ST are identical in
+  nine dungeons (C to G and I to L); A and H differ in the last 32 bytes, B in three bytes near the start. The C64 settings
+  (disk first, else cartridge) equal DOS's in all dungeons but A (25 bytes differ) and B (3).
+- **Extras, 2,120 bytes:** `hardataa.src` to `hardatal.src` (DOS) and the first 2,120 bytes of `DUNXDAT.A` to `DUNXDAT.L`
+  (ST, which pads to 2,364). It is two 30 by 30 layers of 900 bytes followed by 320 bytes of records. The first layer holds
+  small numbers on some squares; the second holds mostly `80` (128) on a part of the squares. In every dungeon, 17 to 32 of the first 32
+  8-byte slots of the records start with `FF`. What the numbers mean is not known. DOS and the ST agree except 6 bytes of dungeon A
+  and 1 of C. The C64's extras are part of its `DUNGEON` programs and are not read.
+
 ## DOS files
 
 The GOG copy, 93 loose files in one folder, read by `web/src/data/dosFiles.ts`. The programs run under DOSBox there.

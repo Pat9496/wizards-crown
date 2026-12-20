@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { findImages } from '../src/data/files.ts';
 import { outdoorTileSets, plainTiles } from '../src/data/tilesets.ts';
 import { GRID_CELLS, type MapData } from '../src/game/model.ts';
-import { MAP_PIXELS, renderMap } from '../src/ui/render.ts';
+import { MAP_PIXELS, renderMap, renderSheet, SHEET_PIXELS } from '../src/ui/render.ts';
 
 function map(tile: number, markedCell?: number): MapData {
   const marked = new Uint8Array(GRID_CELLS);
@@ -50,5 +50,17 @@ describe('outdoorTileSets', () => {
       expect(look.set.tiles.length).toBe(64);
       for (let t = 0; t < 82; t++) expect(look.shapes[t]).toBeLessThan(64);
     }
+  });
+});
+
+describe('renderSheet', () => {
+  it('lays the 64 tiles of a set out 8 across, opaque', () => {
+    const { set } = plainTiles();
+    const rgba = renderSheet(set);
+    expect(rgba.length).toBe(SHEET_PIXELS * SHEET_PIXELS * 4);
+    const at = (x: number, y: number) => [...rgba.subarray((y * SHEET_PIXELS + x) * 4, (y * SHEET_PIXELS + x) * 4 + 4)];
+    expect(at(1, 1)).toEqual([...set.palette[0], 255]);
+    expect(at(17, 1)).toEqual([...set.palette[1], 255]);
+    expect(at(1, 17)).toEqual([...set.palette[8], 255]);
   });
 });

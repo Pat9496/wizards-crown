@@ -41,10 +41,21 @@ export function monsterStats(monster: Monster, rulesFrom?: Version): Uint8Array 
   return (rulesFrom && monster.variants[rulesFrom]) || monster.stats;
 }
 
+export interface DungeonExtras {
+  layers: Uint8Array[];
+  records: Uint8Array;
+}
+
+export function itemRecord(item: Item, rulesFrom?: Version): Omit<Item, 'variants'> {
+  return (rulesFrom && item.variants[rulesFrom]) || item;
+}
+
 export interface Dungeon {
   map: MapData;
   variants: Partial<Record<Version, MapData>>;
   texts: Partial<Record<Version, string[]>>;
+  settings: Partial<Record<Version, Uint8Array>>;
+  extras: Partial<Record<Version, DungeonExtras>>;
 }
 
 export const DUNGEON_COUNT = 12;

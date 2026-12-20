@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { c64Monsters, dosMonsters, MONSTER_COUNT, MONSTER_STATS } from '../src/data/monsters.ts';
-import { monsterStats, type Monster } from '../src/game/model.ts';
+import { itemRecord, monsterStats, type Item, type Monster } from '../src/game/model.ts';
 import { findImages } from '../src/data/files.ts';
 import { loadGameData } from '../src/data/load.ts';
 
@@ -46,5 +46,21 @@ describe('loaded monsters', () => {
     }
     expect([...diffs.keys()].sort((x, y) => x - y)).toEqual([3, 10, 18, 27]);
     expect(diffs.get(18)).toBe(16);
+  });
+});
+
+describe('itemRecord', () => {
+  const item: Item = {
+    name: 'KEY',
+    hands: 1,
+    value: 10,
+    category: 2,
+    power: 0,
+    variants: { 'atari-st': { name: 'KEY', hands: 1, value: 12, category: 2, power: 0 } },
+  };
+  it('takes the default record, or the record of the chosen version when it has one', () => {
+    expect(itemRecord(item).value).toBe(10);
+    expect(itemRecord(item, 'atari-st').value).toBe(12);
+    expect(itemRecord(item, 'c64').value).toBe(10);
   });
 });

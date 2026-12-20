@@ -1,6 +1,6 @@
 import { GRID_SIZE, type MapData } from '../game/model.ts';
 import type { MapTiles } from '../data/tilesets.ts';
-import { TILE_SIZE } from '../data/shapes.ts';
+import { TILE_SIZE, type TileSet } from '../data/shapes.ts';
 
 export const MAP_PIXELS = GRID_SIZE * TILE_SIZE;
 const NO_ENCOUNTER = 255;
@@ -48,6 +48,25 @@ export function renderMap(map: MapData, tiles: MapTiles, options: RenderOptions 
         r = g = b = 255;
       }
       const at = (y * MAP_PIXELS + x) * 4;
+      rgba[at] = r;
+      rgba[at + 1] = g;
+      rgba[at + 2] = b;
+      rgba[at + 3] = 255;
+    }
+  return rgba;
+}
+
+export const SHEET_COLUMNS = 8;
+export const SHEET_PIXELS = SHEET_COLUMNS * TILE_SIZE;
+
+export function renderSheet(set: TileSet): Uint8ClampedArray {
+  const rgba = new Uint8ClampedArray(SHEET_PIXELS * SHEET_PIXELS * 4);
+  for (let y = 0; y < SHEET_PIXELS; y++)
+    for (let x = 0; x < SHEET_PIXELS; x++) {
+      const n = Math.floor(y / TILE_SIZE) * SHEET_COLUMNS + Math.floor(x / TILE_SIZE);
+      const shape: Uint8Array = set.tiles[n] ?? BLANK;
+      const [r, g, b] = set.palette[shape[(y % TILE_SIZE) * TILE_SIZE + (x % TILE_SIZE)]];
+      const at = (y * SHEET_PIXELS + x) * 4;
       rgba[at] = r;
       rgba[at + 1] = g;
       rgba[at + 2] = b;

@@ -14,7 +14,7 @@ Any of them. The aim is one engine that takes whichever version you own:
 |---|---|---|
 | **DOS** (likely the most common, e.g. GOG's) | The game's loose files | `web/src/data/dosFiles.ts` |
 | **Atari ST** | The two `.st` disk images | `web/src/data/atariSt.ts` |
-| **C64** | The two `.d64` disk images, the EasyFlash `.crt` image, or both (the cartridge alone is enough) | `web/src/data/d64.ts`, `web/src/data/easyflash.ts`, `web/src/data/easyflashFiles.ts`, `web/src/data/c64.ts` |
+| **C64** | The two `.d64` disk images, the `.g64` images of version 1.3, the EasyFlash `.crt` image, or any of them (the cartridge alone is enough; of the disks, only `.g64` side 1 holds the tile pictures) | `web/src/data/d64.ts`, `web/src/data/g64.ts`, `web/src/data/easyflash.ts`, `web/src/data/easyflashFiles.ts`, `web/src/data/c64.ts` |
 
 **Best of all worlds.** The engine is meant to be the best of every version combined, so that whichever copy you have,
 you get the same best experience: nothing in the game's rules, screens or features may depend on which version the
@@ -63,7 +63,7 @@ original game, played the way a modern player expects, without giving up what ma
 ## Your copy of the game
 
 Put your copy in `gamedata/wizardscrown/`: the DOS files in a folder (`DOS/`), and/or the Atari ST disk images (`.st`),
-the C64 disk images (`.d64`) or the C64 EasyFlash cartridge (`.crt`). [gamedata/README.md](gamedata/README.md) has the details.
+the C64 disk images (`.d64` or `.g64`) or the C64 EasyFlash cartridge (`.crt`). [gamedata/README.md](gamedata/README.md) has the details.
 
 ## Building
 

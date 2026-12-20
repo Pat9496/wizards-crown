@@ -1,4 +1,5 @@
 import { DosFiles } from './dosFiles.ts';
+import { g64ToD64 } from './g64.ts';
 
 export type Version = 'dos' | 'atari-st' | 'c64';
 
@@ -50,7 +51,15 @@ export function classify(entries: FileEntry[]): GameImages {
       found[key] ??= entry.data;
     } else if (lower.endsWith('.crt')) found.cartridge ??= entry.data;
     else if (lower.endsWith('.d64') && !disks.has(lower)) disks.set(lower, entry.data);
+    else if (lower.endsWith('.g64') && !disks.has(lower)) {
+      try {
+        disks.set(lower, g64ToD64(entry.data).image);
+      } catch {
+        continue;
+      }
+    }
   }
-  found.c64Disks = [...disks.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, data]) => data);
+  const rank = (name: string): number => (name.endsWith('.g64') ? 1 : 0);
+  found.c64Disks = [...disks.entries()].sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b)).map(([, data]) => data);
   return found;
 }

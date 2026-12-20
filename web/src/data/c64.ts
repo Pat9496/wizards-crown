@@ -13,15 +13,19 @@ export class C64Files {
   }
 
   exists(name: string): boolean {
-    return this.disks.some((d) => d.exists(name)) || this.cartridge.some((f) => f.name === name);
+    return this.disks.some((d) => d.canRead(name)) || this.cartridge.some((f) => f.name === name);
   }
 
   read(name: string): Uint8Array {
-    const disk = this.disks.find((d) => d.exists(name));
+    const disk = this.disks.find((d) => d.canRead(name));
     if (disk) return disk.read(name);
     const file = this.readFromCartridge(name);
     if (!file) throw new Error(`${name} not found on the C64 disks or the cartridge`);
     return file;
+  }
+
+  find(name: string): Uint8Array | undefined {
+    return this.exists(name) ? this.read(name) : undefined;
   }
 
   readFromCartridge(name: string): Uint8Array | undefined {

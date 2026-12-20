@@ -38,7 +38,7 @@ function showInstaller(note = ''): void {
   heading.textContent = "Wizard's Crown";
   const intro = document.createElement('p');
   intro.textContent =
-    'This plays your own copy of the game. Choose its files: the DOS game folder, the Atari ST disk images (.st), the Commodore 64 disk images (.d64) or the cartridge (.crt), or a .zip of them. They stay on this device.';
+    'This plays your own copy of the game. Choose its files: the DOS game folder, the Atari ST disk images (.st), the Commodore 64 disk images (.d64 or .g64) or the cartridge (.crt), or a .zip of them. They stay on this device.';
   const files = document.createElement('input');
   files.type = 'file';
   files.multiple = true;

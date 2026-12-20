@@ -135,8 +135,50 @@ export function disassemble(bytes: Uint8Array, load: number, from = 0, to = byte
   return lines;
 }
 
+export function trace(bytes: Uint8Array, load: number, entries: number[]): string[] {
+  const starts = new Set<number>();
+  const queue = entries.map((e) => e - load).filter((e) => e >= 0 && e < bytes.length);
+  while (queue.length > 0) {
+    let at = queue.pop()!;
+    while (at >= 0 && at < bytes.length && !starts.has(at)) {
+      const entry = TABLE[bytes[at]];
+      if (!entry) break;
+      const [name, mode] = entry;
+      const size = SIZE[mode];
+      if (at + size > bytes.length) break;
+      starts.add(at);
+      const word = bytes[at + 1] | ((bytes[at + 2] ?? 0) << 8);
+      if (mode === 'rel') {
+        const offset = bytes[at + 1] < 128 ? bytes[at + 1] : bytes[at + 1] - 256;
+        queue.push(at + 2 + offset);
+      }
+      if (name === 'JSR') queue.push(word - load);
+      if (name === 'JMP' && mode === 'abs') queue.push(word - load);
+      if (name === 'JMP' || name === 'RTS' || name === 'RTI' || name === 'BRK') break;
+      at += size;
+    }
+  }
+  const lines: string[] = [];
+  let at = 0;
+  while (at < bytes.length) {
+    if (starts.has(at)) {
+      lines.push(...disassemble(bytes, load, at, at + SIZE[TABLE[bytes[at]][1]]));
+      at += SIZE[TABLE[bytes[at]][1]];
+      continue;
+    }
+    let end = at;
+    while (end < bytes.length && !starts.has(end)) end++;
+    for (let row = at; row < end; row += 8) {
+      const chunk = Array.from(bytes.subarray(row, Math.min(end, row + 8)), (b) => `$${hex(b, 2)}`);
+      lines.push(`${hex(load + row, 4)}  .BYTE ${chunk.join(',')}`);
+    }
+    at = end;
+  }
+  return lines;
+}
+
 if (process.argv[1]?.endsWith('disasm.ts')) {
-  const [name, out, fromText, toText] = process.argv.slice(2);
+  const [name, out, fromText, toText, ...entryTexts] = process.argv.slice(2);
   const file = name ? c64Files(findImages())?.readFromCartridge(name) : undefined;
   if (!file) {
     console.error('Usage: npm run disasm -- <cartridge file name> [out.txt] [from address] [to address]');
@@ -146,7 +188,14 @@ if (process.argv[1]?.endsWith('disasm.ts')) {
   const body = file.subarray(2);
   const from = fromText ? parseInt(fromText, 16) - load : 0;
   const to = toText ? parseInt(toText, 16) - load : body.length;
-  const lines = disassemble(body, load, Math.max(0, from), Math.min(body.length, to));
+  const lines =
+    fromText === 'trace'
+      ? trace(
+          body,
+          load,
+          [toText, ...entryTexts].filter((t): t is string => Boolean(t)).map((t) => parseInt(t, 16)),
+        )
+      : disassemble(body, load, Math.max(0, from), Math.min(body.length, to));
   if (out && out !== '-') writeFileSync(out, lines.join('\n') + '\n');
   else console.log(lines.join('\n'));
 }

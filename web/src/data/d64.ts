@@ -12,6 +12,7 @@ const SIZES = new Map([
   [768 * SECTOR + 768, 40],
 ]);
 const DIRECTORY_TRACK = 18;
+const NO_ERROR = 1;
 const FILE_TYPES = ['DEL', 'SEQ', 'PRG', 'USR', 'REL'];
 
 export interface D64Entry {
@@ -27,12 +28,15 @@ export class D64Disk {
   readonly entries: D64Entry[];
   private readonly image: Uint8Array;
   private readonly tracks: number;
+  private readonly errors: Uint8Array | undefined;
 
   constructor(image: Uint8Array) {
     const tracks = SIZES.get(image.length);
     if (tracks === undefined) throw new Error('Not a D64 disk image: unexpected size');
     this.image = image;
     this.tracks = tracks;
+    const sectors = tracks === 35 ? 683 : 768;
+    this.errors = image.length > sectors * SECTOR ? image.subarray(sectors * SECTOR) : undefined;
     const bam = this.sector(DIRECTORY_TRACK, 0);
     this.name = petscii(bam.subarray(0x90, 0xa0));
     this.entries = this.readDirectory();
@@ -40,6 +44,16 @@ export class D64Disk {
 
   exists(name: string): boolean {
     return this.entries.some((e) => same(e.name, name));
+  }
+
+  canRead(name: string): boolean {
+    if (!this.exists(name)) return false;
+    try {
+      this.read(name);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   read(name: string): Uint8Array {
@@ -65,6 +79,9 @@ export class D64Disk {
 
   private sector(track: number, sector: number): Uint8Array {
     const at = this.offset(track, sector);
+    const error = this.errors?.[at / SECTOR];
+    if (error !== undefined && error !== 0 && error !== NO_ERROR)
+      throw new Error(`Track ${track} sector ${sector} is unreadable on this disk image`);
     return this.image.subarray(at, at + SECTOR);
   }
 

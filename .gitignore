@@ -28,3 +28,4 @@ AGENTS.md
 *.crt
 
 web/tiles-*.png
+*.g64

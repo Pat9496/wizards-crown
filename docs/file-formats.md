@@ -299,6 +299,26 @@ whose first two bytes are its load address. `MAP0`, for instance, is 902 bytes: 
 | `DISK1` (27) | `INN`, `CAMP`, `MONSTER`, `QUICK`, `W`, `PROGEND`, `INN.INIT`, `INN.SHP`, `INN.MAP`, `PARTY`, `MAP0` to `MAP6`, `ENCOUNTER0` to `ENCOUNTER6`, `FM1` to `FM3`. |
 | `DISK2` (41) | `CAMP`, `DUNGEON`, `DUNGEONA` to `DUNGEONL`, `DUNMAP A` to `DUNMAP L`, `DUNDATAA` to `DUNDATAL`, `DUNMESS`, `DUNMESS2`, `DUNMESS3`. |
 
+### G64 images (version 1.3)
+
+`Wizard's Crown (v1_3) (Side 1).g64` and `(Side 2).g64` hold the same game as raw GCR tracks (333,744 bytes: a header
+`GCR-1541`, 84 half-track slots and 42 stored tracks). `web/src/data/g64.ts` decodes the GCR sectors of tracks 1 to 35 into a
+D64 image with error bytes (a sector it cannot read gets error 4), and the rest of the code treats it as a disk.
+
+- **Side 1** is the complete game disk: 44 files with the label blank (`BOOT`, `W`, `INN`, `MONSTER`, `CAMP`, `QUICK`, the maps and
+  encounter tables, `TOWN.SET`, `TOWN.SHAPE`, `CHAR.SET`, `CHAR.SHAPE`, `ALT.SHAPE`, `BATTLE.SHAPE`, `INN.SHAPE`,
+  `MON.INIT`, `CROWN.INIT`, `ITEMDATA`, `PARTY`, `FM1` to `FM3`, `BOOT2`, `PREGAME.O`, `W.PRO.O`, and more). Every data file
+  equals the cartridge's byte for byte; `BOOT`, `W`, `INN` and `BOOT2` differ in a few bytes or in size (the disk's loader
+  and copy check). Track 35 (17 sectors) holds nothing readable, and no file needs it. Because it holds the tile
+  files, **a C64 copy from this disk alone can draw its own pictures**, unlike the `.d64` disks.
+- **Side 2** is the dungeon disk (label `WC`, 45 files), but on every track the last sector is cut off in the image (35
+  sectors), so most of the dungeon programs and some maps and messages cannot be read; they are treated as
+  missing, and the other C64 sources are used for them. `DUNMAP`, `DUNDATA` and `DUNMESS` files that read in full equal
+  the cartridge's.
+
+The viewer and tests list `.d64` disks first, then `.g64` ones, then the cartridge; a file is taken from the first one that can
+read it whole.
+
 ## C64 EasyFlash cartridge
 
 

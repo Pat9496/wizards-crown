@@ -30,9 +30,9 @@ export function outdoorTileSets(images: GameImages): MapTiles[] {
     });
   }
   const c64 = c64Files(images);
-  const glyphs = c64?.readFromCartridge('TOWN.SET');
-  const shapes = c64?.readFromCartridge('TOWN.SHAPE');
-  if (c64 && glyphs && shapes && c64.readFromCartridge('CROWN.INIT'))
+  const glyphs = c64?.find('TOWN.SET');
+  const shapes = c64?.find('TOWN.SHAPE');
+  if (c64 && glyphs && shapes && c64.find('CROWN.INIT'))
     out.push({ version: 'c64', label: 'Commodore 64', set: c64TileSet(glyphs, shapes), shapes: c64OutdoorShapes(c64) });
   if (images.dos)
     out.push({ version: 'dos', label: 'DOS', set: dosTileSet(images.dos.read('townshp.ds3')), shapes: dosOutdoorShapes(images.dos) });
@@ -51,9 +51,9 @@ export function dungeonTileSets(images: GameImages): MapTiles[] {
     });
   }
   const c64 = c64Files(images);
-  const glyphs = c64?.readFromCartridge('CHAR.SET');
-  const shapes = c64?.readFromCartridge('BATTLE.SHAPE');
-  if (c64 && glyphs && shapes && c64.readFromCartridge('MON.INIT'))
+  const glyphs = c64?.find('CHAR.SET');
+  const shapes = c64?.find('BATTLE.SHAPE');
+  if (c64 && glyphs && shapes && c64.find('MON.INIT'))
     out.push({ version: 'c64', label: 'Commodore 64', set: c64TileSet(glyphs, shapes, [1, 6]), shapes: c64DungeonShapes(c64) });
   if (images.dos)
     out.push({ version: 'dos', label: 'DOS', set: dosTileSet(images.dos.read('batshp.ds3')), shapes: dosDungeonShapes(images.dos) });
@@ -71,8 +71,8 @@ function figureTileSets(images: GameImages, atari: string, dos: string, c64Shape
   if (images.data)
     out.push({ version: 'atari-st', label: 'Atari ST', set: atariTileSet(new AtariStDisk(images.data).read(`WIZARD.DAT/${atari}`)) });
   const c64 = c64Files(images);
-  const glyphs = c64?.readFromCartridge('CHAR.SET');
-  const shapes = c64?.readFromCartridge(c64Shapes);
+  const glyphs = c64?.find('CHAR.SET');
+  const shapes = c64?.find(c64Shapes);
   if (glyphs && shapes) out.push({ version: 'c64', label: 'Commodore 64', set: c64TileSet(glyphs, shapes, [1, 6]) });
   if (images.dos) out.push({ version: 'dos', label: 'DOS', set: dosTileSet(images.dos.read(dos)) });
   return out;

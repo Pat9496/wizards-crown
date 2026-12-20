@@ -27,8 +27,8 @@ else if (version === 'dos' && set && DOS_SETS.includes(set.toLowerCase()) && ima
 else if (version === 'c64' && set && C64_SETS.includes(set.toLowerCase())) {
   const files = c64Files(images);
   const [glyphName, shapeName] = C64_GLYPHS[set.toLowerCase()];
-  const glyphs = files?.readFromCartridge(glyphName);
-  const shapes = files?.readFromCartridge(shapeName);
+  const glyphs = files?.find(glyphName);
+  const shapes = files?.find(shapeName);
   if (glyphs && shapes) tiles = c64TileSet(glyphs, shapes);
 }
 if (!tiles) {

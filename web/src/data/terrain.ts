@@ -1,6 +1,7 @@
 import { AtariStDisk } from './atariSt.ts';
 import type { C64Files } from './c64.ts';
 import type { DosFiles } from './dosFiles.ts';
+import type { TerrainAttributes } from '../game/model.ts';
 
 export const TERRAIN_ENTRIES = 128;
 export const TERRAIN_USED = 82;
@@ -55,4 +56,31 @@ export function c64DungeonShapes(files: C64Files): Uint8Array {
   const raw = files.read('MON.INIT');
   if (raw.length < C64_LOAD_ADDRESS + C64_TABLE + DUNGEON_TERRAIN_USED) throw new Error('A C64 terrain file is too short');
   return Uint8Array.from({ length: TERRAIN_ENTRIES }, (_, t) => (t < DUNGEON_TERRAIN_USED ? raw[C64_LOAD_ADDRESS + C64_TABLE + t] : 0));
+}
+
+export function atariTerrainAttributes(disk: AtariStDisk): TerrainAttributes {
+  const raw = disk.read('WIZARD.DAT/DUN.TER');
+  if (raw.length !== TERRAIN_ENTRIES * ST_ENTRY) throw new Error('An Atari ST terrain table is 768 bytes');
+  return {
+    first: Uint8Array.from({ length: DUNGEON_TERRAIN_USED }, (_, t) => raw[t * ST_ENTRY + 2]),
+    second: Uint8Array.from({ length: DUNGEON_TERRAIN_USED }, (_, t) => raw[t * ST_ENTRY + 3]),
+  };
+}
+
+export function dosTerrainAttributes(files: DosFiles): TerrainAttributes {
+  const raw = files.read('batterr.dst');
+  if (raw.length !== TERRAIN_ENTRIES * DOS_ENTRY) throw new Error('A DOS terrain table is 512 bytes');
+  return {
+    first: Uint8Array.from({ length: DUNGEON_TERRAIN_USED }, (_, t) => raw[t * DOS_ENTRY]),
+    second: Uint8Array.from({ length: DUNGEON_TERRAIN_USED }, (_, t) => raw[t * DOS_ENTRY + 1]),
+  };
+}
+
+export function c64TerrainAttributes(files: C64Files): TerrainAttributes {
+  const raw = files.read('MON.INIT');
+  if (raw.length < C64_LOAD_ADDRESS + C64_TABLE) throw new Error('A C64 terrain file is too short');
+  return {
+    first: raw.slice(C64_LOAD_ADDRESS, C64_LOAD_ADDRESS + DUNGEON_TERRAIN_USED),
+    second: raw.slice(C64_LOAD_ADDRESS + TERRAIN_ENTRIES, C64_LOAD_ADDRESS + TERRAIN_ENTRIES + DUNGEON_TERRAIN_USED),
+  };
 }

@@ -151,6 +151,14 @@ Each table has 128 entries, one per tile number. `web/src/data/terrain.ts` reads
   entries equal the Atari ST's. `INN.INIT` and `MON.INIT` hold tables of the same kind from the same offset (the inn's and
   the battlefield's); only the first 33 entries of `INN.INIT` match the outdoor one. `MON.INIT` equals DOS's
   `batterr.dst` in 126 of 127 entries.
+- **Attributes.** Besides the shape, every dungeon and battle tile has two attribute bytes (and a constant third, `0A`). The C64's
+  `CROWN.INIT`, `MON.INIT` and `INN.INIT` all hold the same three 128-byte tables at their start (the first attribute, the
+  second attribute, the constant `0A`), then the shape table at offset `$180`. For 127 tiles the C64 tables equal DOS's
+  `batterr.dst` exactly, so the attribute tables are shared by the outdoor, battle and inn views and DOS's outdoor `outterr.dst`
+  just carries leftover bytes. The Atari ST's `DUN.TER` agrees for tiles 0 to 50 and differs after (its attribute bytes there are
+  mostly `00`, `04` or other). Values seen in the first byte include `02`, `32`, `09`, `0C`, `08`, `0A`, `10`, `00`, `01`,
+  `03`, `06`, `0E`, `FF`; what they mean (walkable, door, water, and so on) is not yet known, because I did not find a program in the
+  cartridge that reads the tables by a plain address (they are probably reached through a pointer). `web/src/data/terrain.ts` reads them for the model.
 - **Inn.** `innter.dst` (108 bytes, 27 entries of 4 bytes) starts with shape numbers 0, 1, 2, 3 like `OUT.TER`, so it is probably
   the inn's table; it has not been checked further.
 
@@ -196,6 +204,31 @@ Two blocks per dungeon, read by `web/src/data/dungeonData.ts` and kept raw, as t
   small numbers on some squares; the second holds mostly `80` (128) on a part of the squares. In every dungeon, 17 to 32 of the first 32
   8-byte slots of the records start with `FF`. What the numbers mean is not known. DOS and the ST agree except 6 bytes of dungeon A
   and 1 of C. The C64's extras are part of its `DUNGEON` programs and are not read.
+
+## Ending screens
+
+Three pages of text shown after the Crown is returned: `fm1.src` to `fm3.src` (DOS, text pages), `FM1` to `FM3` (C64) and
+`FM.0` (ST, one file of three pages, each ended by a `00` byte, with `0D 0A` line breaks). All three tell the same story
+with small wording differences; the third page is a short note that the game is over and the characters are saved, laid out
+differently in the ST.
+
+## Starting party
+
+The ready-made party: a 544-byte header and 8 character records. DOS keeps them in two files, `party1.dst` (the header)
+and `party2.dst` (8 records of 162 bytes); the ST in `PARTY.DAT` (1,824 bytes: the header and 8 records of 160 bytes).
+A record starts with a 20-character name (the first is `LORD MILES OF ESLAKE`) and the
+rest is raw; the DOS and ST records carry the same values with a different layout (the DOS has 2 more bytes). The
+headers agree except for 11 bytes. The C64's `PARTY` (1,824 bytes, disk and cartridge, 1,312 bytes equal) is laid
+out another way, as arrays of one field each for all characters, and is not read. `web/src/data/party.ts` reads the
+DOS and ST ones, keeping the records raw.
+
+## Other texts
+
+- `qstn.src` (DOS, 1,092 bytes): questions about the game's manual with the page that answers them. It is the DOS copy
+  protection; it is not read.
+- The ST keeps inn, combat and help texts in `TEXTAND.STR`, `TEXTX.DAT` and `TEXTQ.DAT`, as `00`-ended strings. DOS keeps
+  the same kind of text inside `wc.exe` (for example the combat words from offset 168,734 and the inn menu from 161,761,
+  with `02` marking the key letters), and the C64 inside its programs. They are not read; an engine writes its own.
 
 ## DOS files
 

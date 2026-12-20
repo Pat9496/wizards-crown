@@ -15,6 +15,7 @@ npm run build
 npm run inspect      # lists the files on your disks and the cartridge's chips
 npm run map -- 1     # draws a map to a PNG
 npm run tiles -- atari-st OUT   # draws a tile set to a PNG
+npm run disasm -- W /tmp/W.txt  # disassembles a cartridge program (6502)
 ```
 
 - **Your copy of the game** goes in `gamedata/wizardscrown/` (see [gamedata/README.md](../gamedata/README.md)). It is

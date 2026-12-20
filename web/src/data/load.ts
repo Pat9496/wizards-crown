@@ -1,15 +1,18 @@
 import { AtariStDisk } from './atariSt.ts';
 import { c64Files } from './c64.ts';
 import { atariEncounters, atariMap, c64Encounters, c64Map, dosEncounters, dosMap } from './grids.ts';
+import { atariTerrainAttributes, c64TerrainAttributes, dosTerrainAttributes } from './terrain.ts';
+import { atariStartParty, dosStartParty } from './party.ts';
 import { c64DungeonSettings, dungeonExtras, dungeonSettings } from './dungeonData.ts';
 import { atariDungeonTexts, c64DungeonTexts, dosDungeonTexts } from './dungeonTexts.ts';
 import { versions, type GameImages, type Version } from './images.ts';
-import { atariScreen, c64Screen, dosScreen } from './screens.ts';
+import { atariPages, atariScreen, c64Screen, dosScreen } from './screens.ts';
 import { atariItems, c64Items, dosItems, ITEM_COUNT, type ItemRecord } from './items.ts';
 import { atariMonsters, c64Monsters, dosMonsters, MONSTER_COUNT, type MonsterRecord } from './monsters.ts';
 import {
   DUNGEON_COUNT,
   GRID_CELLS,
+  ENDING_COUNT,
   MAP_COUNT,
   type Difference,
   type Dungeon,
@@ -96,6 +99,21 @@ export function loadGameData(images: GameImages): GameData {
     if (c64?.exists(m === 1 ? 'DUNMESS' : `DUNMESS${m}`)) variants.c64 = c64Screen(c64.read(m === 1 ? 'DUNMESS' : `DUNMESS${m}`));
     messages.push({ text: variants[found.find((v) => variants[v])!]!, variants });
   }
+  const atariEndings = st && found.includes('atari-st') ? atariPages(st.read(`${ST_FOLDER}/FM.0`)) : [];
+  const endings: Message[] = Array.from({ length: ENDING_COUNT }, (_, m) => {
+    const variants: Message['variants'] = {};
+    if (images.dos) variants.dos = dosScreen(images.dos.read(`fm${m + 1}.src`));
+    if (atariEndings[m]) variants['atari-st'] = atariEndings[m];
+    if (c64?.exists(`FM${m + 1}`)) variants.c64 = c64Screen(c64.read(`FM${m + 1}`));
+    return { text: variants[found.find((v) => variants[v])!]!, variants };
+  });
+  const startParty: GameData['startParty'] = {};
+  if (images.dos) startParty.dos = dosStartParty(images.dos.read('party1.dst'), images.dos.read('party2.dst'));
+  if (st && found.includes('atari-st')) startParty['atari-st'] = atariStartParty(st.read(`${ST_FOLDER}/PARTY.DAT`));
+  const terrainAttributes: GameData['terrainAttributes'] = {};
+  if (images.dos) terrainAttributes.dos = dosTerrainAttributes(images.dos);
+  if (st && found.includes('atari-st')) terrainAttributes['atari-st'] = atariTerrainAttributes(st);
+  if (c64?.exists('MON.INIT')) terrainAttributes.c64 = c64TerrainAttributes(c64);
   const tables: Partial<Record<Version, MonsterRecord[]>> = {};
   if (images.dos) tables.dos = dosMonsters(images.dos.read('monsrec.dat'));
   if (st && found.includes('atari-st')) tables['atari-st'] = atariMonsters(st.read(`${ST_FOLDER}/MONSTBLS.DAT`));
@@ -147,6 +165,9 @@ export function loadGameData(images: GameImages): GameData {
     encounters: Array.from({ length: MAP_COUNT }, (_, n) => merge('encounter', n, encounters[n], found, differences)),
     differences,
     messages,
+    endings,
+    startParty,
+    terrainAttributes,
     monsters,
     items,
     dungeons,

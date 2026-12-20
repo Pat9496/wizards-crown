@@ -15,7 +15,8 @@
     "lint": "eslint .",
     "inspect": "node tools/inspect.ts",
     "map": "node tools/map.ts",
-    "tiles": "node tools/tiles.ts"
+    "tiles": "node tools/tiles.ts",
+    "disasm": "node tools/disasm.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

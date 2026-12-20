@@ -42,3 +42,15 @@ export function c64Screen(raw: Uint8Array): string[] {
 export function atariScreen(raw: Uint8Array): string[] {
   return trim(new TextDecoder('latin1').decode(raw).replaceAll('\0', '').split('\r\n'));
 }
+
+export function atariPages(raw: Uint8Array): string[][] {
+  const pages: string[][] = [];
+  let start = 0;
+  for (let i = 0; i < raw.length; i++)
+    if (raw[i] === 0) {
+      if (i > start) pages.push(atariScreen(raw.subarray(start, i)));
+      start = i + 1;
+    }
+  if (start < raw.length) pages.push(atariScreen(raw.subarray(start)));
+  return pages;
+}

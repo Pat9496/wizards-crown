@@ -41,6 +41,16 @@ export function monsterStats(monster: Monster, rulesFrom?: Version): Uint8Array 
   return (rulesFrom && monster.variants[rulesFrom]) || monster.stats;
 }
 
+export interface TerrainAttributes {
+  first: Uint8Array;
+  second: Uint8Array;
+}
+
+export interface StartParty {
+  header: Uint8Array;
+  characters: { name: string; record: Uint8Array }[];
+}
+
 export interface DungeonExtras {
   layers: Uint8Array[];
   records: Uint8Array;
@@ -59,6 +69,7 @@ export interface Dungeon {
 }
 
 export const DUNGEON_COUNT = 12;
+export const ENDING_COUNT = 3;
 
 export interface GameData {
   versions: Version[];
@@ -66,6 +77,9 @@ export interface GameData {
   encounters: Uint8Array[];
   differences: Difference[];
   messages: Message[];
+  endings: Message[];
+  startParty: Partial<Record<Version, StartParty>>;
+  terrainAttributes: Partial<Record<Version, TerrainAttributes>>;
   monsters: Monster[];
   items: Item[];
   dungeons: Dungeon[];

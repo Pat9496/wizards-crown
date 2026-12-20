@@ -1,9 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { findImages } from '../src/data/files.ts';
-import { AtariStDisk } from '../src/data/atariSt.ts';
-import { c64Files } from '../src/data/c64.ts';
-import { atariTileSet, c64TileSet, dosTileSet, TILE_SIZE, type TileSet } from '../src/data/shapes.ts';
-import { atariOutdoorShapes, c64OutdoorShapes, dosOutdoorShapes } from '../src/data/terrain.ts';
+import { outdoorTileSets } from '../src/data/tilesets.ts';
+import { MAP_PIXELS, renderMap } from '../src/ui/render.ts';
 import { png } from './png.ts';
 import { loadGameData } from '../src/data/load.ts';
 import { GRID_SIZE, MAP_COUNT } from '../src/game/model.ts';
@@ -33,34 +31,24 @@ if (!Number.isInteger(index) || index < 0 || index >= MAP_COUNT) {
 }
 const images = findImages();
 const data = loadGameData(images);
+const tiles = outdoorTileSets(images)[0];
 const map = data.maps[index];
-let tiles: { set: TileSet; shapes: Uint8Array; version: string } | undefined;
-if (images.data) {
-  const disk = new AtariStDisk(images.data);
-  tiles = { set: atariTileSet(disk.read('WIZARD.DAT/OUT.SHP')), shapes: atariOutdoorShapes(disk), version: 'atari-st' };
-} else if (images.dos) {
-  tiles = { set: dosTileSet(images.dos.read('townshp.ds3')), shapes: dosOutdoorShapes(images.dos), version: 'dos' };
+if (tiles) {
+  const rgba = renderMap(map, tiles);
+  const rgb = new Uint8Array(MAP_PIXELS * MAP_PIXELS * 3);
+  for (let i = 0; i < MAP_PIXELS * MAP_PIXELS; i++) rgb.set(rgba.subarray(i * 4, i * 4 + 3), i * 3);
+  writeFileSync(out, png(MAP_PIXELS, MAP_PIXELS, rgb));
+  console.log(`Wrote ${out}: map ${index} with ${tiles.label} tiles`);
 } else {
-  const files = c64Files(images);
-  const glyphs = files?.readFromCartridge('TOWN.SET');
-  const shapes = files?.readFromCartridge('TOWN.SHAPE');
-  if (files && glyphs && shapes && files.readFromCartridge('CROWN.INIT'))
-    tiles = { set: c64TileSet(glyphs, shapes), shapes: c64OutdoorShapes(files), version: 'c64' };
-}
-const cell = tiles ? TILE_SIZE : CELL;
-const size = GRID_SIZE * cell;
-const rgb = new Uint8Array(size * size * 3);
-for (let y = 0; y < size; y++)
-  for (let x = 0; x < size; x++) {
-    const at = Math.floor(y / cell) * GRID_SIZE + Math.floor(x / cell);
-    if (tiles) {
-      const shape = tiles.set.tiles[tiles.shapes[map.tiles[at]]];
-      rgb.set(tiles.set.palette[shape[(y % cell) * TILE_SIZE + (x % cell)]], (y * size + x) * 3);
-      continue;
+  const size = GRID_SIZE * CELL;
+  const rgb = new Uint8Array(size * size * 3);
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) {
+      const at = Math.floor(y / CELL) * GRID_SIZE + Math.floor(x / CELL);
+      const edge = x % CELL === 0 || y % CELL === 0;
+      const c = map.marked[at] ? [255, 255, 255] : colour(map.tiles[at]);
+      rgb.set(edge ? c.map((v) => v * 0.8) : c, (y * size + x) * 3);
     }
-    const edge = x % cell === 0 || y % cell === 0;
-    const c = map.marked[at] ? [255, 255, 255] : colour(map.tiles[at]);
-    rgb.set(edge ? c.map((v) => v * 0.8) : c, (y * size + x) * 3);
-  }
-writeFileSync(out, png(size, size, rgb));
-console.log(`Wrote ${out}: map ${index}, ${tiles ? `with ${tiles.version} tiles` : 'as coloured squares'}`);
+  writeFileSync(out, png(size, size, rgb));
+  console.log(`Wrote ${out}: map ${index} as coloured squares`);
+}

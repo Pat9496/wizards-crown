@@ -1,7 +1,7 @@
 import { AtariStDisk } from './atariSt.ts';
 import { c64Files } from './c64.ts';
 import { atariEncounters, atariMap, c64Encounters, c64Map, dosEncounters, dosMap } from './grids.ts';
-import { versions, type GameImages, type Version } from './files.ts';
+import { versions, type GameImages, type Version } from './images.ts';
 import { atariScreen, c64Screen, dosScreen } from './screens.ts';
 import { atariItems, c64Items, dosItems, ITEM_COUNT, type ItemRecord } from './items.ts';
 import { atariMonsters, c64Monsters, dosMonsters, MONSTER_COUNT, type MonsterRecord } from './monsters.ts';

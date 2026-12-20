@@ -13,11 +13,20 @@ npm run test:nodata
 npm run lint && npm run format:check
 npm run build
 npm run inspect      # lists the files on your disks and the cartridge's chips
+npm run map -- 1     # draws a map to a PNG
+npm run tiles -- atari-st OUT   # draws a tile set to a PNG
 ```
 
 - **Your copy of the game** goes in `gamedata/wizardscrown/` (see [gamedata/README.md](../gamedata/README.md)). It is
   never committed.
 - **Node 22 or later.** `npm run inspect` runs TypeScript directly on Node's own type stripping.
+
+## The browser page
+
+`npm run dev` serves it at `http://localhost:5173/`. In development only, "Use the development copy" loads the files from
+`gamedata/wizardscrown/` and `src/` through the dev server's `/devdata/` route, which answers requests from the same
+machine only (the dev server listens on the network too). A production build has no such route and ships no game data.
+The page has been built and its modules served, but not yet run in a real browser here.
 
 ## Design
 
@@ -31,6 +40,9 @@ it. DOS is the first to support well, being the most common copy.
 
 | Path | What it holds |
 |---|---|
+| `web/src/data/images.ts`, `web/src/data/zip.ts` | Work out which versions a set of files holds (browser and Node alike), and open zips. |
+| `web/src/data/tilesets.ts` | The outdoor tile pictures and terrain of each version that has them, richest colour first. |
+| `web/src/ui/` | The browser page: `installer.ts` (reads the player's files), `store.ts` (keeps them in IndexedDB), `render.ts` (draws a map to pixels, also used by `npm run map`), `viewer.ts` (the map viewer). |
 | `web/src/data/dosFiles.ts` | The DOS version's loose files, found by name whatever the case. |
 | `web/src/data/atariSt.ts` | Reads an Atari ST floppy image: FAT12, folders, files. |
 | `web/src/data/d64.ts` | Reads a C64 `.d64` disk image: its directory and files. |
@@ -41,7 +53,7 @@ it. DOS is the first to support well, being the most common copy.
 | `web/src/data/monsters.ts` | Reads the 76 monster records of each version (DOS `monsrec.dat`, ST `MONSTBLS.DAT`, C64 `MONSTER`). |
 | `web/src/data/screens.ts` | Reads the 24 by 40 text screens of each version (DOS Apple II page, C64 screen codes, ST lines). |
 | `web/src/data/shapes.ts`, `web/src/data/terrain.ts` | Read the 16 by 16 tile pictures of the DOS and Atari ST shape files, and the terrain table linking tile numbers to them. |
-| `web/src/data/files.ts` | Finds the player's copy in `gamedata/wizardscrown/` and `src/`, and says which versions it holds. |
+| `web/src/data/files.ts` | Node only: finds the player's copy in `gamedata/wizardscrown/` and `src/` (the tests and tools use it). The browser uses `images.ts` instead. |
 | `web/tests/` | The tests (vitest, in Node). `synthetic.test.ts` needs no game files; `disks.test.ts` reads yours. |
 | `web/tools/` | Command-line tools. |
 | `docs/file-formats.md` | What is known of the game's files. |

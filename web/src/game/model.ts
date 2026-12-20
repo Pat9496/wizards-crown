@@ -1,4 +1,4 @@
-import type { Version } from '../data/files.ts';
+import type { Version } from '../data/images.ts';
 
 export const GRID_SIZE = 30;
 export const GRID_CELLS = GRID_SIZE * GRID_SIZE;

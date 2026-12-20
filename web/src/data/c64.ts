@@ -1,7 +1,7 @@
 import { D64Disk } from './d64.ts';
 import { EasyFlashCartridge } from './easyflash.ts';
 import { cartridgeFiles, type CartridgeFile } from './easyflashFiles.ts';
-import type { GameImages } from './files.ts';
+import type { GameImages } from './images.ts';
 
 export class C64Files {
   private readonly disks: D64Disk[];

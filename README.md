@@ -3,7 +3,8 @@
 *A new engine for SSI's 1985 tactical fantasy role-playing game, in TypeScript, for the browser and later the
 desktop. Like OpenMW for Morrowind, it ships none of the game: it plays your own copy.*
 
-**Status: early.** The engine reads the game's files. It does not play it yet.
+**Status: early.** The engine reads the game's files, and a browser page shows the seven maps in the game's own tiles.
+It does not play the game yet.
 
 ## Which copies it plays
 
@@ -22,6 +23,12 @@ it is given, or makes it itself; where you own several versions, it uses what ea
 data is shipped either way.
 
 ## What works today
+
+- **A map viewer in the browser** (`npm run dev` in `web/`). On the first visit it asks for your game files: the DOS
+  folder, the Atari ST disk images, the C64 disk images or cartridge, or a `.zip` of them, picked as files or as a
+  folder or dropped on the page. They stay in your browser's storage and are not uploaded. It draws the seven maps with
+  the tile pictures of whichever versions you have (Atari ST, C64 or DOS, to choose between), and can show the encounter
+  zones and the marked squares and read out any square under the pointer. Left and right arrow keys change map.
 
 - Reading every kind of media above, and telling which versions a folder holds (`web/src/data/files.ts`).
 - Reading the seven 30 by 30 maps and encounter tables from DOS, Atari ST and C64 into one common model

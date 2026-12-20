@@ -1,2 +1,98 @@
-const app = document.getElementById('app');
-if (app) app.textContent = "Wizard's Crown";
+import { versions, type GameImages } from './data/images.ts';
+import { developmentCopy, imagesFrom, readFiles } from './ui/installer.ts';
+import { clearImages, loadImages, saveImages } from './ui/store.ts';
+import { showViewer } from './ui/viewer.ts';
+
+const root = document.getElementById('app');
+if (!root) throw new Error('The page has no #app');
+const app: HTMLElement = root;
+
+function message(text: string): HTMLParagraphElement {
+  const p = document.createElement('p');
+  p.setAttribute('role', 'status');
+  p.textContent = text;
+  return p;
+}
+
+async function open(images: GameImages, remember: boolean): Promise<void> {
+  let kept = true;
+  if (remember) {
+    try {
+      await saveImages(images);
+    } catch {
+      kept = false;
+    }
+  }
+  window.onkeydown = null;
+  showViewer(app, images, () => {
+    clearImages().catch(() => undefined);
+    showInstaller();
+  });
+  if (!kept) app.append(message('The browser would not keep the files, so they will be asked for again next time.'));
+}
+
+function showInstaller(note = ''): void {
+  window.onkeydown = null;
+  app.replaceChildren();
+  const heading = document.createElement('h1');
+  heading.textContent = "Wizard's Crown";
+  const intro = document.createElement('p');
+  intro.textContent =
+    'This plays your own copy of the game. Choose its files: the DOS game folder, the Atari ST disk images (.st), the Commodore 64 disk images (.d64) or the cartridge (.crt), or a .zip of them. They stay on this device.';
+  const files = document.createElement('input');
+  files.type = 'file';
+  files.multiple = true;
+  files.setAttribute('aria-label', 'Game files');
+  const folder = document.createElement('input');
+  folder.type = 'file';
+  folder.multiple = true;
+  folder.setAttribute('webkitdirectory', '');
+  folder.setAttribute('aria-label', 'Game folder');
+  const labelFiles = document.createElement('label');
+  labelFiles.append('Files: ', files);
+  const labelFolder = document.createElement('label');
+  labelFolder.append('Or a folder: ', folder);
+
+  const take = async (list: FileList | null) => {
+    if (!list || list.length === 0) return;
+    app.append(message('Reading the files...'));
+    const images = imagesFrom(await readFiles([...list]));
+    if (images && versions(images).length > 0) await open(images, true);
+    else showInstaller("No version of Wizard's Crown was found in those files.");
+  };
+  files.addEventListener('change', () => void take(files.files));
+  folder.addEventListener('change', () => void take(folder.files));
+  app.addEventListener('dragover', (event) => event.preventDefault());
+  app.addEventListener('drop', (event) => {
+    event.preventDefault();
+    void take(event.dataTransfer?.files ?? null);
+  });
+
+  app.append(heading, intro, labelFiles, labelFolder);
+  if (note) app.append(message(note));
+  if (import.meta.env.DEV) {
+    const dev = document.createElement('button');
+    dev.type = 'button';
+    dev.textContent = 'Use the development copy';
+    dev.addEventListener('click', () => {
+      void developmentCopy().then((images) => (images ? open(images, false) : showInstaller('The development server has no game files.')));
+    });
+    app.append(dev);
+  }
+}
+
+async function start(): Promise<void> {
+  try {
+    const stored = await loadImages();
+    if (stored && versions(stored).length > 0) {
+      await open(stored, false);
+      return;
+    }
+  } catch {
+    showInstaller('The browser storage could not be read.');
+    return;
+  }
+  showInstaller();
+}
+
+void start();

@@ -1,6 +1,7 @@
 import { AtariStDisk } from '../src/data/atariSt.ts';
 import { D64Disk } from '../src/data/d64.ts';
 import { EasyFlashCartridge } from '../src/data/easyflash.ts';
+import { cartridgeFiles } from '../src/data/easyflashFiles.ts';
 import { findImages, versions } from '../src/data/files.ts';
 
 const images = findImages();
@@ -30,6 +31,9 @@ for (const image of images.c64Disks) {
 
 if (images.cartridge) {
   const crt = new EasyFlashCartridge(images.cartridge);
+  console.log(`C64 cartridge files`);
+  for (const file of cartridgeFiles(crt))
+    console.log(`  ${file.name.padEnd(18)} ${String(file.data.length).padStart(6)} at $${file.loadAddress.toString(16).toUpperCase()}`);
   console.log(`C64 cartridge ${crt.name}: ${crt.chips.length} chips, ${crt.banks().length} banks`);
   for (const chip of crt.chips)
     console.log(`  bank ${String(chip.bank).padStart(2)} at $${chip.address.toString(16).toUpperCase()} ${chip.data.length} bytes`);

@@ -1,4 +1,5 @@
 import { AtariStDisk } from './atariSt.ts';
+import type { C64Files } from './c64.ts';
 import type { DosFiles } from './dosFiles.ts';
 
 export const TERRAIN_ENTRIES = 128;
@@ -20,5 +21,16 @@ export function dosOutdoorShapes(files: DosFiles): Uint8Array {
   if (raw.length !== TERRAIN_ENTRIES * DOS_ENTRY) throw new Error('A DOS terrain table is 512 bytes');
   const shapes = new Uint8Array(TERRAIN_ENTRIES);
   for (let t = 0; t < TERRAIN_USED; t++) shapes[t] = raw[t * DOS_ENTRY + 3]!;
+  return shapes;
+}
+
+const C64_LOAD_ADDRESS = 2;
+const C64_TABLE = 0x180;
+
+export function c64OutdoorShapes(files: C64Files): Uint8Array {
+  const raw = files.read('CROWN.INIT');
+  if (raw.length < C64_LOAD_ADDRESS + C64_TABLE + TERRAIN_USED) throw new Error('A C64 terrain file is too short');
+  const shapes = new Uint8Array(TERRAIN_ENTRIES);
+  for (let t = 0; t < TERRAIN_USED; t++) shapes[t] = raw[C64_LOAD_ADDRESS + C64_TABLE + t]!;
   return shapes;
 }

@@ -6,7 +6,7 @@ import { DosFiles } from './dosFiles.ts';
 export const GAMEDATA = fileURLToPath(new URL('../../../gamedata/wizardscrown', import.meta.url));
 export const SRC = fileURLToPath(new URL('../../../src', import.meta.url));
 
-export type Version = 'dos' | 'atari-st' | 'c64-disk' | 'c64-cartridge';
+export type Version = 'dos' | 'atari-st' | 'c64';
 
 export interface GameImages {
   dos: DosFiles | undefined;
@@ -22,8 +22,7 @@ export function versions(images: GameImages): Version[] {
   const out: Version[] = [];
   if (images.dos) out.push('dos');
   if (images.program && images.data) out.push('atari-st');
-  if (images.c64Disks.length > 0) out.push('c64-disk');
-  if (images.cartridge) out.push('c64-cartridge');
+  if (images.c64Disks.length > 0 || images.cartridge) out.push('c64');
   return out;
 }
 

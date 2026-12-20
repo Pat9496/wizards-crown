@@ -13,8 +13,7 @@ Any of them. The aim is one engine that takes whichever version you own:
 |---|---|---|
 | **DOS** (likely the most common, e.g. GOG's) | The game's loose files | `web/src/data/dosFiles.ts` |
 | **Atari ST** | The two `.st` disk images | `web/src/data/atariSt.ts` |
-| **C64, disks** | The two `.d64` disk images | `web/src/data/d64.ts` |
-| **C64, cartridge** | The EasyFlash `.crt` image | `web/src/data/easyflash.ts` |
+| **C64** | The two `.d64` disk images, the EasyFlash `.crt` image, or both (the cartridge alone is enough) | `web/src/data/d64.ts`, `web/src/data/easyflash.ts`, `web/src/data/easyflashFiles.ts`, `web/src/data/c64.ts` |
 
 **Best of all worlds.** The engine is meant to be the best of every version combined, so that whichever copy you have,
 you get the same best experience: nothing in the game's rules, screens or features may depend on which version the
@@ -24,10 +23,17 @@ data is shipped either way.
 
 ## What works today
 
-- Reading all four kinds of media above, and telling which versions a folder holds (`web/src/data/files.ts`).
+- Reading every kind of media above, and telling which versions a folder holds (`web/src/data/files.ts`).
 - Reading the seven 30 by 30 maps and encounter tables from DOS, Atari ST and C64 into one common model
   (`web/src/data/load.ts`, `web/src/game/model.ts`). The three agree cell for cell on the maps; where they differ
   (three encounter cells), the loader notes it, and the encounter tables follow the most complete copy (DOS first).
+- Reading the three dungeon messages from every version into the common model: the DOS ones are Apple II text-page
+  dumps, the C64's are screen codes, the ST's plain lines (`web/src/data/screens.ts`). The versions word them
+  slightly differently; all variants are kept.
+- Reading the 90 items from DOS, the Atari ST and the C64 cartridge (`web/src/data/items.ts`); the Atari ST's and the
+  C64's are identical, and DOS's differ in one spelling.
+- Reading the 76 monster records from every version (`web/src/data/monsters.ts`): the creatures are the same, a few
+  stat bytes differ. DOS's numbers are the default, and a "Rules from" choice of version is planned.
 - Reading the 16 by 16 tile pictures from the DOS and Atari ST shape files (`web/src/data/shapes.ts`) and the outdoor
   terrain table that links the maps' tile numbers to them (`web/src/data/terrain.ts`). With them, `npm run map` draws
   the seven maps in their real tiles.

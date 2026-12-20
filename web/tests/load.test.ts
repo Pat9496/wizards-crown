@@ -7,7 +7,7 @@ describe('loadGameData', () => {
   const images = findImages();
   const data = loadGameData(images);
   it('reads the seven maps and encounter tables', () => {
-    expect(data.versions).toEqual(versions(images).filter((v) => v !== 'c64-cartridge'));
+    expect(data.versions).toEqual(versions(images));
     expect(data.maps.length).toBe(MAP_COUNT);
     expect(data.encounters.length).toBe(MAP_COUNT);
     for (const m of data.maps) expect(m.tiles.length).toBe(GRID_CELLS);
@@ -26,5 +26,26 @@ describe('loadGameData', () => {
       ['encounter', 1, 763, 33],
     ]);
     expect(data.encounters[1][567]).toBe(31);
+  });
+  it('reads the three dungeon messages from every version, which differ only in wording', () => {
+    expect(data.messages.length).toBe(3);
+    const norm = (rows: string[]) =>
+      rows
+        .join(' ')
+        .toUpperCase()
+        .replace(/[^A-Z ]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+    for (const message of data.messages) {
+      const texts = Object.values(message.variants).map((rows) => norm(rows));
+      const words = (t: string) => new Set(t.split(' '));
+      for (const t of texts) {
+        const a = words(texts[0]);
+        const b = words(t);
+        const shared = [...a].filter((w) => b.has(w)).length;
+        expect(shared / Math.max(a.size, b.size)).toBeGreaterThan(0.85);
+      }
+    }
+    expect(data.messages[0].text[0].toUpperCase()).toBe(" A VOICE FILLS THE ROOM, 'WHAT IS THIS?");
   });
 });

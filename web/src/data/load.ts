@@ -1,10 +1,23 @@
 import { AtariStDisk } from './atariSt.ts';
-import { D64Disk } from './d64.ts';
+import { c64Files } from './c64.ts';
 import { atariEncounters, atariMap, c64Encounters, c64Map, dosEncounters, dosMap } from './grids.ts';
 import { versions, type GameImages, type Version } from './files.ts';
-import { GRID_CELLS, MAP_COUNT, type Difference, type GameData, type MapData } from '../game/model.ts';
+import { atariScreen, c64Screen, dosScreen } from './screens.ts';
+import { atariItems, c64Items, dosItems, ITEM_COUNT, type ItemRecord } from './items.ts';
+import { atariMonsters, c64Monsters, dosMonsters, MONSTER_COUNT, type MonsterRecord } from './monsters.ts';
+import {
+  GRID_CELLS,
+  MAP_COUNT,
+  type Difference,
+  type GameData,
+  type MapData,
+  type Item,
+  type Message,
+  type Monster,
+} from '../game/model.ts';
 
 const ST_FOLDER = 'WIZARD.DAT';
+const MESSAGE_COUNT = 3;
 
 type Candidates<T> = Partial<Record<Version, T>>;
 
@@ -45,10 +58,10 @@ function merge(
 }
 
 export function loadGameData(images: GameImages): GameData {
-  const found = versions(images).filter((v) => v !== 'c64-cartridge');
+  const found = versions(images);
   if (found.length === 0) throw new Error("No version of Wizard's Crown with readable maps was found");
   const st = images.data ? new AtariStDisk(images.data) : undefined;
-  const c64 = images.c64Disks.map((image) => new D64Disk(image)).find((d) => d.exists('MAP0'));
+  const c64 = c64Files(images);
   const tiles: Candidates<Uint8Array>[] = [];
   const marks: Candidates<Uint8Array>[] = [];
   const encounters: Candidates<Uint8Array>[] = [];
@@ -66,11 +79,38 @@ export function loadGameData(images: GameImages): GameData {
       loadVersion(encounters, n, 'atari-st', () => atariEncounters(st.read(`${ST_FOLDER}/ENCOUN.${n}`)));
     }
     if (c64) {
-      addMap(n, 'c64-disk', c64Map(c64.read(`MAP${n}`)));
-      loadVersion(encounters, n, 'c64-disk', () => c64Encounters(c64.read(`ENCOUNTER${n}`)));
+      addMap(n, 'c64', c64Map(c64.read(`MAP${n}`)));
+      loadVersion(encounters, n, 'c64', () => c64Encounters(c64.read(`ENCOUNTER${n}`)));
     }
   }
   const differences: Difference[] = [];
+  const messages: Message[] = [];
+  for (let m = 1; m <= MESSAGE_COUNT; m++) {
+    const variants: Message['variants'] = {};
+    if (images.dos) variants.dos = dosScreen(images.dos.read(m === 1 ? 'dunmess.src' : `dunmess${m}.src`));
+    if (st && found.includes('atari-st')) variants['atari-st'] = atariScreen(st.read(`${ST_FOLDER}/DUNMESS.${m}`));
+    if (c64?.exists(m === 1 ? 'DUNMESS' : `DUNMESS${m}`)) variants.c64 = c64Screen(c64.read(m === 1 ? 'DUNMESS' : `DUNMESS${m}`));
+    messages.push({ text: variants[found.find((v) => variants[v])!]!, variants });
+  }
+  const tables: Partial<Record<Version, MonsterRecord[]>> = {};
+  if (images.dos) tables.dos = dosMonsters(images.dos.read('monsrec.dat'));
+  if (st && found.includes('atari-st')) tables['atari-st'] = atariMonsters(st.read(`${ST_FOLDER}/MONSTBLS.DAT`));
+  if (c64?.exists('MONSTER')) tables.c64 = c64Monsters(c64.read('MONSTER'));
+  const monsters: Monster[] = Array.from({ length: MONSTER_COUNT }, (_, k) => {
+    const variants: Monster['variants'] = {};
+    for (const v of found) if (tables[v]) variants[v] = tables[v][k].stats;
+    const first = found.find((v) => tables[v])!;
+    return { name: tables[first]![k].name, stats: variants[first]!, variants };
+  });
+  const itemTables: Partial<Record<Version, ItemRecord[]>> = {};
+  if (images.dos) itemTables.dos = dosItems(images.dos.read('wc.exe'));
+  if (st && found.includes('atari-st')) itemTables['atari-st'] = atariItems(st.read(`${ST_FOLDER}/ITEMDATA.DAT`));
+  if (c64?.exists('ITEMDATA')) itemTables.c64 = c64Items(c64.read('ITEMDATA'));
+  const items: Item[] = Array.from({ length: ITEM_COUNT }, (_, k) => {
+    const variants: Item['variants'] = {};
+    for (const v of found) if (itemTables[v]) variants[v] = itemTables[v][k]!;
+    return { ...variants[found.find((v) => variants[v])!]!, variants };
+  });
   return {
     versions: found,
     maps: Array.from({ length: MAP_COUNT }, (_, n) => ({
@@ -79,5 +119,8 @@ export function loadGameData(images: GameImages): GameData {
     })),
     encounters: Array.from({ length: MAP_COUNT }, (_, n) => merge('encounter', n, encounters[n], found, differences)),
     differences,
+    messages,
+    monsters,
+    items,
   };
 }

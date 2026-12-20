@@ -48,10 +48,78 @@ tiles come out as terrain, walls, shops, fighters and monsters.
   shapes 24 to 28, 35 to 40 and 48, 50 to 56, in that order (24, 25, 26, 27, 28, 35, 36, 37, 38, 39, 40, 48, 50, 51, 52, 53,
   54, 55, 56). Drawn with `OUT.SHP` (Atari ST) or `townshp.ds3` (DOS) and that table, all seven maps come out as coherent
   places: walled districts with brick, lanes, plazas, shops and a castle. DOS and Atari ST draw the same map.
-- **C64.** `INN.SHP` on disk 1 is 512 bytes behind a load address, too small for these sets; the C64's main tiles are
-  not found yet.
+- **C64.** The town tiles are on the cartridge only, as `TOWN.SET` (4,095 bytes of 8 by 8 glyphs, 8 bytes each, loaded at
+  `$8900`) and `TOWN.SHAPE` (512 bytes: 64 records of 8 bytes). A record is 4 glyph numbers (the tile's top left, top right,
+  bottom left and bottom right 8 by 8 quarters) and 4 colours, one per quarter. A colour of 8 or more marks a multicolour
+  quarter (2 bits a pixel; pixel value 1 and 2 are the overlay's two background colours, 3 is the colour less 8). Drawn so,
+  with the inn overlay's backgrounds (white and green, set at `$D022` and `$D023`), they come out as the same tiles in the
+  same order as the Atari ST's `OUT.SHP`. `web/src/data/shapes.ts` reads them. `CHAR.SET` with `CHAR.SHAPE`, `ALT.SHAPE`
+  and `BATTLE.SHAPE`, and `INN.SHAPE`, are not read yet; the character shapes appear to use another layout.
 
 `npm run tiles -- atari-st OUT` or `npm run tiles -- dos char` draws a set as a sheet of 8 by 8 tiles.
+
+## Text screens (all versions)
+
+The three dungeon messages (`dunmess.src`, `dunmess2.src`, `dunmess3.src` on DOS; `DUNMESS.1` to `DUNMESS.3` on the ST;
+`DUNMESS`, `DUNMESS2`, `DUNMESS3` on the C64 disk 2) are a screen of text of 24 rows by 40 columns. All three versions
+carry the same messages in different clothes, which `web/src/data/screens.ts` undoes:
+
+| Version | Layout |
+|---|---|
+| DOS | A 1,024-byte dump of an Apple II text page: each byte is an ASCII character with its top bit set, and the rows are in the Apple II's interleaved order (row `r` is at `128 * (r mod 8) + 40 * (r div 8)`). |
+| C64 | A 2-byte load address, then 1,024 bytes of C64 screen codes, rows in order. Letters have one case only (A and a share a code), so the C64's text is all capitals. A row may hold a literal `<CR>` prompt. |
+| Atari ST | Plain text, one row to a line, lines ended with CR LF, with some NUL bytes; 877 bytes for the first message. |
+
+- **The text differs between versions in wording.** The messages agree in meaning but not letter for letter: a capital
+  in the middle of a line in the ST (`My old servants`), a missing comma in one, "Therefor" for "Therefore" in the ST,
+  "touched with magical force" or "touched by magical force", an added "good luck, and" in the ST, and the C64's
+  rewrapped last lines. The engine keeps every version's text (`Message.variants`) and uses the first it has, in the
+  order DOS, Atari ST, C64; the C64 is last because its text has lost its case.
+- **Other `.src` files.** `fm1.src` to `fm3.src` and `qstn.src` (1,092 bytes) look like the same kind of file and
+  are not read yet; `dunaptab.msg` to `dunlptab.msg` are not understood.
+
+## Monster tables (all versions)
+
+76 monsters, `THIEF` first and `TARMON` last, each a name and 35 stat bytes. `web/src/data/monsters.ts` reads them.
+
+| Version | File | Layout |
+|---|---|---|
+| DOS | `monsrec.dat` (4,256 bytes) | 76 records of 56 bytes: a 21-byte name (NUL padded, no article), then 35 stat bytes. |
+| Atari ST | `MONSTBLS.DAT` (5,014 bytes) | 729 bytes of other tables (unknown; they start `00 01 FF 01 FF 01 FF FF`), then 76 records of 55 bytes: a 20-byte name with its article (`A THIEF`, `AN ASSASSIN`), then 35 stat bytes, then 105 bytes of a table that counts up from 0. |
+| C64 | `MONSTER` on disk 1 (15,402 bytes, a program) | The same 55-byte records from offset 4,239, names in screen codes, with the article. |
+
+- **The same 76 creatures** in all three: every name agrees once the article is dropped.
+- **The stats mostly agree.** DOS and the ST differ in 19 of the 2,660 stat bytes (DOS and the C64 in 15, the ST and the
+  C64 in 5): byte 18 in 16 monsters, and one monster each in bytes 3, 10 and 27. What a stat byte means is not known
+  yet; the first records, `THIEF` for one, begin `08 0F 32 00 01 06`. Notes on the C64 program suggest the first three
+  bytes are strength, dexterity and life (`THIEF` would be 8, 15 and 50, which looks right); that is not confirmed.
+- **The engine keeps every version's stats** and defaults to DOS's. A "Rules from" setting (DOS, Atari ST or C64) is meant
+  to let a player have any one version's numbers (`monsterStats` in `web/src/game/model.ts`).
+
+## Item table (DOS and Atari ST)
+
+90 items, `KEY` first, from `KEY` and `WAND` and `TORCH` through weapons, armour and their modifiers to `EMPEROR'S`.
+`web/src/data/items.ts` reads them.
+
+| Version | Where | Layout |
+|---|---|---|
+| Atari ST | `ITEMDATA.DAT` (2,250 bytes) | 90 records of 25 bytes: a 20-byte name, then 5 bytes. |
+| DOS | Inside `wc.exe` (at 158,578 in the GOG copy, found by the names `KEY`, `WAND`, `TORCH`, `SCROLL`) | 90 records of 26 bytes: a 21-byte name, then the same 5 bytes. The table goes on past the 90th with other data. |
+| C64 | `ITEMDATA` on the cartridge only (2,250 bytes, 2-byte load address `$6000` not stored) | The same 90 records of 25 bytes, with names in screen codes. Every record, name included, equals the Atari ST's. The disks do not hold it as a file. |
+
+The 5 bytes, whose meanings are inferred from the names they sit beside, not read from the code:
+
+| Byte | Looks like | Evidence |
+|---|---|---|
+| 0 | Hands: 0 worn or not held, 1 one hand, 2 two hands | `DAGGER` 1, `CLAYMORE` 2, `STAFF` 2, `PLATE MAIL` 0 |
+| 1, 2 | A 16-bit little-endian value | `DAGGER` 50, `PLATE MAIL` 5,000, `RUBY` 7,500 |
+| 3 | A category | 0 dagger, 1 swords, 2 axes, 3 spears, 4 maces and staves, 5 flails, 6 bows, 7 crossbows, 8 shields, 9 weapon quality (`FINE`, `SHARP`), 10 `+1` to `+5`, 11 and 12 magic and dark kinds (`FROST`, `DOOM`), 13 armour, 14 armour modifiers, 15 gems, 16 coins, 17 odds and ends, 18 containers, 19 scroll, 20 lockpicks, 21 bandages, 22 torch, 23 crowbar, 24 rope |
+| 4 | A power | `DAGGER` 5, `LONGSWORD` 16, `LEATHER` 5, `PLATE MAIL` 16 |
+
+- **DOS and the Atari ST agree on all 90** but one spelling: `BRIGANDINE` in DOS, `BRIGANTINE` in the ST.
+- **Names** carry control characters (tabs, line breaks) and some trailing code characters (`LIGHTNING(`, `STORM2`,
+  `SOUL&`, `DEMON2`, `DEATH<`), probably marking text the game adds; the reader turns the control characters to spaces and
+  leaves the rest. Items 86 to 89 are empty.
 
 ## Terrain tables
 
@@ -66,6 +134,9 @@ Each table has 128 entries, one per tile number. `web/src/data/terrain.ts` reads
   are zero and DOS's are leftover bytes, so the reader ignores them. In `OUT.TER` the attribute bytes are all zero.
 - **Dungeon and battle.** `DUN.TER` and `batterr.dst` are the same idea with attributes, but they differ in a few shape
   numbers (the first is 13 in the ST, 12 in DOS), so their pairing is not understood yet.
+- **C64.** `CROWN.INIT` on the cartridge (639 bytes): the outdoor table is 1 byte a tile number at offset `$180`, and its 82
+  entries equal the Atari ST's. `INN.INIT` and `MON.INIT` hold tables of the same kind from the same offset (the inn's and
+  the battlefield's); only the first 33 entries of `INN.INIT` match the outdoor one.
 - **Inn.** `innter.dst` (108 bytes, 27 entries of 4 bytes) starts with shape numbers 0, 1, 2, 3 like `OUT.TER`, so it is probably
   the inn's table; it has not been checked further.
 
@@ -118,10 +189,10 @@ Both disks are 720-sector single-sided images (368,640 bytes): 512-byte sectors,
 | `OUT.SHP`, `DUN.SHP`, `ALT.SHP`, `CHAR.SHP` | 8,228 each | Shape sets: outdoor, dungeon, alternate, characters. |
 | `OUT.TER`, `DUN.TER` | 768 each | Terrain tables. |
 | `OUT.INI` | 42 | Outdoor start data. |
-| `ITEMDATA.DAT` | 2,250 | Items. |
+| `ITEMDATA.DAT` | 2,250 | Items: 90 records of 25 bytes (see the item table below). |
 | `MONSTBLS.DAT` | 5,014 | Monster tables. |
 | `PARTY.DAT` | 1,824 | The party. |
-| `FM.0` | 1,989 | *unknown* |
+| `FM.0` | 1,989 | The ending text, in plain lines; DOS has it as `fm1.src` to `fm3.src` and the C64 as `FM1` to `FM3`, in the screen layouts above. Not read yet. |
 | `TEXTAND.STR` | 10,918 | Plain ASCII text, in the game's own markup. |
 | `TEXTQ.DAT`, `TEXTX.DAT` | 227, 6,115 | Text, in the same markup (combat help, status). |
 
@@ -140,6 +211,28 @@ whose first two bytes are its load address. `MAP0`, for instance, is 902 bytes: 
 
 ## C64 EasyFlash cartridge
 
+
 A CRT image with a 64-byte header, hardware type 32 (EasyFlash), and 59 CHIP packets of 8,192 bytes over 30 banks:
 bank 0 has only the `$A000` chip, banks 1 and up have a chip at `$8000` and one at `$A000`.
-`web/src/data/easyflash.ts` reads it. The C64 program and its data are not yet decoded.
+`web/src/data/easyflash.ts` reads the chips; the files inside are read as described below.
+
+### The cartridge's file directory
+
+Inside the flash is a directory of 158 files, found by `web/src/data/easyflashFiles.ts`. It starts at `$8362` in the
+first game bank (physical bank 1), 24 bytes an entry, ended by a zero byte. The two 8 KB windows of each bank (`$8000` and
+`$A000`) are joined into one 16 KB area. An entry is a 16-byte name (NUL padded), then four little-endian 16-bit numbers:
+the bank (counted from bank 1), the address in the `$8000` window, the load address and the length. Each file follows the
+one before it. The list runs from `BOOT` to `$`.
+
+- **It holds the disk files and more.** Every one of the 68 disk files has a namesake on the cartridge, some of them
+  twice. Files the disks do not hold: `BOOT`, `BOOT2`, `CROWN.INIT`, `MON.INIT`, `ITEMDATA`, `TOWN.SET`, `CHAR.SET`,
+  `TOWN.SHAPE`, `CHAR.SHAPE`, `ALT.SHAPE`, `BATTLE.SHAPE`, `INN.SHAPE`, `FASTLOAD.O`, `DRAW.CROWN.O`, `DISKH.O`,
+  `PREGAME.O`, `W.PRO.O` and a second `DUNGEON` (`DUNGEON` followed by a space). So the cartridge alone is enough for the
+  C64's maps, text, monsters, items, terrain and town tiles.
+- **Disk and cartridge agree on 39 of the 68 disk files**, byte for byte once the disk file's load address is set aside:
+  among them the maps, the encounter tables, the messages and the endings. The other 29 are mostly programs and
+  overlays (`INN`, `CAMP`, `W`, `MONSTER`, `DUNGEON` and `DUNGEONA` to `DUNGEONL`), which are longer on the disk (a disk's
+  `INN` is 23,300 bytes, the cartridge's 23,271): they look padded to whole sectors or built differently. The files of the
+  same length that still differ are `PARTY`, `DUNMAP A` to `C` and `DUNDATAA` to `C`.
+- `web/src/data/c64.ts` joins the two and gives a file from either, with its load address in front (a cartridge file
+  carries it in the directory, a disk file in its first two bytes); a disk file is preferred when both have it.

@@ -34,8 +34,12 @@ it. DOS is the first to support well, being the most common copy.
 | `web/src/data/dosFiles.ts` | The DOS version's loose files, found by name whatever the case. |
 | `web/src/data/atariSt.ts` | Reads an Atari ST floppy image: FAT12, folders, files. |
 | `web/src/data/d64.ts` | Reads a C64 `.d64` disk image: its directory and files. |
-| `web/src/data/easyflash.ts` | Reads a C64 EasyFlash `.crt`: its CHIP packets by bank and address. |
+| `web/src/data/easyflash.ts`, `web/src/data/easyflashFiles.ts` | Read a C64 EasyFlash `.crt`: its CHIP packets by bank and address, and the 158 files in its own directory. |
+| `web/src/data/c64.ts` | The C64's files from its disks and its cartridge together. |
 | `web/src/data/grids.ts`, `web/src/data/load.ts` | Read the maps and encounter tables of each version and merge them into the common model (`web/src/game/model.ts`). |
+| `web/src/data/items.ts` | Reads the 90 items of the DOS program (`wc.exe`) and the Atari ST (`ITEMDATA.DAT`). |
+| `web/src/data/monsters.ts` | Reads the 76 monster records of each version (DOS `monsrec.dat`, ST `MONSTBLS.DAT`, C64 `MONSTER`). |
+| `web/src/data/screens.ts` | Reads the 24 by 40 text screens of each version (DOS Apple II page, C64 screen codes, ST lines). |
 | `web/src/data/shapes.ts`, `web/src/data/terrain.ts` | Read the 16 by 16 tile pictures of the DOS and Atari ST shape files, and the terrain table linking tile numbers to them. |
 | `web/src/data/files.ts` | Finds the player's copy in `gamedata/wizardscrown/` and `src/`, and says which versions it holds. |
 | `web/tests/` | The tests (vitest, in Node). `synthetic.test.ts` needs no game files; `disks.test.ts` reads yours. |

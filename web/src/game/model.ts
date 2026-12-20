@@ -17,9 +17,36 @@ export interface Difference {
   chosen: number;
 }
 
+export interface Message {
+  text: string[];
+  variants: Partial<Record<Version, string[]>>;
+}
+
+export interface Monster {
+  name: string;
+  stats: Uint8Array;
+  variants: Partial<Record<Version, Uint8Array>>;
+}
+
+export interface Item {
+  name: string;
+  hands: number;
+  value: number;
+  category: number;
+  power: number;
+  variants: Partial<Record<Version, Omit<Item, 'variants'>>>;
+}
+
+export function monsterStats(monster: Monster, rulesFrom?: Version): Uint8Array {
+  return (rulesFrom && monster.variants[rulesFrom]) || monster.stats;
+}
+
 export interface GameData {
   versions: Version[];
   maps: MapData[];
   encounters: Uint8Array[];
   differences: Difference[];
+  messages: Message[];
+  monsters: Monster[];
+  items: Item[];
 }

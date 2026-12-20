@@ -1,11 +1,13 @@
 import { writeFileSync } from 'node:fs';
 import { AtariStDisk } from '../src/data/atariSt.ts';
 import { findImages } from '../src/data/files.ts';
-import { atariTileSet, dosTileSet, TILE_SIZE, TILES_PER_SET, type TileSet } from '../src/data/shapes.ts';
+import { c64Files } from '../src/data/c64.ts';
+import { atariTileSet, c64TileSet, dosTileSet, TILE_SIZE, TILES_PER_SET, type TileSet } from '../src/data/shapes.ts';
 import { png } from './png.ts';
 
 const ST_SETS = ['OUT', 'DUN', 'ALT', 'CHAR'];
 const DOS_SETS = ['town', 'char', 'alt', 'add', 'bat'];
+const C64_SETS = ['town'];
 const SCALE = 3;
 const COLUMNS = 8;
 
@@ -16,9 +18,15 @@ if (version === 'atari-st' && set && ST_SETS.includes(set.toUpperCase()) && imag
   tiles = atariTileSet(new AtariStDisk(images.data).read(`WIZARD.DAT/${set.toUpperCase()}.SHP`));
 else if (version === 'dos' && set && DOS_SETS.includes(set.toLowerCase()) && images.dos)
   tiles = dosTileSet(images.dos.read(`${set.toLowerCase()}shp.ds3`));
+else if (version === 'c64' && set && C64_SETS.includes(set.toLowerCase())) {
+  const files = c64Files(images);
+  const glyphs = files?.readFromCartridge('TOWN.SET');
+  const shapes = files?.readFromCartridge('TOWN.SHAPE');
+  if (glyphs && shapes) tiles = c64TileSet(glyphs, shapes);
+}
 if (!tiles) {
   console.error(
-    `Usage: npm run tiles -- atari-st <${ST_SETS.join('|')}> [out.png]\n       npm run tiles -- dos <${DOS_SETS.join('|')}> [out.png]`,
+    `Usage: npm run tiles -- atari-st <${ST_SETS.join('|')}> [out.png]\n       npm run tiles -- dos <${DOS_SETS.join('|')}> [out.png]\n       npm run tiles -- c64 <${C64_SETS.join('|')}> [out.png] (needs the cartridge)`,
   );
   process.exit(1);
 }

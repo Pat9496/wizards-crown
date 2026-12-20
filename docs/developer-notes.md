@@ -104,3 +104,12 @@ The gate between map 1 and the walled city is handled by the routine at image of
 city (14, 29) puts the party on map 1 at `(x + 9, 1)`, where `x` is its column in the city; stepping onto the gate of map 1 at
 (23, 0) puts it into the city at `(x - 9, 28)`. With the party at the gate's column (14 in the city, 23 on map 1) these are
 (23, 1) on map 1 and (14, 28) in the city. The map data has the tile 5 (a gate) on both squares.
+
+The fights are a skill and wound system, not hit points alone. The program's text names, among others, injury, serious
+injury, bleeding, serious bleeding, morale loss, falling prone, shield strength and skill, weapon skill and weapon damage
+(the data group offsets `0x2397` to `0x2BE7` and `0x4E48` to `0x4F4D`). The order of play, the attacker and defender,
+the weapon and shield skill rolls and the wounds are done by routines starting around image offset `0xB13F`: it takes the
+attacker's and the defender's numbers as the fighter entries of 50 bytes at `DS:0x7C58`, calls helpers at `0xB2DC`,
+`0xB345`, `0xB457` and `0xB4AD`, and ends in the text " and hits." (`0xB244`) or " but misses." (`0xB649`). The monster
+check at `0xB1D2` reads the monster's record byte at offset 25 (stat byte 4) and treats the value 8 specially. None of
+these rolls has been written out yet; a full account needs a longer trace of those helpers.

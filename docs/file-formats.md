@@ -374,6 +374,40 @@ What the 35 stat bytes mean is still not known. The C64 notes name the first thr
 party's record has values of a similar size at offsets 21 and 22 (6 to 20) and a current and maximum pair at 24 and 25, but
 that has not been tied to the monsters' bytes.
 
+## Skills and the hit roll (DOS program)
+
+- **The skill table.** The data group of `wc.exe` holds 30 skill names 18 bytes apart, the first (Close Combat) at data offset
+  `0x106`. Each name from the second on is preceded by a letter (`D`, `I`, `S` or `E`) and a number from 1 to 6; the
+  first has neither. The names, in order (the number in
+  brackets is the skill's number): Close Combat (0), Sword (1), Axe (2), Spear (3), Mace (4), Flail (5), Bow (6), Crossbow (7),
+  Shield (8), Awareness (9), Scan (10), Swimming (11), Stealth (12), Hunt (13), Track (14), First Aid (15), Search (16),
+  Disarm Trap (17), Picklock (18), Haggling (19), Treat Poison (20), Treat Disease (21), Turn Undead (22), Alchemy (23), Luck (24),
+  Read Ancient (25), Evaluate Magic (26), Cast Spell (27), Karma (28) and Power (29). The letters fit the attributes
+  (Dexterity, Intelligence, Strength) and the other letter `E`; what the number is is not known.
+- **A character's skills** are the 30 bytes from record offset 49 (offset `49 + skill number`) in the 162-byte record. The
+  starting party fits: Lord Miles has Sword 81, Shield 57; "Battleaxe" Harold has Axe 74. The attributes sit before them,
+  at record offsets 21 to 25: strength, dexterity, intelligence, life and a second life figure (55 and 55 for Lord Miles; the
+  two are equal in all eight records, so probably current and maximum). Offset 43 is probably the current Karma, as the
+  temple sets it from offset 77, which is Karma's skill byte (`49 + 28`).
+- **A monster's skills** are read by the routine at image offset `0x8BE2` (called with a fighter and a skill number) from the
+  monster's 56-byte record: skill 0 from record offset `0x2F`, 8 from `0x2E`, 9 from `0x30`, 10 from `0x31`, 11 from `0x1F`
+  and 12 from `0x32`. As stat bytes (the record's name takes 21 bytes) these are stats 26, 25, 27, 28, 10 and 29, so
+  those six of the 35 stat bytes are Close Combat, Shield, Awareness, Scan, Swimming and Stealth. A skill the monster
+  has no byte for counts as 0. For a character the routine adds the bonus of the carried items that name that skill, and
+  for skills 22 and 24 limits the value to the byte at record offset `0x2B`.
+- **The hit roll** (routine at image offset `0xB4AD`, called by the attack routine at `0xB13F`): the attacker's number `a`
+  and the defender's number `d` are prepared before the roll. Both are halved by a series of
+  conditions that depend on the state of the fighter entries (for example when the attacker's byte 3 is 2, when a
+  fighter's byte `0x1F` is 7 or more, when the defender is not where the attacker is aiming); the program then draws
+  `x` from 0 to `a` and `y` from 0 to `d`, and the margin is `x - max(y, d / 4)`. A margin below 0 shows " but misses.",
+  otherwise the attack goes on to the wound. The routine that gives the margin and its helpers have been read once;
+  which condition means what is not known.
+- **The reduction helper** (image offset `0x8DF2`, far call `0x080A:0x0D52`) takes a fighter entry and a number and
+  returns the number reduced twice, never below 0. For a character (entry byte 0 has the top bit set) it first subtracts
+  the byte at record offset `0x21` of that character's 162-byte record (if that byte is not smaller than the number, the
+  result is 0). Then, for any fighter, it subtracts the entry's byte `0x30` the same way (a number not above that byte
+  gives 0).
+
 ## Other texts
 
 - `qstn.src` (DOS, 1,092 bytes): questions about the game's manual with the page that answers them. It is the DOS copy

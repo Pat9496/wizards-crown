@@ -165,6 +165,21 @@ cartridge 6; B, ST and DOS 64, DOS and C64 disk 64, DOS and cartridge 4; C, the 
 cartridge differs in 566; L, ST and cartridge agree, DOS and disk agree, and the two pairs differ in 5. The model keeps
 every version's map, DOS first by default.
 
+## Dungeon texts
+
+The shop talk, tavern talk and clues of each dungeon, a list of messages per dungeon.
+
+- **DOS:** `dunaptab.msg` to `dunlptab.msg`. High-bit ASCII, mixed case; a `86` byte ends a message, `00` bytes are padding,
+  low codes such as `82` (shown as an inverse toggle around the `y` and `n` of a prompt) are dropped, and a `1A` ends
+  the file in dungeon F. Lines are not broken in the file, so words can run together where the original wrapped.
+- **Atari ST:** `DUNXTEX.A` to `DUNXTEX.L`. Upper case, a `00` byte ends a message, `0D 0A` breaks a line.
+- **C64:** inside the dungeon overlays (`DUNGEONA` to `DUNGEONL`), as screen codes ended by `00`, not in a file of their own.
+  Dungeon A's start at offset 4,847 of the disk file. They are not read yet.
+
+DOS and the ST have the same number of messages in ten dungeons; in I and J the ST has one more. The wording differs in
+many messages, as it does for the three shared dungeon messages above. The model keeps each version's list.
+`web/src/data/dungeonTexts.ts` reads them.
+
 ## DOS files
 
 The GOG copy, 93 loose files in one folder, read by `web/src/data/dosFiles.ts`. The programs run under DOSBox there.

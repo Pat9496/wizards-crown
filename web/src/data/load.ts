@@ -1,6 +1,7 @@
 import { AtariStDisk } from './atariSt.ts';
 import { c64Files } from './c64.ts';
 import { atariEncounters, atariMap, c64Encounters, c64Map, dosEncounters, dosMap } from './grids.ts';
+import { atariDungeonTexts, dosDungeonTexts } from './dungeonTexts.ts';
 import { versions, type GameImages, type Version } from './images.ts';
 import { atariScreen, c64Screen, dosScreen } from './screens.ts';
 import { atariItems, c64Items, dosItems, ITEM_COUNT, type ItemRecord } from './items.ts';
@@ -119,7 +120,10 @@ export function loadGameData(images: GameImages): GameData {
     if (images.dos) variants.dos = dosMap(images.dos.read(`dmap${letter.toLowerCase()}.src`));
     if (st && found.includes('atari-st')) variants['atari-st'] = atariMap(st.read(`${ST_FOLDER}/DUNXMAP.${letter}`));
     if (c64?.exists(`DUNMAP ${letter}`)) variants.c64 = c64Map(c64.read(`DUNMAP ${letter}`));
-    return { map: variants[found.find((v) => variants[v])!]!, variants };
+    const texts: Dungeon['texts'] = {};
+    if (images.dos) texts.dos = dosDungeonTexts(images.dos.read(`dun${letter.toLowerCase()}ptab.msg`));
+    if (st && found.includes('atari-st')) texts['atari-st'] = atariDungeonTexts(st.read(`${ST_FOLDER}/DUNXTEX.${letter}`));
+    return { map: variants[found.find((v) => variants[v])!]!, variants, texts };
   });
   return {
     versions: found,

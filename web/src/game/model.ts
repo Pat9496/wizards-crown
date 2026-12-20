@@ -44,6 +44,7 @@ export function monsterStats(monster: Monster, rulesFrom?: Version): Uint8Array 
 export interface Dungeon {
   map: MapData;
   variants: Partial<Record<Version, MapData>>;
+  texts: Partial<Record<Version, string[]>>;
 }
 
 export const DUNGEON_COUNT = 12;

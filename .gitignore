@@ -1,0 +1,25 @@
+node_modules/
+dist/
+coverage/
+*.log
+.DS_Store
+
+# The player's own copy of the game, for the tests and the dev server (gamedata/README.md)
+gamedata/*
+!gamedata/README.md
+
+# The player's own disk images and cartridge, as first dropped into the project
+/src/
+
+# Tools' working folders
+.playwright-mcp/
+
+# Local tooling settings (an editor's or an agent's)
+.claude/
+.worktrees/
+CLAUDE.md
+AGENTS.md
+
+*.zip
+*.st
+*.crt

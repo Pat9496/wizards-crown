@@ -1,0 +1,30 @@
+{
+  "name": "wizards-crown-web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A TypeScript engine for SSI's Wizard's Crown, playing the player's own copy of the game.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:nodata": "vitest run --mode nodata",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "eslint .",
+    "inspect": "node tools/inspect.ts"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.0.0",
+    "eslint": "^10.10.0",
+    "eslint-config-prettier": "^10.1.8",
+    "globals": "^17.13.0",
+    "prettier": "3.8.1",
+    "typescript": "^5.6.0",
+    "typescript-eslint": "^8.70.0",
+    "vite": "^7.0.0",
+    "vitest": "^5.0.3"
+  }
+}

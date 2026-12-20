@@ -16,6 +16,7 @@ npm run inspect      # lists the files on your disks and the cartridge's chips
 npm run map -- 1     # draws a map to a PNG
 npm run tiles -- atari-st OUT   # draws a tile set to a PNG
 npm run disasm -- W /tmp/W.txt  # disassembles a cartridge program (6502)
+npm run disasm86 -- /tmp/wc.txt 0 28000  # disassembles the DOS wc.exe (16-bit x86), offsets in hex into the program image
 ```
 
 - **Your copy of the game** goes in `gamedata/wizardscrown/` (see [gamedata/README.md](../gamedata/README.md)). It is
@@ -59,3 +60,16 @@ it. DOS is the first to support well, being the most common copy.
 | `web/tools/` | Command-line tools. |
 | `docs/file-formats.md` | What is known of the game's files. |
 | `gamedata/` | Your own copy of the game (git-ignored). |
+
+## Reading the DOS program
+
+`wc.exe` is an unpacked 16-bit real-mode program built with the Microsoft C runtime (its start code sets `DS` to `0x2225`,
+the data group, and reads the DOS version). `npm run disasm86 -- <out|-> <from> <to>` prints a linear disassembly of its image
+(the file after the header, so file offset minus `0x4600`); a data group offset `x` is image offset `0x22250 + x`. A linear sweep
+also decodes data as code, so treat lines inside tables as noise. Far calls name a segment and offset that the relocation
+table of the file fixes at load time; the tool does not apply it.
+
+Found so far: five arrays of 105 bytes in the data group at `0x338A`, `0x33F3`, `0x345C`, `0x34C5` and `0x352E`, one entry for
+each tile number up to 104, are read by the routine at image offset `0xF5C0` to `0xF720`, which looks up a map square (the map
+pointer is at `0x7BEB`, a tile's high bit stops it) and keeps a counter per tile at `0x7BED`. The arrays set limits and
+step sizes for that counter. What the counter is for (it may be a resource that wears down and grows back) is not yet known.

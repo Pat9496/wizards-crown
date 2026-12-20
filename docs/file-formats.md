@@ -251,6 +251,21 @@ DOS and the ST have the same number of messages in ten dungeons; in I and J the 
 many messages, as it does for the three shared dungeon messages above. The model keeps each version's list.
 `web/src/data/dungeonTexts.ts` reads them.
 
+## Dungeons in the DOS program
+
+The routine at image offset `0x18AEC` to `0x18C59` loads a dungeon. The dungeon number is the low 7 bits of `DS:[0x7311]`
+(1 to 12, as the events 16, 21, 25 and 26 set it: 1, 2, 4 and 7). It reads `ddat?.src` (into a 312-byte buffer), `dmap?.src` (900 bytes), `hardata?.src` (a buffer of 2,122 bytes) and the message
+file `dun?ptab.msg` (a buffer of 3,080 bytes); the names are templates in the data group at `0x5756` to `0x577F`. The high bit
+is cleared from every byte of the message buffer, which turns the `0x86` separators of the file into `0x06`. The messages are split at the byte `0x06`; a table of 13 cumulative counts at `DS:0x57AB` (0, 41, 57, 108, 149,
+212, 267, 317, 358, 376, 409, 418, 471) gives the number of messages of each dungeon, which are the counts the dungeon texts
+of all three versions have (41, 16, 51, 41, 63, 55, 50, 41, 18, 33, 9 and 53). Each dungeon has its own handler: a table of
+12 entries of `0x44` bytes at `DS:0x5BEA`, whose first word is the handler's address; the program calls it by far pointer.
+
+The program also writes the state of a dungeon back (routines at `0x18C5B`, `0x18C86` and `0x18CB9`): it changes the last
+letter of the file names (`ddat?.src`, `dmap?.src` and `dun?ptab.msg` templates, byte `0x62` or `0x63`) and saves or reloads
+them, so a dungeon being played has its own working copy of the files. The reading of what `b` and `c` stand for has not
+been checked.
+
 ## Dungeon data
 
 Two blocks per dungeon, read by `web/src/data/dungeonData.ts` and kept raw, as the meaning of their fields is not known.
@@ -285,20 +300,53 @@ DOS and ST ones, keeping the records raw.
 
 ## Party in the DOS program's memory
 
-The program keeps the eight characters as records of 162 bytes, the same size as the records of `party2.dst`, with slot `n`
-at `DS:[0x6E16 + 162 * n]` as the address of the byte it tests to see whether the slot is in use (the value `1`). The
-offsets below count from that byte, not from the start of a file record; I have not worked out where the file record's name
-falls in relation to it, so they cannot yet be matched to a file offset.
+The program reads `party1.dst` (the 544-byte header, by the routine at image offset `0x188A`) and `party2.dst` (the 8 records,
+into `DS:0x6DF7`), so slot `n` is at `DS:[0x6DF7 + 162 * n]`. The record byte that says whether the slot is in use (the
+program tests for `1`) is at record offset 31; the file has `2` there for all eight characters, which may mean "can be
+recruited", not confirmed. The offsets below are record offsets, found by adding 31 to the offset counted from that byte.
 
-- **Tavern** (event 1 and the other taverns, routine at image offset `0x10ABD`): every character in use whose byte at offset 2
-  is above 0 pays 10 through the program's payment routine (`0x03A8:0x026F`, which the shops use too), and when it is paid that
-  byte drops by 1. Then, if a random number from 0 to 255 is 128 or more, the party overhears one of three rumours. What the
-  byte at offset 2 holds is not known.
-- **The rumours** (the program picks one of three at random): the password is "Breakfast"; there is a magic shop in the
-  north-east corner of the inner wall; and an emerald key will be needed for something. That settles the spoken word of
-  the magic gate for event 28.
-- **Temple** (routine at image offset `0x10F0F`): for every character in use, the byte at offset 12 is set to the byte at
-  offset 46. It looks like a current value restored from its maximum, which is not confirmed.
+- **Tavern** (events 1, 12, 15 and 17, routine at image offset `0x10ABD`): every character in use whose byte at record offset
+  33 is above 0 pays 10 through the program's payment routine (`0x03A8:0x026F`, which the shops use too), and when it is
+  paid that byte drops by 1. Then, if a random number from 0 to 255 is 128 or more, the party overhears one of three
+  rumours. What the byte at 33 holds is not known (it is 0 in all eight starting records).
+- **The rumours** (one of three at random): the password is "Breakfast"; there is a magic shop in the north-east corner of
+  the inner wall; and an emerald key will be needed for something. That settles the spoken word of the magic gate for
+  event 28.
+- **Temple** (routine at image offset `0x10F0F`): for every character in use, the byte at record offset 43 is set to the
+  byte at record offset 77. In the starting records the two are equal (62 and 61 for the two characters that have any, 0 for
+  the rest), so it looks like a current value restored from its maximum, probably magic points; not confirmed.
+- **Other record bytes that fit a pattern:** offsets 24 and 25 are equal in all eight records (55, 50, 50, 65, 50, 45, 50, 40),
+  probably current and maximum hit points.
+
+The header is copied byte by byte into variables of the data group:
+
+| Header offsets | Goes to | What it is |
+|---|---|---|
+| 0 to 13, 15, 16 | `DS:0x6DE0` onward, the same order | Mostly unknown. Offsets 6 and 7 are the position on the current map (15 and 28 in the file, which is the south side of map 0, the walled city), 8 is the current map number (0 in the file), 12 and 13 are the position in the whole world (0 in the file), from which the program works out the map number as `(y / 30) * 2 + x / 30 + 1`. |
+| 18, 19, 20, 21, 22 | `DS:0x6DF2` to `0x6DF6` | Offset 18 is 1 in the file and `DS:0x6DF2` is the program's mode (it is set to 4 while on the map). |
+| 60 to 164 (105 bytes) | `DS:0x7BED` | The 105 counters, one for each tile number, kept by the routine at image offset `0xF5C0`. |
+| 316 to 322, 324 to 333 | `DS:0x7307` to `0x730D` and `0x730F` to `0x7318` | State such as the map entered from and the dungeon selector (`DS:0x7311`, header offset 326). Offsets 334 and 335 go to `DS:0x8C65` and `0x8C64`. |
+| 400 to 543 (144 bytes) | `DS:0x7319` | 144 bytes, all `FF` in the file. |
+
+## Fighters in a battle (DOS program)
+
+When a fight starts the program builds up to 32 fighter entries of 50 bytes at `DS:0x7C58` (routines at image offsets
+`0x12B52` to `0x12E98`). What it sets, and no more than that has been read:
+
+- Byte 0 is the fighter's identity: `0x80 + slot` for a character of the party, or the number of the monster group slot
+  (0 to 3, the position of the monster in its `encount.dat` record) for a monster. Byte 3 starts at 3 for both.
+- For a character, in a dungeon fight (`DS:[0x7311]` not 0) bytes 1 and 2 are taken from character record offsets 79 and 80,
+  and byte 46 from offset 81, which look like the character's starting square and a facing or order; on the map those
+  are left unset.
+- For a monster in a dungeon fight, bytes 1 and 2 are copied from two tables that the caller passes in (one square pair
+  for each monster), and byte 46 is twice a random number from 0 to 3. The squares 64 to 127 of the battle board are
+  filled with `0x0D` in that case.
+- A monster's 56-byte record is loaded as it is (see above), and stat byte 18 (record offset 39) is put on the battle board
+  next to the monster's slot, which fits a picture number but is not confirmed.
+
+What the 35 stat bytes mean is still not known. The C64 notes name the first three as strength, dexterity and life; the
+party's record has values of a similar size at offsets 21 and 22 (6 to 20) and a current and maximum pair at 24 and 25, but
+that has not been tied to the monsters' bytes.
 
 ## Other texts
 

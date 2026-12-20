@@ -40,6 +40,21 @@ Read from the DOS program (`wc.exe`, routine at image offset `0xF5C0`) and check
   `0`, and the records 35 and 47, which are all zero in DOS, are the single byte `0xEA`. Unpacked this way it equals the DOS
   file except for one entry: record 17 has `83 83 13` on the C64 and `83 13 13` in DOS, so its second entry is a monster
   group (3) on the C64 and the event 19 in DOS. Nothing reads this table in the engine yet, so which value it takes is still to be decided.
+- **When a fight or event starts** (routine at image offset `0xF5C0`, run after every step): the encounter cell under the party
+  is the zone number `n` (255 means none). The party keeps one counter `c` for each zone (starting values in the header of
+  `party1.dst` at offset 60, 105 bytes). The program draws `r` from 0 to `c` (a 0 counts as 1) and compares it with a limit
+  from one of five tables of 105 bytes: the day table in the day and the night table at night. A table entry of 0 means the
+  zone never starts anything by chance. When `r` reaches the limit, something starts: the counter drops by the step table's
+  entry for that zone, or is set to the floor table's entry if it is smaller than the step, and is never left below the floor.
+  The day or night flag is `DS:0x6DF0`, which the program sets from the hour in `DS:0x6DE3` (night from 16); values of 2 and
+  more in that flag have not been looked at. The player's S command (the key table of the command loop sends `S` and `s` to it) runs the same routine in a
+  search mode: the first draw is made as above and a fight or event picked at random if it fires; if not, a second draw is
+  made, and when it reaches the third table's entry (a 0 never does) the zone's fixed entry (byte 1) is used and the counter
+  lowered the same way; otherwise the program shows "Nothing is found." The tables (day, night, third, step, floor) sit in the DOS
+  program at data offsets `0x338A`, `0x33F3`, `0x345C`, `0x34C5` and `0x352E`, and are byte for byte the same in the C64's
+  `INN` at file offset `0x413B` on disk (`0x4137` on the cartridge). They were not found in the Atari ST files.
+- **Which entry is used:** when something starts by chance the program picks a random entry of the zone's record; when the
+  player searches the square (the S command) it uses the fixed entry, byte 1, instead.
 - `e000e104.dat` (2,100 bytes) is 105 records of 20 bytes, one for each number an encounter cell can hold (0 to 104). In a
   record, byte 0 is the number of entries minus one, byte 1 is a single fixed entry (`0` for none) that the program uses
   instead of a random pick in some calls, and the entries follow from byte 2. The program picks one entry at random.

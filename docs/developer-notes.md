@@ -55,6 +55,8 @@ it. DOS is the first to support well, being the most common copy.
 | `web/src/data/monsters.ts` | Reads the 76 monster records of each version (DOS `monsrec.dat`, ST `MONSTBLS.DAT`, C64 `MONSTER`). |
 | `web/src/data/screens.ts` | Reads the 24 by 40 text screens of each version (DOS Apple II page, C64 screen codes, ST lines). |
 | `web/src/data/shapes.ts`, `web/src/data/terrain.ts` | Read the 16 by 16 tile pictures of the DOS and Atari ST shape files, and the terrain table linking tile numbers to them. |
+| `web/src/data/encounterRules.ts`, `web/src/data/encounterGroups.ts` | Read the five encounter tables (DOS program and C64 `INN`), the zone entries (DOS) and the 81 monster groups (all three versions). |
+| `web/src/game/encounter.ts` | The encounter roll and the choice of a zone's entry, as the DOS program does them. |
 | `web/src/game/world.ts` | The outdoor world: the six maps as one 60 by 90 grid, the walled city, and one step of the party with the passability rule found in the DOS program. |
 | `web/src/data/files.ts` | Node only: finds the player's copy in `gamedata/wizardscrown/` and `src/` (the tests and tools use it). The browser uses `images.ts` instead. |
 | `web/tests/` | The tests (vitest, in Node). `synthetic.test.ts` needs no game files; `disks.test.ts` reads yours. |
@@ -70,10 +72,10 @@ the data group, and reads the DOS version). `npm run disasm86 -- <out|-> <from> 
 also decodes data as code, so treat lines inside tables as noise. Far calls name a segment and offset that the relocation
 table of the file fixes at load time; the tool does not apply it.
 
-Found so far: five arrays of 105 bytes in the data group at `0x338A`, `0x33F3`, `0x345C`, `0x34C5` and `0x352E`, one entry for
-each tile number up to 104, are read by the routine at image offset `0xF5C0` to `0xF720`, which looks up a map square (the map
-pointer is at `0x7BEB`, a tile's high bit stops it) and keeps a counter per tile at `0x7BED`. The arrays set limits and
-step sizes for that counter. What the counter is for (it may be a resource that wears down and grows back) is not yet known.
+Found so far: five arrays of 105 bytes in the data group at `0x338A`, `0x33F3`, `0x345C`, `0x34C5` and `0x352E`, one entry
+for each encounter zone number (0 to 104), are read by the routine at image offset `0xF5C0` to `0xF720`, which turns the
+encounter cell under the party into a fight or an event; the rule is written out in `file-formats.md` under "Encounter
+zones and groups". The party's counters per zone start at `DS:0x7BED`, loaded from the header of `party1.dst`.
 
 A far call written as segment `S` and offset `O` lies at image offset `S * 16 + O` when the tool's unrelocated segment values are
 used as they stand (for example `0x0EF1:0x0002` is image offset `0xEF12`); this held for the routines below.
@@ -97,3 +99,8 @@ The program's random number routine is at image offset `0xFCA1`. It is a Wichman
 `DS:[0x82BC]`, `DS:[0x82BE]` and `DS:[0x82C0]`, moduli 30269, 30307 and 30323 with the multipliers 171, 172 and 170). Given a
 number `n` it returns a value from 0 to `n` inclusive: the sum of the three seeds, each taken modulo `n + 1`, taken modulo
 `n + 1` again. A negative argument seeds it from the clock instead.
+
+The gate between map 1 and the walled city is handled by the routine at image offset `0xFB0A`. Stepping onto the gate of the
+city (14, 29) puts the party on map 1 at `(x + 9, 1)`, where `x` is its column in the city; stepping onto the gate of map 1 at
+(23, 0) puts it into the city at `(x - 9, 28)`. With the party at the gate's column (14 in the city, 23 on map 1) these are
+(23, 1) on map 1 and (14, 28) in the city. The map data has the tile 5 (a gate) on both squares.

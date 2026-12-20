@@ -3,6 +3,8 @@ import { c64Files } from './c64.ts';
 import { atariEncounters, atariMap, c64Encounters, c64Map, dosEncounters, dosMap } from './grids.ts';
 import { atariTerrainAttributes, c64TerrainAttributes, dosTerrainAttributes } from './terrain.ts';
 import { atariStartParty, dosStartParty } from './party.ts';
+import { encounterGroups } from './encounterGroups.ts';
+import { dosEncounterZones, encounterRules } from './encounterRules.ts';
 import { c64DungeonSettings, dungeonExtras, dungeonSettings } from './dungeonData.ts';
 import { atariDungeonTexts, c64DungeonTexts, dosDungeonTexts } from './dungeonTexts.ts';
 import { versions, type GameImages, type Version } from './images.ts';
@@ -114,6 +116,15 @@ export function loadGameData(images: GameImages): GameData {
   if (images.dos) terrainAttributes.dos = dosTerrainAttributes(images.dos);
   if (st && found.includes('atari-st')) terrainAttributes['atari-st'] = atariTerrainAttributes(st);
   if (c64?.exists('MON.INIT')) terrainAttributes.c64 = c64TerrainAttributes(c64);
+  const rules: GameData['encounterRules'] = {};
+  if (images.dos) rules.dos = encounterRules(images.dos.read('wc.exe'));
+  if (c64?.exists('INN')) rules.c64 = encounterRules(c64.read('INN'));
+  const zones: GameData['encounterZones'] = {};
+  if (images.dos) zones.dos = dosEncounterZones(images.dos.read('e000e104.dat'));
+  const groups: GameData['encounterGroups'] = {};
+  if (images.dos) groups.dos = encounterGroups(images.dos.read('encount.dat'));
+  if (st && found.includes('atari-st')) groups['atari-st'] = encounterGroups(st.read(`${ST_FOLDER}/MONSTBLS.DAT`));
+  if (c64?.exists('MONSTER')) groups.c64 = encounterGroups(c64.read('MONSTER'));
   const tables: Partial<Record<Version, MonsterRecord[]>> = {};
   if (images.dos) tables.dos = dosMonsters(images.dos.read('monsrec.dat'));
   if (st && found.includes('atari-st')) tables['atari-st'] = atariMonsters(st.read(`${ST_FOLDER}/MONSTBLS.DAT`));
@@ -168,6 +179,9 @@ export function loadGameData(images: GameImages): GameData {
     endings,
     startParty,
     terrainAttributes,
+    encounterRules: rules,
+    encounterZones: zones,
+    encounterGroups: groups,
     monsters,
     items,
     dungeons,

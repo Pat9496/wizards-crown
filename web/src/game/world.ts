@@ -7,6 +7,10 @@ export const WORLD_HEIGHT = WORLD_ROWS * GRID_SIZE;
 export const CITY_MAP = 0;
 
 const GATE_TILE = 5;
+const CITY_GATE: Position = { map: CITY_MAP, x: 14, y: 29 };
+const CITY_GATE_OUTSIDE: Position = { map: 1, x: 23, y: 0 };
+const ENTER_CITY: Position = { map: CITY_MAP, x: 14, y: 28 };
+const LEAVE_CITY: Position = { map: 1, x: 23, y: 1 };
 const WALL_TILES_BELOW = 8;
 const BLOCKED_TILES = [43, 59];
 
@@ -20,6 +24,10 @@ export type Step =
   | { kind: 'moved'; position: Position }
   | { kind: 'blocked'; position: Position; tile: number }
   | { kind: 'edge'; position: Position };
+
+function sameSquare(a: Position, b: Position): boolean {
+  return a.map === b.map && a.x === b.x && a.y === b.y;
+}
 
 export function isBlocked(tile: number): boolean {
   if (BLOCKED_TILES.includes(tile)) return true;
@@ -62,6 +70,8 @@ export function step(maps: MapData[], from: Position, dx: number, dy: number): S
     if (wx < 0 || wy < 0 || wx >= WORLD_WIDTH || wy >= WORLD_HEIGHT) return { kind: 'edge', position: from };
     target = fromWorld(wx, wy);
   }
+  if (sameSquare(target, CITY_GATE)) return { kind: 'moved', position: LEAVE_CITY };
+  if (sameSquare(target, CITY_GATE_OUTSIDE)) return { kind: 'moved', position: ENTER_CITY };
   const tile = tileAt(maps, target);
   if (isBlocked(tile)) return { kind: 'blocked', position: from, tile };
   return { kind: 'moved', position: target };

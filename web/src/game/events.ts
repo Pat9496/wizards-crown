@@ -1,0 +1,36 @@
+export const EVENT_KINDS: Record<number, string> = {
+  0: 'an inn',
+  1: 'a tavern',
+  2: 'an alchemist',
+  3: 'a temple',
+  4: 'a market square',
+  5: 'an armoury',
+  6: 'a moneychanger',
+  7: 'a shop',
+  8: 'a shop',
+  9: 'a shop',
+  10: 'a shop',
+  11: 'a shop',
+  12: 'a tavern',
+  14: 'a mayor',
+  15: 'a tavern',
+  16: 'a way into a dungeon',
+  17: 'a tavern',
+  18: 'a shop',
+  19: 'a road encounter with merchants',
+  20: 'a crowded square',
+  21: 'a way into a dungeon',
+  22: 'a street scene',
+  23: 'a lord',
+  24: 'a pile of bones',
+  25: 'a way into a dungeon',
+  26: 'a way into a dungeon',
+  27: 'a wizard',
+  28: 'a magic gate',
+  29: 'a magic gate',
+  30: 'a temple door',
+};
+
+export function eventKind(event: number): string {
+  return EVENT_KINDS[event] ?? 'something unknown';
+}

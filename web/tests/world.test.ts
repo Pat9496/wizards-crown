@@ -63,3 +63,12 @@ describe('a step', () => {
     expect(step(all, { map: 1, x: 29, y: 4 }, 1, 0).kind).toBe('blocked');
   });
 });
+
+describe('the gate of the walled city', () => {
+  it('leads from the city gate to the square below the gate on map 1', () => {
+    expect(step(maps(), { map: 0, x: 14, y: 28 }, 0, 1)).toEqual({ kind: 'moved', position: { map: 1, x: 23, y: 1 } });
+  });
+  it('leads from the gate on map 1 into the city, just inside its gate', () => {
+    expect(step(maps(), { map: 1, x: 23, y: 1 }, 0, -1)).toEqual({ kind: 'moved', position: { map: 0, x: 14, y: 28 } });
+  });
+});

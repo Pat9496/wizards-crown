@@ -10,6 +10,9 @@ import {
   type MapTiles,
 } from '../data/tilesets.ts';
 import { DUNGEON_COUNT, GRID_SIZE, itemRecord, MAP_COUNT, monsterStats, type MapData } from '../game/model.ts';
+import { outcome, roll, search, type Outcome } from '../game/encounter.ts';
+import { eventKind } from '../game/events.ts';
+import { CITY_MAP, step, tileAt, type Position } from '../game/world.ts';
 import { MAP_PIXELS, renderMap, renderSheet, SHEET_PIXELS } from './render.ts';
 
 const VERSION_NAMES: Record<Version, string> = { dos: 'DOS', 'atari-st': 'Atari ST', c64: 'Commodore 64' };
@@ -41,6 +44,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   let source: Version | 'default' = 'default';
   let zones = false;
   let marks = false;
+  let walker: Position | undefined;
 
   root.replaceChildren();
   const heading = element('h1', "Wizard's Crown");
@@ -102,6 +106,12 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     const image = context.createImageData(MAP_PIXELS, MAP_PIXELS);
     image.data.set(rgba);
     context.putImageData(image, 0, 0);
+    if (walker && walker.map === index && kind === 'outdoor') {
+      const size = MAP_PIXELS / GRID_SIZE;
+      context.lineWidth = 2;
+      context.strokeStyle = '#ffff00';
+      context.strokeRect(walker.x * size + 1, walker.y * size + 1, size - 2, size - 2);
+    }
   };
 
   const apply = () => {
@@ -172,8 +182,88 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     info.textContent = parts.join(', ');
   });
 
+  const walkBox = element('input', '', { type: 'checkbox' });
+  const walkLabel = element('label');
+  walkLabel.append(walkBox, ' Walk (arrow keys, S to search)');
+  walkBox.addEventListener('change', () => {
+    if (walkBox.checked) {
+      kind = 'outdoor';
+      source = 'default';
+      walker = { map: CITY_MAP, x: 15, y: 28 };
+      counters = startHeader ? startHeader.slice(60, 165) : new Uint8Array(0);
+      index = walker.map;
+      info.textContent = 'Walking: use the arrow keys, and S to search.';
+    } else {
+      walker = undefined;
+    }
+    apply();
+  });
+  controls.append(walkLabel);
+
+  const encounterRules = Object.values(data.encounterRules)[0];
+  const encounterZones = data.encounterZones.dos;
+  const encounterGroups = Object.values(data.encounterGroups)[0];
+  const startHeader = Object.values(data.startParty)[0]?.header;
+  let counters = new Uint8Array(0);
+  const random = (most: number) => Math.floor(Math.random() * (most + 1));
+  const describe = (found: Outcome): string => {
+    if (found.kind === 'event') return ` You are at ${eventKind(found.event)} (event ${found.event}).`;
+    const group = encounterGroups?.[found.group];
+    const names = group
+      ? group.monsters.map((m, i) => `${data.monsters[m]?.name ?? `monster ${m}`} (about ${group.sizes[i]})`).join(', ')
+      : '';
+    return ` An encounter: group ${found.group}${names ? `: ${names}` : ''}.`;
+  };
+  const zoneAt = (position: Position): number => {
+    const zone = data.encounters[position.map][position.y * GRID_SIZE + position.x];
+    return encounterZones && zone < encounterZones.length ? zone : -1;
+  };
+  const encounterText = (position: Position): string => {
+    const zone = zoneAt(position);
+    if (!encounterRules || !encounterZones || counters.length === 0 || zone < 0) return '';
+    const result = roll(encounterRules, counters, zone, false, random);
+    if (!result.fired) return '';
+    counters[zone] = result.counter;
+    return describe(outcome(encounterZones[zone], false, random));
+  };
+  const searchText = (position: Position): string => {
+    const zone = zoneAt(position);
+    if (!encounterRules || !encounterZones || counters.length === 0 || zone < 0) return ' Nothing is found.';
+    const result = search(encounterRules, counters, zone, false, encounterZones, random);
+    counters[zone] = result.counter;
+    return result.kind === 'nothing' ? ' Nothing is found.' : describe(result.outcome);
+  };
+
+  const DIRECTIONS: Record<string, [number, number]> = {
+    ArrowUp: [0, -1],
+    ArrowDown: [0, 1],
+    ArrowLeft: [-1, 0],
+    ArrowRight: [1, 0],
+  };
+
   window.onkeydown = (event) => {
     if (event.target instanceof HTMLSelectElement) return;
+    if (walker && (event.key === 's' || event.key === 'S')) {
+      event.preventDefault();
+      info.textContent = `${name()}, column ${walker.x + 1}, row ${walker.y + 1}.${searchText(walker)}`;
+      return;
+    }
+    const direction = DIRECTIONS[event.key];
+    if (walker && direction) {
+      event.preventDefault();
+      const result = step(data.maps, walker, direction[0], direction[1]);
+      walker = result.position;
+      index = walker.map;
+      const tile = tileAt(data.maps, walker);
+      info.textContent =
+        result.kind === 'moved'
+          ? `${name()}, column ${walker.x + 1}, row ${walker.y + 1}: tile ${tile}.${encounterText(walker)}`
+          : result.kind === 'blocked'
+            ? `Blocked by tile ${result.tile}.`
+            : 'You cannot go further.';
+      apply();
+      return;
+    }
     if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
       index = (index + (event.key === 'ArrowRight' ? 1 : count[kind] - 1)) % count[kind];
       source = 'default';

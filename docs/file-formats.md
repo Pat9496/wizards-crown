@@ -173,10 +173,12 @@ The shop talk, tavern talk and clues of each dungeon, a list of messages per dun
   low codes such as `82` (shown as an inverse toggle around the `y` and `n` of a prompt) are dropped, and a `1A` ends
   the file in dungeon F. Lines are not broken in the file, so words can run together where the original wrapped.
 - **Atari ST:** `DUNXTEX.A` to `DUNXTEX.L`. Upper case, a `00` byte ends a message, `0D 0A` breaks a line.
-- **C64:** inside the dungeon overlays (`DUNGEONA` to `DUNGEONL`), as screen codes ended by `00`, not in a file of their own.
-  Dungeon A's start at offset 4,847 of the disk file. They are not read yet.
+- **C64:** inside the dungeon overlays (`DUNGEONA` to `DUNGEONL`, disk first, else cartridge), as screen codes ended by `00`,
+  in one block after the code. The reader takes the run of text bytes with the most word breaks, splits it on `00` and
+  drops what follows the last `00`. Some messages are the literal `<CR>` (a press-return prompt). In dungeons A and B it
+  gives one message more than the other versions.
 
-DOS and the ST have the same number of messages in ten dungeons; in I and J the ST has one more. The wording differs in
+DOS and the ST have the same number of messages in ten dungeons; in I and J the ST has one more. The C64's count is within one of the ST's in every dungeon. The wording differs in
 many messages, as it does for the three shared dungeon messages above. The model keeps each version's list.
 `web/src/data/dungeonTexts.ts` reads them.
 

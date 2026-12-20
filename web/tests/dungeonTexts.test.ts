@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { atariDungeonTexts, dosDungeonTexts } from '../src/data/dungeonTexts.ts';
+import { atariDungeonTexts, c64DungeonTexts, dosDungeonTexts } from '../src/data/dungeonTexts.ts';
 import { findImages } from '../src/data/files.ts';
 import { loadGameData } from '../src/data/load.ts';
 import { DUNGEON_COUNT } from '../src/game/model.ts';
@@ -15,12 +15,25 @@ describe('dungeon text readers', () => {
   });
 });
 
+describe('c64DungeonTexts', () => {
+  it('reads the NUL-ended screen-code messages of the run that has the most words, and drops what follows the last NUL', () => {
+    const screen = (text: string) => [...text].map((c) => (c >= 'A' && c <= 'Z' ? c.charCodeAt(0) - 64 : c.charCodeAt(0)));
+    const bytes = Uint8Array.from([0, 0, 0xa9, 0x60, ...screen('YOU SEE A DOOR.'), 0, ...screen('IT IS OPEN.'), 0, ...screen('JU'), 0x1c]);
+    expect(c64DungeonTexts(bytes)).toEqual(['YOU SEE A DOOR.', 'IT IS OPEN.']);
+  });
+});
+
 describe('dungeon texts', () => {
   const data = loadGameData(findImages());
   it('are read for DOS and Atari ST, with the same count in most dungeons', () => {
     expect(data.dungeons.length).toBe(DUNGEON_COUNT);
     for (const d of data.dungeons) {
-      expect(Object.keys(d.texts).sort()).toEqual(['atari-st', 'dos'].filter((v) => data.versions.includes(v as 'dos')).sort());
+      expect(Object.keys(d.texts).sort()).toEqual([...data.versions].sort());
+    }
+    if (data.versions.includes('c64') && data.versions.includes('atari-st')) {
+      for (const d of data.dungeons)
+        expect(Math.abs((d.texts.c64?.length ?? 0) - (d.texts['atari-st']?.length ?? 0))).toBeLessThanOrEqual(1);
+      expect(data.dungeons[1].texts.c64?.[0]).toBe('YOU FIND AN EMPTY BOTTLE.');
     }
     if (!data.versions.includes('dos') || !data.versions.includes('atari-st')) return;
     const same = data.dungeons.filter((d) => d.texts.dos?.length === d.texts['atari-st']?.length).length;

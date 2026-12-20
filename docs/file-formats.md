@@ -57,7 +57,7 @@ Read from the DOS program (`wc.exe`, routine at image offset `0xF5C0`) and check
     | 4 | The market square, where a caravan merchant offers goods |
     | 5 | The Armory |
     | 6 | The Moneychanger |
-    | 7, 8, 9, 11 | Shops: one routine called with 2, 7, 8, 9 and 11 ("A shop, here sells ...") |
+    | 7 to 11 | General shops ("A shop, here sells ..."): one routine called with the goods numbers 2, 7, 8, 9 and 11, so these shops sell torches, rope, bandages, lockpicks and crowbars (see the shop goods below) |
     | 13 | A routine that shows no text of its own; not yet identified |
     | 14 | The Town Mayor, with the reward for clearing something out |
     | 16, 21, 25, 26 | The Rusty Nail, A Ruined Building, A Mansion, The Palace: each sets the program's dungeon selector (`DS:[0x7311]` to `0x81`, `0x82`, `0x84`, `0x87`) and returns 4, so they look like ways into dungeons; not confirmed |
@@ -74,8 +74,20 @@ Read from the DOS program (`wc.exe`, routine at image offset `0xF5C0`) and check
     random entries. Records 0, 35, 47 and 95 are all zero.
 - `encount.dat` (648 bytes) is 81 records of 8 bytes: four monster numbers (an index into the monster table, `255` for an
   empty slot; the highest is 73) followed by four numbers, one per slot. The program reads a record by seeking to
-  `record * 8`. The second four numbers run from 0 to 10; they are probably how many of that monster appear, which is not
-  confirmed.
+  `record * 8`. The second four numbers run from 0 to 10 and set how many of that monster take part. For a fight on the
+  map the program (image offset `0x12DF2` to `0x12E29`) takes `n`, draws a random number `r` from 0 to `n` and fields
+  `r + 1 + n / 2` of them (rounded down), so 4 gives 3 to 7; in a dungeon (`DS:[0x7311]` not 0) it fields exactly `n`.
+  It loads the 56-byte monster records (`monsrec.dat`, record number times `0x38`) for the four slots into a buffer of 224
+  bytes and keeps at most 32 monsters on the field.
+
+## Shop goods (DOS program)
+
+The data group of `wc.exe` holds 14 records of 26 bytes at `0x322`, the goods of the general shops: the name as a NUL-ended
+text, then a byte at offset 21, a signed 16-bit price at offset 22 and two more bytes at 24 and 25. The program reads the price
+as a whole number and the byte at 21 is passed along with it; it is probably the coin the price is counted in, which is not
+confirmed. The goods, with the byte at 21 and the price: key 1/1, wand 1/1, torch 1/2, scroll 2/2, vial 1/5, bottle 1/10, jar
+1/20, 50' of rope 2/25, bandages 2/25, lockpicks 2/250, cloak 0/125, crowbar 2/50, ruby 1/7500, diamond 1/7800. What the last two
+bytes mean is not known.
 
 ## Tile pictures (DOS and Atari ST)
 
@@ -270,6 +282,23 @@ rest is raw; the DOS and ST records carry the same values with a different layou
 headers agree except for 11 bytes. The C64's `PARTY` (1,824 bytes, disk and cartridge, 1,312 bytes equal) is laid
 out another way, as arrays of one field each for all characters, and is not read. `web/src/data/party.ts` reads the
 DOS and ST ones, keeping the records raw.
+
+## Party in the DOS program's memory
+
+The program keeps the eight characters as records of 162 bytes, the same size as the records of `party2.dst`, with slot `n`
+at `DS:[0x6E16 + 162 * n]` as the address of the byte it tests to see whether the slot is in use (the value `1`). The
+offsets below count from that byte, not from the start of a file record; I have not worked out where the file record's name
+falls in relation to it, so they cannot yet be matched to a file offset.
+
+- **Tavern** (event 1 and the other taverns, routine at image offset `0x10ABD`): every character in use whose byte at offset 2
+  is above 0 pays 10 through the program's payment routine (`0x03A8:0x026F`, which the shops use too), and when it is paid that
+  byte drops by 1. Then, if a random number from 0 to 255 is 128 or more, the party overhears one of three rumours. What the
+  byte at offset 2 holds is not known.
+- **The rumours** (the program picks one of three at random): the password is "Breakfast"; there is a magic shop in the
+  north-east corner of the inner wall; and an emerald key will be needed for something. That settles the spoken word of
+  the magic gate for event 28.
+- **Temple** (routine at image offset `0x10F0F`): for every character in use, the byte at offset 12 is set to the byte at
+  offset 46. It looks like a current value restored from its maximum, which is not confirmed.
 
 ## Other texts
 

@@ -91,3 +91,8 @@ attribute tables do not follow this rule (open ground has attribute 0, wall piec
 The routine at `0xF5C0` turns the encounter cell under the party into a fight or an event: it picks an entry from the 20-byte
 record of `e000e104.dat` (the buffer at `DS:[0x82BA]`), and an entry with its top bit set is a record number for `encount.dat`
 (opened at image offset `0x12C03`, read as 8 bytes at `record * 8`). The record layouts are in `file-formats.md`.
+
+The program's random number routine is at image offset `0xFCA1`. It is a Wichmann-Hill generator (three seeds at
+`DS:[0x82BC]`, `DS:[0x82BE]` and `DS:[0x82C0]`, moduli 30269, 30307 and 30323 with the multipliers 171, 172 and 170). Given a
+number `n` it returns a value from 0 to `n` inclusive: the sum of the three seeds, each taken modulo `n + 1`, taken modulo
+`n + 1` again. A negative argument seeds it from the clock instead.

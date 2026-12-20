@@ -60,6 +60,32 @@ export function dungeonTileSets(images: GameImages): MapTiles[] {
   return out;
 }
 
+export interface FigureTiles {
+  version: Version;
+  label: string;
+  set: TileSet;
+}
+
+function figureTileSets(images: GameImages, atari: string, dos: string, c64Shapes: string): FigureTiles[] {
+  const out: FigureTiles[] = [];
+  if (images.data)
+    out.push({ version: 'atari-st', label: 'Atari ST', set: atariTileSet(new AtariStDisk(images.data).read(`WIZARD.DAT/${atari}`)) });
+  const c64 = c64Files(images);
+  const glyphs = c64?.readFromCartridge('CHAR.SET');
+  const shapes = c64?.readFromCartridge(c64Shapes);
+  if (glyphs && shapes) out.push({ version: 'c64', label: 'Commodore 64', set: c64TileSet(glyphs, shapes, [1, 6]) });
+  if (images.dos) out.push({ version: 'dos', label: 'DOS', set: dosTileSet(images.dos.read(dos)) });
+  return out;
+}
+
+export function characterTileSets(images: GameImages): FigureTiles[] {
+  return figureTileSets(images, 'CHAR.SHP', 'charshp.ds3', 'CHAR.SHAPE');
+}
+
+export function alternateTileSets(images: GameImages): FigureTiles[] {
+  return figureTileSets(images, 'ALT.SHP', 'altshp.ds3', 'ALT.SHAPE');
+}
+
 export function plainTiles(): MapTiles {
   const count = 127;
   const palette: [number, number, number][] = [];

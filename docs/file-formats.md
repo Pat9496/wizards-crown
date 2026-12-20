@@ -58,8 +58,14 @@ tiles come out as terrain, walls, shops, fighters and monsters.
   `$D023` to blue, and `DUNGEON` sets `$D023` to blue, so the dungeon and battle tiles are drawn with white and blue.
   Nothing in the cartridge's programs sets them for the outdoor view, so white and green there are inferred from the
   inn and not confirmed. The C64 dungeon filler tile (shape 13) comes out mostly white where the ST and DOS draw waves.
-  The two `.d64` disks hold none of these tile files, so a C64 copy from disks alone has the maps but no pictures. `CHAR.SET` with `CHAR.SHAPE`, `ALT.SHAPE`
-  and `BATTLE.SHAPE`, and `INN.SHAPE`, are not read yet; the character shapes appear to use another layout.
+  The two `.d64` disks hold none of these tile files, so a C64 copy from disks alone has the maps but no pictures. Searching all sectors of both disks, not just the files in the directory, for 24-byte runs from `TOWN.SET` and `CHAR.SET` found nothing, so the glyphs are not stored there in the same form (they may be packed or loaded by the fast loader from another place).
+  `CHAR.SET` is the glyph set for the character,
+  alternate and battle tiles: `CHAR.SHAPE` (the figures; records 34, 35 and 61 to 63 hold other data and
+  draw as noise), `ALT.SHAPE` (it looks like the same figures in another pose, as the ST's `ALT.SHP` does) and `BATTLE.SHAPE` (the
+  battle and dungeon terrain). Their extra colours are white and blue. `INN.SHAPE` does not decode with `TOWN.SET` and is not
+  read. In the Atari ST and DOS sets the figures are `CHAR.SHP` and `ALT.SHP` (`charshp.ds3`, `altshp.ds3`), 64 each, ones
+  that appear to hold the party members, monsters and a few objects. `characterTileSets` and `alternateTileSets` in
+  `web/src/data/tilesets.ts` return all three versions.
 
 `npm run tiles -- atari-st OUT` or `npm run tiles -- dos char` draws a set as a sheet of 8 by 8 tiles.
 

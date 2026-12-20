@@ -7,7 +7,13 @@ import { png } from './png.ts';
 
 const ST_SETS = ['OUT', 'DUN', 'ALT', 'CHAR'];
 const DOS_SETS = ['town', 'char', 'alt', 'add', 'bat'];
-const C64_SETS = ['town'];
+const C64_SETS = ['town', 'char', 'alt', 'battle'];
+const C64_GLYPHS: Record<string, [string, string]> = {
+  town: ['TOWN.SET', 'TOWN.SHAPE'],
+  char: ['CHAR.SET', 'CHAR.SHAPE'],
+  alt: ['CHAR.SET', 'ALT.SHAPE'],
+  battle: ['CHAR.SET', 'BATTLE.SHAPE'],
+};
 const SCALE = 3;
 const COLUMNS = 8;
 
@@ -20,8 +26,9 @@ else if (version === 'dos' && set && DOS_SETS.includes(set.toLowerCase()) && ima
   tiles = dosTileSet(images.dos.read(`${set.toLowerCase()}shp.ds3`));
 else if (version === 'c64' && set && C64_SETS.includes(set.toLowerCase())) {
   const files = c64Files(images);
-  const glyphs = files?.readFromCartridge('TOWN.SET');
-  const shapes = files?.readFromCartridge('TOWN.SHAPE');
+  const [glyphName, shapeName] = C64_GLYPHS[set.toLowerCase()];
+  const glyphs = files?.readFromCartridge(glyphName);
+  const shapes = files?.readFromCartridge(shapeName);
   if (glyphs && shapes) tiles = c64TileSet(glyphs, shapes);
 }
 if (!tiles) {

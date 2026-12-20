@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { atariTileSet, dosTileSet, TILE_SIZE, TILES_PER_SET } from '../src/data/shapes.ts';
+import { atariTileSet, c64TileSet, dosTileSet, TILE_SIZE, TILES_PER_SET } from '../src/data/shapes.ts';
 
 describe('tile sets', () => {
   it('decode a DOS tile of 2 bits a pixel, high pair first', () => {
@@ -20,6 +20,18 @@ describe('tile sets', () => {
     expect(set.tiles[0][0]).toBe(3);
     expect(set.tiles[0][1]).toBe(0);
     expect(set.tiles[0].length).toBe(TILE_SIZE * TILE_SIZE);
+  });
+  it('decode a C64 tile with its bottom quarters taken from the second 256 glyphs', () => {
+    const glyphs = new Uint8Array(2 + 512 * 8 - 1);
+    glyphs.fill(0xff, 2 + 5 * 8, 2 + 5 * 8 + 1);
+    glyphs.fill(0x80, 2 + (256 + 5) * 8, 2 + (256 + 5) * 8 + 1);
+    const shapes = new Uint8Array(2 + TILES_PER_SET * 8);
+    shapes.set([5, 0, 5, 0, 1, 0, 1, 0], 2);
+    const set = c64TileSet(glyphs, shapes);
+    expect(set.tiles[0][0]).toBe(1);
+    expect(set.tiles[0][7]).toBe(1);
+    expect(set.tiles[0][8 * TILE_SIZE]).toBe(1);
+    expect(set.tiles[0][8 * TILE_SIZE + 1]).toBe(0);
   });
   it('refuse files of the wrong size or without the end mark', () => {
     expect(() => dosTileSet(new Uint8Array(4097))).toThrow();

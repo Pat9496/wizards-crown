@@ -89,7 +89,7 @@ export function c64TileSet(glyphs: Uint8Array, shapes: Uint8Array, multicolour: 
   for (let n = 0; n < TILES_PER_SET; n++) {
     const tile = new Uint8Array(TILE_SIZE * TILE_SIZE);
     for (let q = 0; q < 4; q++) {
-      const glyph = shapes[C64_LOAD_ADDRESS + n * C64_SHAPE_BYTES + q];
+      const glyph = shapes[C64_LOAD_ADDRESS + n * C64_SHAPE_BYTES + q] + (q >> 1) * 256;
       const colour = shapes[C64_LOAD_ADDRESS + n * C64_SHAPE_BYTES + 4 + q] & 15;
       for (let y = 0; y < 8; y++) {
         const bits = glyphs[C64_LOAD_ADDRESS + glyph * 8 + y] ?? 0;

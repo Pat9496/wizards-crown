@@ -54,7 +54,7 @@ export function dungeonTileSets(images: GameImages): MapTiles[] {
   const glyphs = c64?.readFromCartridge('CHAR.SET');
   const shapes = c64?.readFromCartridge('BATTLE.SHAPE');
   if (c64 && glyphs && shapes && c64.readFromCartridge('MON.INIT'))
-    out.push({ version: 'c64', label: 'Commodore 64', set: c64TileSet(glyphs, shapes), shapes: c64DungeonShapes(c64) });
+    out.push({ version: 'c64', label: 'Commodore 64', set: c64TileSet(glyphs, shapes, [1, 6]), shapes: c64DungeonShapes(c64) });
   if (images.dos)
     out.push({ version: 'dos', label: 'DOS', set: dosTileSet(images.dos.read('batshp.ds3')), shapes: dosDungeonShapes(images.dos) });
   return out;

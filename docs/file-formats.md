@@ -50,10 +50,15 @@ tiles come out as terrain, walls, shops, fighters and monsters.
   places: walled districts with brick, lanes, plazas, shops and a castle. DOS and Atari ST draw the same map.
 - **C64.** The town tiles are on the cartridge only, as `TOWN.SET` (4,095 bytes of 8 by 8 glyphs, 8 bytes each, loaded at
   `$8900`) and `TOWN.SHAPE` (512 bytes: 64 records of 8 bytes). A record is 4 glyph numbers (the tile's top left, top right,
-  bottom left and bottom right 8 by 8 quarters) and 4 colours, one per quarter. A colour of 8 or more marks a multicolour
+  bottom left and bottom right 8 by 8 quarters; the two bottom ones are glyph numbers in the second 256 glyphs of the set,
+  that is, the number plus 256) and 4 colours, one per quarter. A colour of 8 or more marks a multicolour
   quarter (2 bits a pixel; pixel value 1 and 2 are the overlay's two background colours, 3 is the colour less 8). Drawn so,
   with the inn overlay's backgrounds (white and green, set at `$D022` and `$D023`), they come out as the same tiles in the
-  same order as the Atari ST's `OUT.SHP`. `web/src/data/shapes.ts` reads them. `CHAR.SET` with `CHAR.SHAPE`, `ALT.SHAPE`
+  same order as the Atari ST's `OUT.SHP`. `web/src/data/shapes.ts` reads them. The `MONSTER` overlay sets `$D022` to white and
+  `$D023` to blue, and `DUNGEON` sets `$D023` to blue, so the dungeon and battle tiles are drawn with white and blue.
+  Nothing in the cartridge's programs sets them for the outdoor view, so white and green there are inferred from the
+  inn and not confirmed. The C64 dungeon filler tile (shape 13) comes out mostly white where the ST and DOS draw waves.
+  The two `.d64` disks hold none of these tile files, so a C64 copy from disks alone has the maps but no pictures. `CHAR.SET` with `CHAR.SHAPE`, `ALT.SHAPE`
   and `BATTLE.SHAPE`, and `INN.SHAPE`, are not read yet; the character shapes appear to use another layout.
 
 `npm run tiles -- atari-st OUT` or `npm run tiles -- dos char` draws a set as a sheet of 8 by 8 tiles.

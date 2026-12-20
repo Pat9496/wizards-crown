@@ -201,7 +201,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   controls.append(walkLabel);
 
   const encounterRules = Object.values(data.encounterRules)[0];
-  const encounterZones = data.encounterZones.dos;
+  const encounterZones = Object.values(data.encounterZones)[0];
   const encounterGroups = Object.values(data.encounterGroups)[0];
   const startHeader = Object.values(data.startParty)[0]?.header;
   let counters = new Uint8Array(0);

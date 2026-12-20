@@ -34,12 +34,20 @@ Read from the DOS program (`wc.exe`, routine at image offset `0xF5C0`) and check
 
 - **`encount.dat` in the other versions:** the same 648 bytes sit byte for byte in the Atari ST's `WIZARD.DAT/MONSTBLS.DAT`
   at offset `0x51` and in the C64's `MONSTER` at file offset `0xE07` (the disk copy; the cartridge copy is 2 bytes earlier).
-- **`e000e104.dat` in the other versions:** not found in the Atari ST files. The C64's `INN` holds it as a packed stream of 596
+- **The zone entries on the Atari ST:** `WIZARD.DAT/WIZAR.PRG` (on the program disk) holds the same packed stream as the C64,
+  with each byte stored as a 32-bit word (the byte in the last position of the word), from file offset `0x9E3C`. Its
+  unpacked entries equal DOS's for all 105 zones, including record 17.
+- **Unpacking is not unique:** where a record has a count of 0 the packed form does not say whether it has an entry, so a
+  reader has to try both; with the checks that an entry is 0, an event up to 30 or a group below 81, and a total of 105
+  records, the stream of the Atari ST has 12 readings, differing only at the record pairs 12 and 13, 93 and 94, and 103 and 104.
+  The reader (`web/src/data/encounterRules.ts`) takes the reading that leaves out the entry whenever it can, which gives
+  DOS's records.
+- **`e000e104.dat` on the C64:** the C64's `INN` holds it as a packed stream of 596
   bytes that starts at file offset `0x4458` on disk (`0x4454` on the cartridge). Each record is its count byte, its fixed
   byte and its entries (count plus one of them), except that the entry is left out when the record has just one and it is
   `0`, and the records 35 and 47, which are all zero in DOS, are the single byte `0xEA`. Unpacked this way it equals the DOS
   file except for one entry: record 17 has `83 83 13` on the C64 and `83 13 13` in DOS, so its second entry is a monster
-  group (3) on the C64 and the event 19 in DOS. Nothing reads this table in the engine yet, so which value it takes is still to be decided.
+  group (3) on the C64 and the event 19 in DOS and the Atari ST. DOS and the Atari ST agree, so the engine takes their value, which is also the value of the default order (DOS, then the Atari ST, then the C64).
 - **When a fight or event starts** (routine at image offset `0xF5C0`, run after every step): the encounter cell under the party
   is the zone number `n` (255 means none). The party keeps one counter `c` for each zone (starting values in the header of
   `party1.dst` at offset 60, 105 bytes). The program draws `r` from 0 to `c` (a 0 counts as 1) and compares it with a limit
@@ -52,7 +60,10 @@ Read from the DOS program (`wc.exe`, routine at image offset `0xF5C0`) and check
   made, and when it reaches the third table's entry (a 0 never does) the zone's fixed entry (byte 1) is used and the counter
   lowered the same way; otherwise the program shows "Nothing is found." The tables (day, night, third, step, floor) sit in the DOS
   program at data offsets `0x338A`, `0x33F3`, `0x345C`, `0x34C5` and `0x352E`, and are byte for byte the same in the C64's
-  `INN` at file offset `0x413B` on disk (`0x4137` on the cartridge). They were not found in the Atari ST files.
+  `INN` at file offset `0x413B` on disk (`0x4137` on the cartridge). In `WIZAR.PRG` of the Atari ST they are the
+  same five tables with each byte stored as a 32-bit word (the byte last), the first at file offset `0x944C`; each table starts
+  424 bytes after the previous one, with another table of 105 words between the fourth and the fifth (not looked at), so the
+  fifth starts at `0x9C94`. All five equal DOS's.
 - **Which entry is used:** when something starts by chance the program picks a random entry of the zone's record; when the
   player searches the square (the S command) it uses the fixed entry, byte 1, instead.
 - `e000e104.dat` (2,100 bytes) is 105 records of 20 bytes, one for each number an encounter cell can hold (0 to 104). In a

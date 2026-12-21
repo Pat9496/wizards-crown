@@ -1,14 +1,18 @@
+import { BOARD_HEIGHT, BOARD_WIDTH, canEnter, decide, type Piece } from './board.ts';
 import type { Random } from './encounter.ts';
 import { attack, battleOutcome, endOfRound, type Fighter, type Outcome, type Result } from './fight.ts';
 import { runRound, SLOTS } from './turns.ts';
 
 export const PARTY_SLOTS = 8;
+export const PARTY_HEAD_START = 20;
 
 export interface Battle {
   party: Fighter[];
   monsters: Fighter[];
   counters: number[];
   maxLife: number[];
+  pieces?: Piece[];
+  tiles?: Uint8Array;
 }
 
 export interface Report {
@@ -19,15 +23,30 @@ export interface Report {
 
 export type Choose = (attacker: number, opponents: readonly number[]) => number | undefined;
 
-export function createBattle(party: Fighter[], monsters: Fighter[]): Battle {
+export function placeOnBoard(partySize: number, monsterCount: number): Piece[] {
+  const party = Array.from({ length: partySize }, (_, k): Piece => ({ x: 2, y: 1 + k, facing: 2 }));
+  const monsters = Array.from(
+    { length: monsterCount },
+    (_, k): Piece => ({ x: BOARD_WIDTH - 3 - Math.floor(k / BOARD_HEIGHT), y: k % BOARD_HEIGHT, facing: 6 }),
+  );
+  return [...party, ...monsters];
+}
+
+export function createBattle(party: Fighter[], monsters: Fighter[], onBoard = false): Battle {
   if (party.length > PARTY_SLOTS || monsters.length > SLOTS - PARTY_SLOTS)
     throw new Error('A battle holds at most 8 characters and 24 monsters');
   return {
     party,
     monsters,
-    counters: Array<number>(SLOTS).fill(0),
+    counters: Array.from({ length: SLOTS }, (_, slot) => (slot < PARTY_SLOTS ? PARTY_HEAD_START : 0)),
     maxLife: [...party, ...monsters].map((member) => member.life),
+    ...(onBoard ? { pieces: placeOnBoard(party.length, monsters.length), tiles: new Uint8Array(BOARD_WIDTH * BOARD_HEIGHT) } : {}),
   };
+}
+
+function pieceOf(battle: Battle, slot: number): Piece | undefined {
+  if (!battle.pieces) return undefined;
+  return battle.pieces[slot < PARTY_SLOTS ? slot : battle.party.length + slot - PARTY_SLOTS];
 }
 
 function slotOf(battle: Battle, slot: number): Fighter | undefined {
@@ -56,6 +75,28 @@ export function playRound(
       const actor = slotOf(battle, slot);
       if (!actor || actor.dead || actor.down) return false;
       if (slot >= PARTY_SLOTS && random(7) < hesitation) return false;
+      const mine = pieceOf(battle, slot);
+      if (mine && battle.tiles) {
+        const list = opponents(battle, slot);
+        const places = list.map((other) => pieceOf(battle, other)!);
+        const occupied = (x: number, y: number) =>
+          [...battle.party, ...battle.monsters].some((member, k) => !member.dead && battle.pieces![k].x === x && battle.pieces![k].y === y);
+        const action = decide(mine, places, (square) =>
+          canEnter(battle.tiles![square.y * BOARD_WIDTH + square.x], occupied(square.x, square.y)),
+        );
+        if (action.kind === 'turn') mine.facing = action.facing;
+        if (action.kind === 'move') {
+          mine.x = action.to.x;
+          mine.y = action.to.y;
+          mine.facing = action.facing;
+        }
+        if (action.kind !== 'attack') return false;
+        const defender = list[action.target];
+        const hurt = slotOf(battle, defender);
+        if (!hurt) return false;
+        log.push({ attacker: slot, defender, result: attack(actor, hurt, random) });
+        return battleOutcome(battle.party, battle.monsters) !== 'going';
+      }
       const target = choose(slot, opponents(battle, slot));
       const victim = target === undefined ? undefined : slotOf(battle, target);
       if (target === undefined || !victim) return false;

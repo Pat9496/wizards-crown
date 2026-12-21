@@ -80,3 +80,29 @@ describe('the starting party against real encounter groups', () => {
     expect(wins(60)).toBe(0);
   });
 });
+
+describe('a battle on the board', () => {
+  it('lets the two sides walk up to each other and fight until one is beaten', () => {
+    const battle = createBattle(
+      [fighter({ speed: 30, attackSkill: 200, weapon: 100, kind: 4, life: 200 })],
+      [fighter({ speed: 30, life: 3 })],
+      true,
+    );
+    const log: Report[] = [];
+    let outcome = playRound(battle, () => 0, 0, undefined, log);
+    for (let round = 0; round < 30 && outcome === 'going'; round++) outcome = playRound(battle, () => 0, 0, undefined, log);
+    expect(battle.pieces![0].x).toBeGreaterThan(2);
+    expect(outcome).toBe('won');
+    expect(log.length).toBeGreaterThan(0);
+  });
+  it('keeps fighters from standing on one another', () => {
+    const battle = createBattle(
+      [fighter({ speed: 30, life: 50 }), fighter({ speed: 30, life: 50 })],
+      [fighter({ speed: 30, life: 50 })],
+      true,
+    );
+    for (let round = 0; round < 10; round++) playRound(battle, () => 0);
+    const places = battle.pieces!.map((piece) => `${piece.x},${piece.y}`);
+    expect(new Set(places).size).toBe(places.length);
+  });
+});

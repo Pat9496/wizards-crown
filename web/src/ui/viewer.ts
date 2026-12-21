@@ -374,6 +374,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     const battle = createBattle(
       startMembers.map((member) => characterFighter(member.record, items)),
       monsters.slice(0, 24),
+      true,
     );
     const log: Report[] = [];
     let result = playRound(battle, random, 0, undefined, log);

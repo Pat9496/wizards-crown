@@ -332,11 +332,18 @@ program tests for `1`) is at record offset 31; the file has `2` there for all ei
 recruited", not confirmed. The offsets below are record offsets, found by adding 31 to the offset counted from that byte.
 
 - **Tavern** (events 1, 12, 15 and 17, routine at image offset `0x10ABD`): every character in use whose byte at record offset
-  33 is above 0 pays 10 through the program's payment routine (`0x03A8:0x026F`, which the shops use too), and when it is
-  paid that byte drops by 1. Then, if a random number from 0 to 255 is 128 or more, the party overhears one of three
-  rumours. What the byte at 33 holds is not known (it is 0 in all eight starting records).
-- **The rumours** (one of three at random): the password is "Breakfast"; there is a magic shop in the north-east corner of
-  the inner wall; and an emerald key will be needed for something. That settles the spoken word of the magic gate for
+  33 is above 0 pays 10 over and over, and each time it is paid that byte drops by 1, until the byte is 0 or the character
+  cannot pay. The program then moves the clock on in steps (`0x03A8:0x018F`, argument 72) until the hour (`DS:0x6DE3`) is
+  0 or at least 16, sets `DS:0x6DF0` to 1, and, if a random number from 0 to 255 is 128 or more, shows one of four rumours.
+  Byte 33 goes up by 1 at the end of every battle round (see "End of a round"), so it works like fatigue.
+- **Money** (payment routine `0x03A8:0x026F`, which the shops use too): a character carries four coin bytes at record
+  offsets 37 to 40, worth 1, 10, 100 and 1000 each. A payment adds the coins from the smallest kind up until the sum
+  reaches the price, takes the price from that sum, and writes the rest back as coins of the kinds used so far (as many
+  of the largest as fit, then the next, and so on); coins of larger kinds stay as they were. The starting characters have no
+  coins in these bytes.
+- **The rumours** (one of four at random): the password is "Breakfast"; there is a magic shop in the north-east corner of
+  the inner wall; an emerald key will be needed for something; and without a +5 weapon the party will not last five
+  minutes past the first temple. That settles the spoken word of the magic gate for
   event 28.
 - **Temple** (routine at image offset `0x10F0F`): for every character in use, the byte at record offset 43 is set to the
   byte at record offset 77. In the starting records the two are equal (62 and 61 for the two characters that have any, 0 for
@@ -471,6 +478,10 @@ that has not been tied to the monsters' bytes.
   draws again when it hits a visited slot; the engine instead draws from the slots that are left, which gives the same
   distribution); a slot whose counter is 30 or more acts (routines `0x70EF` and `0x79A7`; one of
   them returning -1 ends the battle) and loses 30. After the 12 ticks the routine at `0x7E86` (end of a round) runs.
+- **Start of a battle** (routine at `0x132FF`): the turn counters of the eight character slots start at 20 and those of the
+  monster slots at 0, so the party is a little ahead in the first tick. For a battle in a dungeon the start squares come
+  from the character records and the monster group's squares; where a battle on the map takes its start squares and its
+  terrain from has not been found.
 - **Starting an action** (`0x70EF`): a monster first draws `random(7)` and does nothing if the draw is below the byte at
   `DS:0x730E` (a value from the party header); entry byte `0x1E` counts down and the fighter does nothing while it stays
   above 0 afterwards. The entry's byte `0x30` (the injury penalty subtracted from attack and defence numbers) is set to
@@ -482,11 +493,25 @@ that has not been tied to the monsters' bytes.
   1 (only if the byte at `DS:0x7BAB` is 0) sets byte `0x24`, and 19 leads to a separate routine at `0xD7D0`. The meaning
   of the codes is not named in the program. The routines for the other values of byte `0x1B` are at `0x90E:0x785`,
   `0xC3D0`, the spell routine at `0x80AE` and `0xD34:0x129F`.
+- **Board directions** (routine `0x80A:0x4F8`, image offset `0x8598`): the direction from one square to another is found from
+  four comparisons (first x less than second x, equal x, first y less than second y, equal y) combined into a code and
+  looked up in the table `2 1 9 5 6 4 8 0` at `DS:0x243F`. The index is the direction: 0 north, 1 north-east, 2 east,
+  3 south-east, 4 south, 5 south-west, 6 west, 7 north-west (y grows downward); the same square gives 8. The routine
+  returns how far the fighter's facing (byte `0x2E`) is from that direction, `(facing + 8 - direction) mod 8`, and the table
+  `0 1 2 3 4 3 2 1` at `DS:0x2D16` turns that into a cost. A monster picks the target with the lowest cost, that is the one
+  it has to turn least for. The routine at `0xDB9C` tells whether the neighbouring square in a direction can be entered:
+  the square must hold no fighter and its terrain must be passable. Passability uses a 64-byte table at `DS:0x22C4`
+  indexed by the tile number (low 6 bits), where the value `0x80` blocks. The tiles that block are 1, 3, 5, 6, 7, 10, 11, 21, 54, 55, 59, 60, 61 and 62; all
+  others can be entered.
 - **Monster movement and targets** (`0xD4FF` onward): battles are fought on a board; fighters have a facing (byte `0x2E`,
   0 to 7) and a position (bytes 1 and 2). A monster finds the closest target in the list at `DS:0x7A7B` (the distance
   comes from a table at `DS:0x2D16` and a direction routine at `0x80A:0x4F8`), turns toward it, steps toward it, and
-  attacks when the target is in front of it (helpers `0xD99A`, `0xDAB2`, `0xDB9C` and `0xDC15`). The engine's battle
-  runner has no board yet and lets a fighter attack the first opponent that can still fight, or the one a caller chooses.
+  attacks when the target is in front of it (helpers `0xD99A`, `0xDAB2`, `0xDB9C` and `0xDC15`). The board is 20 squares wide and 10 high (the program sets the largest x to 19 and the largest y to 9 at `0x68B8`; a
+  tile is found at `row * 20 + column` in the board buffer at `DS:0x7B82`; a step off the board counts as blocked). The
+  engine's runner uses that size, puts the party on the left facing east and the monsters on the right facing west, and
+  lets every fighter turn toward the target it has to turn least for, step toward it, and attack when it stands next
+  to it and faces it. The program's own start squares and how it builds the board's terrain are not known; the runner's
+  board is open ground.
 - **End of a battle** (`0x79A7`): a fighter takes part while its byte 3 is between 1 and `0x7F` and its byte `0x26` is 0
   (byte 3 is `0x80` for a fighter that is down and 255 for one that is dead). The routine returns -1 when no monster
   (numbers 8 to 31) is left, and also when no character (numbers 0 to 7) is left, and 1 otherwise. For monsters

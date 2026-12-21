@@ -11,7 +11,9 @@ import {
 } from '../data/tilesets.ts';
 import { DUNGEON_COUNT, GRID_SIZE, itemRecord, MAP_COUNT, monsterStats, type MapData } from '../game/model.ts';
 import { outcome, roll, search, type Outcome } from '../game/encounter.ts';
+import { createBattle, playRound, type Report } from '../game/battleRun.ts';
 import { eventKind } from '../game/events.ts';
+import { characterFighter, monsterFighter, type FighterItem } from '../game/fighters.ts';
 import { CITY_MAP, step, tileAt, type Position } from '../game/world.ts';
 import { MAP_PIXELS, renderMap, renderSheet, SHEET_PIXELS } from './render.ts';
 
@@ -338,8 +340,64 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   rulesSelect.addEventListener('change', drawRules);
   drawRules();
 
+  const battleHeading = element('h2', 'Battle');
+  const battleSelect = element('select', '', { 'aria-label': 'Encounter group' });
+  const battleGroups = Object.values(data.encounterGroups)[0] ?? [];
+  const effects = data.itemEffects.dos;
+  const startMembers = (Object.values(data.startParty)[0]?.characters ?? []).filter((member) => member.record[31] > 0);
+  fill(
+    battleSelect,
+    battleGroups.map((group, n): [string, string] => [
+      String(n),
+      `${n}: ${group.monsters
+        .filter((m) => m !== 255)
+        .map((m) => data.monsters[m]?.name ?? `monster ${m}`)
+        .join(', ')}`,
+    ]),
+    '0',
+  );
+  const battleButton = element('button', 'Fight with the starting party', { type: 'button' });
+  const battleLog = element('pre', effects ? '' : 'Battles need the DOS version, which holds the weapon and armour data.');
+  battleButton.addEventListener('click', () => {
+    const group = battleGroups[Number(battleSelect.value)];
+    if (!effects || !group) return;
+    const items: FighterItem[] = data.items.map((item, k) => ({ category: item.category, ...effects[k] }));
+    const names: string[] = startMembers.map((member) => member.name);
+    const monsters = group.monsters.flatMap((id, k) =>
+      id === 255
+        ? []
+        : Array.from({ length: Math.max(1, group.sizes[k] >> 1) }, () => {
+            names.push(data.monsters[id].name);
+            return monsterFighter(data.monsters[id].stats, items);
+          }),
+    );
+    const battle = createBattle(
+      startMembers.map((member) => characterFighter(member.record, items)),
+      monsters.slice(0, 24),
+    );
+    const log: Report[] = [];
+    let result = playRound(battle, random, 0, undefined, log);
+    for (let round = 1; round < 60 && result === 'going'; round++) result = playRound(battle, random, 0, undefined, log);
+    const label = (slot: number) => names[slot < 8 ? slot : startMembers.length + slot - 8];
+    battleLog.textContent = [
+      ...log.map((entry) => {
+        const what =
+          entry.result.kind === 'miss'
+            ? 'misses'
+            : entry.result.kind === 'blocked'
+              ? 'is stopped by protection'
+              : `hits for ${entry.result.damage}${entry.result.down ? ' and puts it down' : ''}`;
+        return `${label(entry.attacker)} attacks ${label(entry.defender)} and ${what}.`;
+      }),
+      result === 'won' ? 'The party wins.' : result === 'lost' ? 'The party is lost.' : 'The fight goes on.',
+    ].join('\n');
+  });
+  const battleControls = element('div', '', { class: 'controls' });
+  battleControls.append(field('Group', battleSelect), battleButton);
+
   root.append(heading, versions, controls, canvas, info);
   root.append(rulesHeading, rulesControls, rulesTable);
+  root.append(battleHeading, battleControls, battleLog);
   if (hasFigures) root.append(sheetHeading, sheetControls, sheetCanvas);
   apply();
   if (hasFigures) fillFigureLooks();

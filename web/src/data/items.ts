@@ -58,3 +58,18 @@ export function c64Items(raw: Uint8Array): ItemRecord[] {
   if (raw.length !== C64_LOAD_ADDRESS + ITEM_COUNT * size) throw new Error('A C64 item table is a load address and 90 records of 25 bytes');
   return Array.from({ length: ITEM_COUNT }, (_, k) => record(raw, C64_LOAD_ADDRESS + k * size, ATARI_NAME, true));
 }
+
+export interface WeaponStats {
+  protection: number[];
+  damage: number;
+  kind: number;
+}
+
+export function dosWeaponStats(exe: Uint8Array): WeaponStats[] {
+  const first = dosItemTable(exe);
+  const size = DOS_NAME + FIELDS;
+  return Array.from({ length: ITEM_COUNT }, (_, k) => {
+    const at = first + k * size;
+    return { protection: Array.from(exe.subarray(at + 13, at + 18)), damage: exe[at + 18], kind: exe[at + 19] };
+  });
+}

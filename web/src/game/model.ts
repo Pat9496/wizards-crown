@@ -60,6 +60,12 @@ export function itemRecord(item: Item, rulesFrom?: Version): Omit<Item, 'variant
   return (rulesFrom && item.variants[rulesFrom]) || item;
 }
 
+export interface ItemEffects {
+  protection: number[];
+  damage: number;
+  kind: number;
+}
+
 export interface EncounterRules {
   day: Uint8Array;
   night: Uint8Array;
@@ -103,5 +109,6 @@ export interface GameData {
   encounterGroups: Partial<Record<Version, EncounterGroup[]>>;
   monsters: Monster[];
   items: Item[];
+  itemEffects: Partial<Record<Version, ItemEffects[]>>;
   dungeons: Dungeon[];
 }

@@ -407,6 +407,126 @@ that has not been tied to the monsters' bytes.
   the byte at record offset `0x21` of that character's 162-byte record (if that byte is not smaller than the number, the
   result is 0). Then, for any fighter, it subtracts the entry's byte `0x30` the same way (a number not above that byte
   gives 0).
+- **Defence value** (image offset `0xB345`, takes the attacker's and the defender's entry): the base is half of the
+  defender's entry byte `0x31` when its byte `0x0A` is 6 or more, otherwise half of byte `0x10`. If the entry's shield byte
+  (`0x11`) is 0 the base is the result. If its byte `0x26` is not 0 the result is 0. If the attacker's byte `0x0A` is 5
+  the base is the result. For a monster whose record byte `0x19` is not 0 the base is the result. Otherwise a direction
+  test on the defender's byte `0x2E` (routine `0xB40A`, which compares eight-step directions against `DS:[0x7AFA]`) decides:
+  if it passes the base is the result, if not the shield byte is added to the base (at most 255).
+- **Lower bound** (image offset `0xB457`, takes an entry and a number): the number is raised to at least half of the
+  entry's byte `0x31` and at least its byte `0x04`; the result is 0 if the entry's byte `0x26` is not 0.
+- **Order inside the attack routine** (`0xB13F`, arguments: attacker's and defender's fighter number): it calls `0xB2DC`
+  for the attacker, takes the attacker's byte `0x10`, the defence value of `0xB345` and the lower bound of `0xB457`, and
+  rolls with `0xB4AD`. A negative margin gives " but misses.". If the attacker's number is 8 or more, the defender must
+  also pass a draw: `random(255)` must not be below the defender's Luck (skill 24), otherwise " but misses." appears. After a hit " and hits." is shown. When the defence value used the shield (flag `DS:[0x7BD0]`),
+  two draws are made, `w = random(attacker byte 0x10)` and `c = random(defender shield byte 0x11)`; if `w` is not above
+  `(max(c, shield / 4) + shield) / 2` the defender's byte
+  `0x15` is put in `DS:[0x7BD2]` (the shield absorbs the blow and its strength is reported). The wound itself is worked
+  out by the routine at `0xB77A` (called with both entries and the defender's number), which runs three passes over the
+  helpers at `0xBADE`, `0xBBA8` and `0xBBFE`, which are described next.
+- **Damage strength** (`0xBADE`, takes the attacker's entry, the defender's number and the weapon's damage number from
+  entry byte `0x0C`, with the damage kind from entry byte `0x0B` kept in `DS:[0x7BDC]`): a damage number of 0 stays 0.
+  The number gets +2 if the attacker's byte 3 is 4, and +4 if its byte `0x1B` is 2 and byte `0x1D` names the defender.
+  The attacker's strength (character record offset `0x15`, or the monster record's byte `0x15`) minus 16, if positive,
+  adds a quarter of that. If the attacker's byte `0x0A` is 4 and the defender is a monster whose record byte `0x19` is 4,
+  the number becomes 128. For damage kinds 0 to 3 the final number is `random(n - 1) + 1`.
+- **Shield wear** (`0xBBA8`): only when the shield absorbed the blow (`DS:[0x7BD2]` not 0). For kinds 1 and 3 (unless the
+  attacker's byte `0x0A` is 2) a draw `random(63)` is added to it; for any other kind with byte `0x0A` not 2 nothing
+  happens. If the sum (low seven bits) is below the damage strength, the shield-damage counter `DS:[0x7BE0]` goes up.
+- **Protection** (`0xBBFE`, takes the defender's entry): for kinds 0 to 3 the protection is the defender's byte
+  `0x16 + kind` (0 stays 0, otherwise `random(p - 1) + 1`); for kinds 4 and up it is the defender's byte `0x1A`. If the
+  protection is at least the damage strength nothing more happens. Otherwise, if the shield absorbed, the shield's
+  strength (low seven bits of `DS:[0x7BD2]`) is added to the protection, and the remaining damage is dealt: for kinds 0
+  to 3 the damage strength minus the protection goes to the routine at `0xBD4E`; for kind 4 and up the damage strength is
+  divided by the protection plus 1 and handled by `0xBC8F`/`0xBCE6`, which have not been read.
+- **Hit location** (`0xBEB7`): a location 0 to 4 is drawn from a 32-byte table at data offset `0x2C2F` with index
+  `random(15)`, plus 16 when the damage kind is 2 or more. The table is
+  `0 0 1 1 1 2 2 2 3 3 3 3 4 4 4 4` followed by `0 1 1 1 1 1 1 2 2 2 2 3 3 4 4 4`. Four more 5-byte tables are indexed by
+  the location: `0x2C1B` = 5 1 2 3 4, `0x2C20` = 2 4 3 1 1, `0x2C25` = 5 4 1 0 0 and `0x2C2A` = 31 15 15 63 63.
+- **Wounding** (`0xBD4E`, takes the remaining damage and the defender's entry): the damage is multiplied by the location's
+  value from `0x2C1B` (at most 250) and passed to `0xBCE6`. A monster whose record byte `0x19` is not 0 and for which a
+  check at far address `0x0D34:0x0179` (with 4) is true takes nothing more. Otherwise the damage becomes
+  `random(damage - 1) + 1` minus the protection (nothing if not above 0). Half of that times the value from `0x2C20` (at
+  most 250) is the bleeding; it is added (to at most 255) to the defender's entry byte 7, or byte 8 if
+  `random(255)` anded with the value from `0x2C2A` is not below it. The damage times the value from `0x2C25` (at most
+  250) is compared with `random(99)`; if larger, `DS:[0x7BD4]` is set to 255, which marks a serious injury (the wording
+  is a guess). The meaning of the locations is not known.
+- **Injury** (`0xBCE6`, takes a number and the defender's entry): the number is added (to at most 255) to the attack's
+  running total `DS:[0x7BDA]`. Then `random(31)` is drawn; if it is below the number the number is added to the entry's
+  byte 6, otherwise to byte 5 (both at most 255). The combat text names "injury" and "serious injury", so these two bytes
+  are probably the two kinds of injury. For damage kinds 4 and 5 (`0xBC8F`) the damage strength is first divided by the
+  protection plus 1; kind 4 then goes to `0xBCE6` and kind 5 is added (to at most 255) to `DS:[0x7BD4]`.
+- **Out-of-action check** (`0xBF2D`, takes an entry): the sum of its bytes 5 and 6 is compared with its byte 9. If byte 9
+  is smaller than the sum the result is 1. If half of byte 9 is not below the sum the result is 0. Between those,
+  `random(99)` is drawn and the result is 1 when the draw is not below byte 9.
+- **Special monster and shattering weapons** (`0xB68E`): when the attacker's number is below 8 and the defender is a
+  monster whose record byte `0x19` is 8, the blow is checked before the wound: if the attacker's entry has byte `0x0C`
+  not 0 with byte `0x0B` above 2, or byte `0x0E` not 0 with byte `0x0D` above 2, the weapon is destroyed instead of
+  wounding (the text says it shatters in a pyrotechnic explosion). The routine looks the weapon up among the character's
+  items, resets the entry's bytes `0x0A` to `0x0E` and the weapon's damage bytes, and ends the turn. If no item is found
+  the normal miss text follows. Otherwise the blow goes on to the wound as usual.
+- **Turn order** (battle loop at `0x6A76`): a round is 12 ticks. In each tick every one of the 32 fighter slots has its
+  counter (array at `DS:0x8298`) cleared of its top bit and raised by the entry's byte 4 (a character's record offset 22,
+  a monster's stat 1), keeping 7 bits. Then the slots are visited once each in random order (the program draws `random(31)` and
+  draws again when it hits a visited slot; the engine instead draws from the slots that are left, which gives the same
+  distribution); a slot whose counter is 30 or more acts (routines `0x70EF` and `0x79A7`; one of
+  them returning -1 ends the battle) and loses 30. After the 12 ticks the routine at `0x7E86` (end of a round) runs.
+- **Starting an action** (`0x70EF`): a monster first draws `random(7)` and does nothing if the draw is below the byte at
+  `DS:0x730E` (a value from the party header); entry byte `0x1E` counts down and the fighter does nothing while it stays
+  above 0 afterwards. The entry's byte `0x30` (the injury penalty subtracted from attack and defence numbers) is set to
+  the sum of bytes 5 and 6 (at most 255) only when `random(99)` is not below the fighter's life, otherwise to 0.
+- **Fighter actions** (`0x70EF`): the action depends on entry byte `0x1B`; for a monster the usual action is the routine
+  at `0xD34A`, for a character a command menu. The monster routine looks for ability codes in the four monster stat bytes
+  6 to 9 (record offsets 27 to 30; helper `0xD4B9`): 2 sets entry byte `0x25` (the recovering flag of the end of a round),
+  15 sets byte `0x21`, 16 sets byte `0x0A` to 6 and byte `0x21`, 14 sets byte `0x0A` to 5, 17 sets it to 3, 18 sets it to 2,
+  1 (only if the byte at `DS:0x7BAB` is 0) sets byte `0x24`, and 19 leads to a separate routine at `0xD7D0`. The meaning
+  of the codes is not named in the program. The routines for the other values of byte `0x1B` are at `0x90E:0x785`,
+  `0xC3D0`, the spell routine at `0x80AE` and `0xD34:0x129F`.
+- **Monster movement and targets** (`0xD4FF` onward): battles are fought on a board; fighters have a facing (byte `0x2E`,
+  0 to 7) and a position (bytes 1 and 2). A monster finds the closest target in the list at `DS:0x7A7B` (the distance
+  comes from a table at `DS:0x2D16` and a direction routine at `0x80A:0x4F8`), turns toward it, steps toward it, and
+  attacks when the target is in front of it (helpers `0xD99A`, `0xDAB2`, `0xDB9C` and `0xDC15`). The engine's battle
+  runner has no board yet and lets a fighter attack the first opponent that can still fight, or the one a caller chooses.
+- **End of a battle** (`0x79A7`): a fighter takes part while its byte 3 is between 1 and `0x7F` and its byte `0x26` is 0
+  (byte 3 is `0x80` for a fighter that is down and 255 for one that is dead). The routine returns -1 when no monster
+  (numbers 8 to 31) is left, and also when no character (numbers 0 to 7) is left, and 1 otherwise. For monsters
+  whose record byte `0x19` is 0 it first sets entry byte `0x20` to 255.
+- **End of a round** (routine at `0x7E86`, run for every fighter whose byte 3 is between 1 and 254): for a character, the
+  byte at record offset 33 goes up by 1 (to at most 255); that byte is what the reduction helper subtracts from attack
+  and defence numbers, so it works like fatigue, and the tavern lowers it. If the entry's byte `0x2B` is not 0 it counts
+  down, byte `0x29` is added to byte 5 and byte `0x2A` taken from life (at 0 the effect ends, byte `0x28` is cleared);
+  the program does not say what causes this, but it follows the "treat poison" and "treat disease" skills. Then life
+  (byte 9) goes down by bytes 7 plus 8 (the bleeding); at 0 the fighter is dead (byte 3 becomes 255). If byte `0x25`
+  is not 0 the injuries and bleeding in bytes 5 to 8 go down by 4, 8, 3 and 5 (never below 0; table at `0x230C`) and
+  life goes up by 5 to at most the maximum (the character record's offset 24, or the monster's stat 2). Last, if
+  bytes 5 plus 6 reach life the fighter goes down (byte 3 becomes `0x80`).
+- **Fighter numbers and set-up**: fighter numbers 0 to 7 are characters and 8 to 31 are monsters (the routines
+  at `0xB1C6` and `0xB212` compare against 8). The battle set-up (routines at `0x6B47` for characters and `0x6CAA` for
+  monsters, using byte tables at data offsets `0x2328` to `0x2354`) fills the 50-byte fighter entries.
+  For a character the entry gets: byte 4 from record offset 22, byte 5 from offset 30 and byte 6 from offset 29 (the two
+  injury counters), byte 9 (life) from offset 25, byte `0x0F` from offset 76 (Cast Spell), byte `0x11` (shield skill) from
+  offset 57, byte `0x31` from offset 49 (Close Combat) and byte `0x0C` from offset 21 (strength) divided by 4; byte `0x10`
+  starts as the same Close Combat value. For a monster the entry gets, from stat numbers (the record bytes from
+  offset 21): byte 4 from 1, byte 9 (life) from 2, byte `0x0B` from 12, byte `0x0C` from 11, byte `0x0D` from 14,
+  byte `0x0E` from 13, byte `0x0F` from 30, byte `0x10` and `0x31` from 26, byte `0x11` from 25, bytes `0x12` and
+  `0x13` from 27 and 28, bytes `0x16` to `0x1A` (protection per damage kind) from 19 to 23 and byte `0x2F` from 15. A monster
+  weapon (stat 31) adds its damage to byte `0x0C` and sets the kind and the weapon's skill; a monster shield (stat 32)
+  gives the shield strength 4 if its number is `0x31`, otherwise 6. The routine at `0x9020` resets a character's
+  entry to unarmed.
+- **Item records and weapons** (DOS, 26 bytes at data offset `0x322`; a character's items are ten 8-byte entries from
+  record offset 82: item number, a subtype, two more bytes, a skill number and a bonus for it (bytes 4 and 5), one
+  more byte and flags whose top bit means the item is equipped; the top bit of the item number marks an empty slot). In the 26-byte record bytes 13 to 17 are five protection values, one per
+  damage kind 0 to 4 (for example the first armour-like item has 20, 5, 5, 5, 3), byte 18 is the damage and byte 19 the damage kind (the dagger has 4 and 2,
+  the scimitar and swords 1, the mace 0), bytes 20 and 21 are the hands, 22 and 23 the value, byte 24 the skill the item
+  uses (0 Close Combat, 1 Sword, 2 Axe, 4 Mace and so on, the numbers of the skill table) and byte 25 the power. The routine at
+  `0x52E4` collects these from a character's carried items into a buffer of protection values plus up to two damage and kind
+  pairs; `0x8E4C` copies them into the fighter entry (damage to bytes `0x0C` and `0x0E`, kind to `0x0B` and `0x0D`), and
+  adds the protection values to the entry's bytes `0x16` to `0x1A`, never above 255.
+  The fighter's skill byte `0x10` is the character's skill for the item's skill number, raised by an item bonus for
+  that skill, and byte `0x0A` is that skill number.
+- **Shield message** (`0xB77A`): after a hit the program names the defender's shield. The text says the shield deflects
+  the blow when `DS:[0x7BD2]` has its top bit set, otherwise that it blocks it, and adds that the shield is broken when the
+  shield-damage counter `DS:[0x7BE0]` is not 0.
 
 ## Other texts
 

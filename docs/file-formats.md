@@ -809,3 +809,19 @@ one before it. The list runs from `BOOT` to `$`.
   same length that still differ are `PARTY`, `DUNMAP A` to `C` and `DUNDATAA` to `C`.
 - `web/src/data/c64.ts` joins the two and gives a file from either, with its load address in front (a cartridge file
   carries it in the directory, a disk file in its first two bytes); a disk file is preferred when both have it.
+
+## Post-battle code (DOS, work in progress)
+
+The routine at `0x15CE6` is the camp menu, not the reward step. It reads a key, dispatches through a table at `cs:0x109`, and returns to its caller when the party leaves. The reward step runs before it through the near call at `0x5F38` (physical `0x15F38`), unless `DS:0x7312` is non-zero, in which case `0x5ECC` runs instead and clears that byte.
+
+What `0x15F38` does, as far as it has been read:
+
+- The battle leaves one 50-byte state per party member at `DS:0x7C59 + 50*k`. For every member whose in-use byte (record byte 31 of the 162-byte party record at `0x6DF7`) is 1, the state is copied back into the party record: state byte `+8` to record byte 25 (life), `+5` to 29 (serious wounds), `+4` to 30 (light wounds), `+7` to 46 and `+6` to 47.
+- A member whose state byte `+2` has its top bit clear counts as present; one whose byte `0` has its top bit clear counts as standing. The two counts decide the paths below. A member whose state byte `0` is `0xFF` is marked as gone (in-use byte 3). The camp code also marks a member with life 0 as dead the same way (in-use byte 3).
+- If no member is left standing, `0x6CFA` runs (the party-lost path). If nobody is still active, the fight is treated as lost for rewards.
+- Otherwise `DS:0x6DF3` (flag byte, top bit = pursuit) is checked. Each fighter that is up and not out is kept; one that is down loses its in-use byte, and `DS:0x6DE0` (the party counter) is decremented.
+- Coins: two calls to `0x03A8:0x0127` with arguments 16 and 14, each halved, are summed and capped at 255 after adding 50. The result is passed to `0x6DCA` when any member is active.
+- Item loot: for each of 10 inventory slots of the member (8 bytes each, from record byte `0x52`), a random roll `< 200` and, for slot values `>= 0x33`, a second roll `< 50`, calls `0x0FB6:0x0D2B`.
+
+Not yet read: the XP calculation (the callees `0x6CBD`, `0x6DCA`, `0x6F17`), and the meaning of the state bytes beyond those above.
+

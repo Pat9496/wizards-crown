@@ -1,0 +1,83 @@
+import type { StartParty } from './model.ts';
+import type { Fighter } from './fight.ts';
+import type { Position } from './world.ts';
+import { CITY_MAP } from './world.ts';
+import { IN_USE_OFFSET } from './town.ts';
+
+export const LIFE_OFFSET = 25;
+export const SERIOUS_OFFSET = 29;
+export const LIGHT_OFFSET = 30;
+export const COUNTER_START = 60;
+export const COUNTER_COUNT = 105;
+export const HOUR_OFFSET = 3;
+export const START_POSITION: Position = { map: CITY_MAP, x: 15, y: 28 };
+
+export interface Session {
+  records: Uint8Array[];
+  position: Position;
+  counters: Uint8Array;
+  hour: number;
+}
+
+export function newSession(start: StartParty): Session {
+  return {
+    records: start.characters.map((member) => member.record.slice()),
+    position: { ...START_POSITION },
+    counters: start.header.slice(COUNTER_START, COUNTER_START + COUNTER_COUNT),
+    hour: start.header[HOUR_OFFSET],
+  };
+}
+
+export function members(session: Session): number[] {
+  return session.records.flatMap((record, k) => (record[IN_USE_OFFSET] === 0 ? [] : [k]));
+}
+
+export function applyBattle(session: Session, fighters: readonly Fighter[]): void {
+  members(session).forEach((member, k) => {
+    const fighter = fighters[k];
+    const record = session.records[member];
+    if (!fighter) return;
+    record[LIFE_OFFSET] = fighter.life;
+    record[SERIOUS_OFFSET] = fighter.serious;
+    record[LIGHT_OFFSET] = fighter.light;
+  });
+}
+
+export function partyLost(session: Session): boolean {
+  return members(session).every((member) => session.records[member][LIFE_OFFSET] === 0);
+}
+
+const hex = (bytes: Uint8Array): string => [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+function unhex(text: unknown, length?: number): Uint8Array {
+  if (typeof text !== 'string' || text.length % 2 !== 0 || !/^[0-9a-f]*$/.test(text))
+    throw new Error('A saved game holds a damaged byte string');
+  const bytes = Uint8Array.from({ length: text.length / 2 }, (_, k) => parseInt(text.slice(k * 2, k * 2 + 2), 16));
+  if (length !== undefined && bytes.length !== length) throw new Error('A saved game holds a byte string of the wrong length');
+  return bytes;
+}
+
+export function save(session: Session): string {
+  return JSON.stringify({
+    records: session.records.map(hex),
+    position: session.position,
+    counters: hex(session.counters),
+    hour: session.hour,
+  });
+}
+
+export function load(text: string, recordSize: number): Session {
+  const raw: unknown = JSON.parse(text);
+  if (typeof raw !== 'object' || raw === null) throw new Error('A saved game is not a record');
+  const { records, position, counters, hour } = raw as Record<string, unknown>;
+  const where = position as Record<string, unknown> | null;
+  if (!Array.isArray(records) || records.length === 0 || !where) throw new Error('A saved game is incomplete');
+  const { map, x, y } = where;
+  if (![map, x, y, hour].every((n) => Number.isInteger(n))) throw new Error('A saved game holds a damaged position');
+  return {
+    records: records.map((record) => unhex(record, recordSize)),
+    position: { map: map as number, x: x as number, y: y as number },
+    counters: unhex(counters),
+    hour: hour as number,
+  };
+}

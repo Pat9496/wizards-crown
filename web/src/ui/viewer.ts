@@ -11,9 +11,13 @@ import {
 } from '../data/tilesets.ts';
 import { DUNGEON_COUNT, GRID_SIZE, itemRecord, MAP_COUNT, monsterStats, type MapData } from '../game/model.ts';
 import { outcome, roll, search, type Outcome } from '../game/encounter.ts';
-import { createBattle, playRound, type Report } from '../game/battleRun.ts';
+import { fightGroup } from '../game/fightGroup.ts';
+import { applyBattle, load, members, newSession, partyLost, save, type Session } from '../game/session.ts';
+import { temple, tavern } from '../game/town.ts';
+import { canEnter } from '../game/board.ts';
+import { enterSquare, squareRoutine } from '../game/dungeonSquares.ts';
 import { eventKind } from '../game/events.ts';
-import { characterFighter, monsterFighter, type FighterItem } from '../game/fighters.ts';
+import { type FighterItem } from '../game/fighters.ts';
 import { CITY_MAP, step, tileAt, type Position } from '../game/world.ts';
 import { MAP_PIXELS, renderMap, renderSheet, SHEET_PIXELS } from './render.ts';
 
@@ -47,6 +51,8 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   let zones = false;
   let marks = false;
   let walker: Position | undefined;
+  let session: Session | undefined;
+  let delve: { x: number; y: number; tiles: Uint8Array; settings: Uint8Array } | undefined;
 
   root.replaceChildren();
   const heading = element('h1', "Wizard's Crown");
@@ -101,7 +107,8 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   };
 
   const draw = () => {
-    const rgba = renderMap(current(), looks[kind][look], {
+    const shown = delve && kind === 'dungeon' ? { ...current(), tiles: delve.tiles } : current();
+    const rgba = renderMap(shown, looks[kind][look], {
       encounters: kind === 'outdoor' && zones ? data.encounters[index] : undefined,
       marks,
     });
@@ -114,6 +121,12 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
       context.strokeStyle = '#ffff00';
       context.strokeRect(walker.x * size + 1, walker.y * size + 1, size - 2, size - 2);
     }
+    if (delve && kind === 'dungeon') {
+      const size = MAP_PIXELS / GRID_SIZE;
+      context.lineWidth = 2;
+      context.strokeStyle = '#ffff00';
+      context.strokeRect(delve.x * size + 1, delve.y * size + 1, size - 2, size - 2);
+    }
   };
 
   const apply = () => {
@@ -124,6 +137,8 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
 
   kindSelect.addEventListener('change', () => {
     kind = kindSelect.value === 'dungeon' ? 'dungeon' : 'outdoor';
+    delve = undefined;
+    delveBox.checked = false;
     index = 0;
     source = 'default';
     apply();
@@ -131,6 +146,8 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   mapSelect.addEventListener('change', () => {
     index = Number(mapSelect.value);
     source = 'default';
+    delve = undefined;
+    delveBox.checked = false;
     apply();
   });
   lookSelect.addEventListener('change', () => {
@@ -189,28 +206,108 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   walkLabel.append(walkBox, ' Walk (arrow keys, S to search)');
   walkBox.addEventListener('change', () => {
     if (walkBox.checked) {
+      delve = undefined;
+      delveBox.checked = false;
       kind = 'outdoor';
       source = 'default';
-      walker = { map: CITY_MAP, x: 15, y: 28 };
-      counters = startHeader ? startHeader.slice(60, 165) : new Uint8Array(0);
+      const start = Object.values(data.startParty)[0];
+      session = start ? newSession(start) : undefined;
+      walker = session ? session.position : { map: CITY_MAP, x: 15, y: 28 };
+      counters = session ? session.counters : new Uint8Array(0);
+      showParty();
       index = walker.map;
       info.textContent = 'Walking: use the arrow keys, and S to search.';
     } else {
       walker = undefined;
+      session = undefined;
+      showParty();
     }
     apply();
   });
   controls.append(walkLabel);
 
+  const delveBox = element('input', '', { type: 'checkbox' });
+  const delveLabel = element('label');
+  delveLabel.append(delveBox, ' Explore (arrow keys)');
+  delveBox.addEventListener('change', () => {
+    const letter = String.fromCharCode(65 + index);
+    const entry = data.dungeonEntries.dos?.[letter]?.[0];
+    const extras = data.dungeons[index].extras.dos;
+    const settings = data.dungeons[index].settings.dos;
+    const dos = data.dungeons[index].variants.dos;
+    if (!delveBox.checked || !entry || !extras || !settings || !dos) {
+      delve = undefined;
+      delveBox.checked = false;
+      apply();
+      return;
+    }
+    walkBox.checked = false;
+    walker = undefined;
+    session = undefined;
+    source = 'dos';
+    delve = { x: entry.columns[0], y: entry.rows[0], tiles: dos.tiles.slice(), settings: settings.slice() };
+    info.textContent = 'Exploring: use the arrow keys.';
+    apply();
+  });
+  controls.append(delveLabel);
+
   const encounterRules = Object.values(data.encounterRules)[0];
   const encounterZones = Object.values(data.encounterZones)[0];
   const encounterGroups = Object.values(data.encounterGroups)[0];
-  const startHeader = Object.values(data.startParty)[0]?.header;
-  let counters = new Uint8Array(0);
+  let counters: Uint8Array = new Uint8Array(0);
   const random = (most: number) => Math.floor(Math.random() * (most + 1));
+  const itemTable: FighterItem[] = data.items.map((item, k) => ({
+    category: item.category,
+    damage: 0,
+    kind: 0,
+    protection: [0, 0, 0, 0, 0],
+    ...data.itemEffects.dos?.[k],
+  }));
+  const partyNames = (Object.values(data.startParty)[0]?.characters ?? []).map((member) => member.name);
+  const partyBox = element('pre');
+  const showParty = () => {
+    partyBox.textContent = session
+      ? members(session)
+          .map((k) => {
+            const record = session!.records[k];
+            return `${partyNames[k] ?? `member ${k}`}: life ${record[25]}/${record[24]}, serious ${record[29]}, light ${record[30]}, fatigue ${record[33]}, power ${record[43]}/${record[77]}`;
+          })
+          .join('\n')
+      : '';
+  };
+  const TAVERNS = new Set([1, 12, 15, 17]);
   const describe = (found: Outcome): string => {
-    if (found.kind === 'event') return ` You are at ${eventKind(found.event)} (event ${found.event}).`;
+    if (found.kind === 'event') {
+      const base = ` You are at ${eventKind(found.event)} (event ${found.event}).`;
+      if (!session) return base;
+      if (TAVERNS.has(found.event)) {
+        const result = tavern(session.records, random);
+        showParty();
+        return `${base} The party rests and pays.${result.rumour === undefined ? '' : ` Rumour ${result.rumour + 1}.`}`;
+      }
+      if (found.event === 3) {
+        temple(session.records);
+        showParty();
+        return `${base} The party's power is restored.`;
+      }
+      return base;
+    }
     const group = encounterGroups?.[found.group];
+    if (session && group && data.itemEffects.dos) {
+      const live = members(session);
+      const fought = fightGroup(
+        live.map((k) => session!.records[k]),
+        live.map((k) => partyNames[k] ?? `member ${k}`),
+        group,
+        data.monsters,
+        itemTable,
+        random,
+      );
+      applyBattle(session, fought.party);
+      showParty();
+      battleLog.textContent = fought.lines.join('\n');
+      return ` A fight: ${fought.outcome === 'won' ? 'the party wins' : fought.outcome === 'lost' || partyLost(session) ? 'the party is lost' : 'the fight goes on'}.`;
+    }
     const names = group
       ? group.monsters.map((m, i) => `${data.monsters[m]?.name ?? `monster ${m}`} (about ${group.sizes[i]})`).join(', ')
       : '';
@@ -245,6 +342,29 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
 
   window.onkeydown = (event) => {
     if (event.target instanceof HTMLSelectElement) return;
+    const way = DIRECTIONS[event.key];
+    const extras = data.dungeons[index].extras.dos;
+    if (delve && kind === 'dungeon' && way && extras) {
+      event.preventDefault();
+      const x = delve.x + way[0];
+      const y = delve.y + way[1];
+      if (x < 0 || y < 0 || x >= GRID_SIZE || y >= GRID_SIZE) {
+        info.textContent = 'You cannot go further.';
+        return;
+      }
+      const tile = delve.tiles[y * GRID_SIZE + x] & 0x3f;
+      if (!canEnter(tile, false)) {
+        info.textContent = `Blocked by tile ${tile}.`;
+        return;
+      }
+      delve.x = x;
+      delve.y = y;
+      const found = enterSquare(delve.tiles, extras, delve.settings, x, y);
+      const routine = squareRoutine(extras, delve.settings, x, y, false);
+      info.textContent = `${name()}, column ${x + 1}, row ${y + 1}: tile ${tile}.${found ? ' New ground is uncovered.' : ''}${routine === undefined ? '' : ` Square routine ${routine}.`}`;
+      draw();
+      return;
+    }
     if (walker && (event.key === 's' || event.key === 'S')) {
       event.preventDefault();
       info.textContent = `${name()}, column ${walker.x + 1}, row ${walker.y + 1}.${searchText(walker)}`;
@@ -361,42 +481,54 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   battleButton.addEventListener('click', () => {
     const group = battleGroups[Number(battleSelect.value)];
     if (!effects || !group) return;
-    const items: FighterItem[] = data.items.map((item, k) => ({ category: item.category, ...effects[k] }));
-    const names: string[] = startMembers.map((member) => member.name);
-    const monsters = group.monsters.flatMap((id, k) =>
-      id === 255
-        ? []
-        : Array.from({ length: Math.max(1, group.sizes[k] >> 1) }, () => {
-            names.push(data.monsters[id].name);
-            return monsterFighter(data.monsters[id].stats, items);
-          }),
+    const result = fightGroup(
+      startMembers.map((member) => member.record),
+      startMembers.map((member) => member.name),
+      group,
+      data.monsters,
+      itemTable,
+      random,
     );
-    const battle = createBattle(
-      startMembers.map((member) => characterFighter(member.record, items)),
-      monsters.slice(0, 24),
-      true,
-    );
-    const log: Report[] = [];
-    let result = playRound(battle, random, 0, undefined, log);
-    for (let round = 1; round < 60 && result === 'going'; round++) result = playRound(battle, random, 0, undefined, log);
-    const label = (slot: number) => names[slot < 8 ? slot : startMembers.length + slot - 8];
     battleLog.textContent = [
-      ...log.map((entry) => {
-        const what =
-          entry.result.kind === 'miss'
-            ? 'misses'
-            : entry.result.kind === 'blocked'
-              ? 'is stopped by protection'
-              : `hits for ${entry.result.damage}${entry.result.down ? ' and puts it down' : ''}`;
-        return `${label(entry.attacker)} attacks ${label(entry.defender)} and ${what}.`;
-      }),
-      result === 'won' ? 'The party wins.' : result === 'lost' ? 'The party is lost.' : 'The fight goes on.',
+      ...result.lines,
+      result.outcome === 'won' ? 'The party wins.' : result.outcome === 'lost' ? 'The party is lost.' : 'The fight goes on.',
     ].join('\n');
   });
+  const saveButton = element('button', 'Save game', { type: 'button' });
+  const loadButton = element('button', 'Load game', { type: 'button' });
+  saveButton.addEventListener('click', () => {
+    if (!session) return;
+    localStorage.setItem('wizards-crown-save', save(session));
+    info.textContent = 'Game saved.';
+  });
+  loadButton.addEventListener('click', () => {
+    const text = localStorage.getItem('wizards-crown-save');
+    const size = Object.values(data.startParty)[0]?.characters[0]?.record.length;
+    if (!text || !size) {
+      info.textContent = 'There is no saved game.';
+      return;
+    }
+    try {
+      session = load(text, size);
+    } catch (error) {
+      info.textContent = error instanceof Error ? error.message : 'The saved game could not be read.';
+      return;
+    }
+    walkBox.checked = true;
+    kind = 'outdoor';
+    source = 'default';
+    walker = session.position;
+    counters = session.counters;
+    index = walker.map;
+    showParty();
+    info.textContent = 'Game loaded.';
+    apply();
+  });
+  controls.append(saveButton, loadButton);
   const battleControls = element('div', '', { class: 'controls' });
   battleControls.append(field('Group', battleSelect), battleButton);
 
-  root.append(heading, versions, controls, canvas, info);
+  root.append(heading, versions, controls, canvas, info, partyBox);
   root.append(rulesHeading, rulesControls, rulesTable);
   root.append(battleHeading, battleControls, battleLog);
   if (hasFigures) root.append(sheetHeading, sheetControls, sheetCanvas);

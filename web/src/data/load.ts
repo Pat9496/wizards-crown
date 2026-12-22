@@ -9,6 +9,7 @@ import { c64DungeonSettings, dungeonExtras, dungeonSettings } from './dungeonDat
 import { atariDungeonTexts, c64DungeonTexts, dosDungeonTexts } from './dungeonTexts.ts';
 import { versions, type GameImages, type Version } from './images.ts';
 import { atariPages, atariScreen, c64Screen, dosScreen } from './screens.ts';
+import { dosDungeonEntries } from './dungeonEntries.ts';
 import { atariItems, c64Items, dosItems, dosWeaponStats, ITEM_COUNT, type ItemRecord } from './items.ts';
 import { atariMonsters, c64Monsters, dosMonsters, MONSTER_COUNT, type MonsterRecord } from './monsters.ts';
 import {
@@ -146,6 +147,8 @@ export function loadGameData(images: GameImages): GameData {
   if (c64?.exists('ITEMDATA')) itemTables.c64 = c64Items(c64.read('ITEMDATA'));
   const itemEffects: GameData['itemEffects'] = {};
   if (images.dos) itemEffects.dos = dosWeaponStats(images.dos.read('wc.exe'));
+  const dungeonEntries: GameData['dungeonEntries'] = {};
+  if (images.dos) dungeonEntries.dos = dosDungeonEntries(images.dos.read('wc.exe'));
   const items: Item[] = Array.from({ length: ITEM_COUNT }, (_, k) => {
     const variants: Item['variants'] = {};
     for (const v of found) if (itemTables[v]) variants[v] = itemTables[v][k]!;
@@ -192,6 +195,7 @@ export function loadGameData(images: GameImages): GameData {
     monsters,
     items,
     itemEffects,
+    dungeonEntries,
     dungeons,
   };
 }

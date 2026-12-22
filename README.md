@@ -29,6 +29,10 @@ data is shipped either way.
   folder or dropped on the page. They stay in your browser's storage and are not uploaded. It draws the seven maps and the twelve dungeons with
   the tile pictures of whichever versions you have (Atari ST, C64 or DOS, to choose between), and can show the encounter
   zones and the marked squares and read out any square under the pointer. Left and right arrow keys change map.
+- **A first playable loop** (DOS data needed for the rules). Tick "Walk" to step over the world with the arrow keys, search
+  with S, and meet what the encounter tables give: monster groups are fought out with the game's own battle rules and the
+  wounds stay with the party, taverns and temples rest and restore it, and Save and Load keep the game in your browser.
+  There is no command menu, shopping or dungeon play yet.
 
 - Reading every kind of media above, and telling which versions a folder holds (`web/src/data/files.ts`).
 - Reading the seven 30 by 30 maps and encounter tables from DOS, Atari ST and C64 into one common model

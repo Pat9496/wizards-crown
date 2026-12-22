@@ -287,6 +287,116 @@ is cleared from every byte of the message buffer, which turns the `0x86` separat
 of all three versions have (41, 16, 51, 41, 63, 55, 50, 41, 18, 33, 9 and 53). Each dungeon has its own handler: a table of
 12 entries of `0x44` bytes at `DS:0x5BEA`, whose first word is the handler's address; the program calls it by far pointer.
 
+The handler table at `DS:0x5BEA` is 12 rows of `0x44` bytes, 32 words each (the last row's tail is unused). Each word is the offset
+of a far pointer in a block that starts at `DS:0x5F32`, four bytes an entry (offset, then segment), so a row names up to 32 routines of
+that dungeon. The first entry, for dungeon A, is `0x1A4F:0x0005` (image offset `0x1A4F5`), the second `0x1A4F:0x01A6`, and the
+routines lie in one overlay-like block from `0x1A4F0` on. The routine at `0x19C60` to `0x19CF1` reads the tile under the party
+(the map buffer at `DS:[0x8BC6]`, 30 bytes a row, the party at columns and rows `DS:[0x78E4]` and `DS:[0x78E6]`) and, for the
+squares that a table lookup marks as a trigger (kinds 1, 8, or 9 with a flag), calls the dungeon's routine by its number with the
+square's map byte and a second argument. So what a dungeon square does is a small program of its own, written separately for each
+dungeon; the common code only walks and fights. The engine does not yet read these routines.
+
+- **The first routine of each dungeon is its entry.** It sets `DS:0x8BCC` and, when the dungeon is entered fresh (the top bit of
+  `DS:[0x7311]` set, or `DS:[0x6DF1]` equal to 255), calls the shared routine at image offset `0x1A58A` (`0x1A4F:0x009A`) with three
+  pointers to arrays of 8 bytes, one entry per character slot. It copies them into record bytes 79, 80 and 81 of each slot (just
+  before the item slots): the column, the row and the facing (0 north, 2 east, 4 south, 6 west) in the dungeon. It then
+  puts every slot whose record byte 31 is 1 on the map. The squares found this way:
+
+  | Dungeon | Columns | Rows | Facing |
+  |---|---|---|---|
+  | A | 2 2 1 1 1 0 0 0 | 14 15 13 14 15 13 14 15 | 2 for all |
+  | B (one entry) | 5 5 4 6 4 6 5 5 | 24 26 27 27 28 28 27 28 | 4 4 6 2 6 2 4 0 |
+  | B (the other, chosen by `DS:[0x8BBE]`) | 19 18 20 18 20 19 19 19 | 4 5 5 7 7 5 6 7 | 4 6 2 6 2 4 6 6 |
+  | C | 17 17 18 20 20 18 19 19 | 8 9 8 8 9 9 8 9 | 6 6 6 2 2 6 4 0 |
+  | F | 6 7 7 9 9 7 8 9 | 9 8 10 8 10 9 9 9 | 6 4 0 4 0 6 4 2 |
+  | L | 25 26 27 25 25 28 26 26 | 26 26 26 27 28 26 27 28 | 4 4 4 6 6 4 6 2 |
+
+  Dungeons D, E, G, H, I, J and K hold several entrances in one table, chosen by the entrance number in `DS:[0x8BBE]` (an index
+  times 8 into each array); D has 4, E, G and H 3, and I, J and K 2. The arrays (data group offsets, column, row, facing): D
+  `0x655E`, `0x657E`, `0x659E`; E `0x66EC`, `0x6704`, `0x671C`; G `0x6802`, `0x681A`, `0x6832`; H `0x68F6`, `0x690E`, `0x6926`;
+  I `0x6980`, `0x6990`, `0x69A0`; J `0x69B2`, `0x69C2`, `0x69D2`; K `0x6A7A`, `0x6A8A`, `0x6A9A`. Dungeon A's arrays are at
+  `0x5B82`, `0x5B8A`, `0x5B92`; B's at `0x63DA`, `0x63E2`, `0x63EA` and `0x63F2`, `0x63FA`, `0x6402`; C's at `0x64BE`,
+  `0x64C6`, `0x64CE`; F's at `0x67D0`, `0x67D8`, `0x67E0`; L's at `0x6AD0`, `0x6AD8`, `0x6AE0`. Dungeons D, G and some
+  others first run a helper (`0x1973:0x043F`) for the character slots that are in use before placing them.
+  Checked against the maps (tile number and `0x3F`): in A, B, D, F, G, I, J, K and L every square of every entrance is tile 0,
+  the open floor; in C they are tiles 24, 27, 28, 34 and 35, none of them in the board's list of blocking tiles; in E one
+  square is tile 6 and in H one is tile 10, both entries of the first entrance. That confirms the order column, row, facing.
+  `web/src/data/dungeonEntries.ts` reads them.
+
+- **How a square calls its routine** (`0x19C42` to `0x19CF1`, called with a character record and a flag). The routine reads the
+  character's column and row from record bytes 79 and 80, takes the byte at that square in the first layer of the extras
+  (`hardata?.src`, kept at `DS:[0x8BC6]`, 30 bytes a row), looks it up in the settings block (`ddat?.src`, at `DS:[0x8BD0]`) at
+  offset 160 plus that byte to get a routine number, and then reads a kind byte from the extras at offset `0x808` (2,056)
+  plus the routine number, which is the 256th byte of the 320 bytes of records. If the kind is 1 or 8, or is 9 and the flag
+  is not 0, it calls the routine of the running dungeon with that number from the handler table above, passing the
+  first-layer byte and the character record, and then sets `DS:0x6266` to 1. So the "small numbers" of the first layer are
+  square types, the table from offset 160 of the settings maps a type to a routine number, and the 64 bytes at 2,056 of the
+  extras give each routine's kind. In dungeon A the types 3 to 28 that occur map to routines with the same number; in dungeon B
+  the types 2 to 5, 7 and 8 do (778 squares are type 8, kind 9), in D the most used type, 16, maps to routine 14 (kind 9), and in L the most
+  used type, 7, to routine 4 (kind 5).
+  Whether the kinds 2 to 7 and 10 are other triggers is not known.
+- **The second routine of a dungeon** (`0x1A696` for A) sets the dungeon's counters and scans the map for the tiles 59 to 62
+  (`0x3B` to `0x3E`), counting them and remembering where they are; those tiles are in the board's list of blocking tiles.
+
+- **Entering a square** (`0x19A39` to `0x19B0E`, called when a character has moved). After the character's injury check it
+  reads the second layer of the extras (the byte at `DS:[0x8BC6] + 900`) at the character's square. A value above 0 whose
+  settings byte (the byte of that number in `ddat?.src`) does not have its top bit set is an area number `n` (below 32): the
+  routine at `0x19B0F` sets that settings byte to `0x80` and walks the 8 bytes of record `n` (the 320 bytes of records start
+  at offset 1,800 of the extras, so record `n` is at `1800 + 8n`) until an entry with its top bit set (255 ends the list).
+  For each listed number whose settings byte is 0, the routine at `0x19B6F` sets that byte to 1, finds every square of the second
+  layer that holds the number, and clears bit 6 of that square's map byte (`& 0xBF`), then, for each of the eight directions, calls the routine at `0x09D1` and repeats the clearing
+  on the square it steps to, so the square's eight neighbours are uncovered too. Then the dispatch described above runs. Bit 6 of a map byte is set on 772 of 900 squares in dungeon A, on
+  75 in B, on 598 of the marked squares in D and on nearly all in L, so clearing it looks like uncovering a square on the map
+  (an unexplored flag); that reading is an inference, as is that the numbers are areas.
+  The routine at `0x09D1` moves the square held in `DS:0x78E4` and `DS:0x78E6` one step in the direction in `DS:0x7AFA`
+  (0 to 7, clockwise from north) using the bit table `1 9 8 12 4 6 2 3` at `DS:0x20EE` (bit 8 is east, 4 south, 2 west, 1 north),
+  stops at the limits in `DS:0x2222` and `DS:0x2224` (41 and 35 in the file, so these are not the dungeon's own) and sets `DS:0x7B62`
+  when the step would leave the grid. The 64 bytes at offset 2,056 of the
+  extras are record numbers 32 and up, and are the routine kinds of the dispatch, not area lists.
+  The values seen in the second layer: A and D have area numbers 1 to 11 and more, B has `0x80` on 37 squares, L on 167.
+
+- **Command classes and tile classes** (`DS:0x5976`, 12 bytes, then `DS:0x5982`, 64 bytes). The 64 bytes are indexed by a map
+  byte's tile number (`& 0x3F`, the byte `DS:0x7B44` that the routine at `0x08DD` fills from the map at the party's square):
+  `0x80` for tiles 1, 3, 5, 6, 7, 10, 11, 21, 54, 55 and 59 to 62, which are exactly the board's list of blocking tiles; 1 for
+  tiles 8, 9, 12 to 20, 22 to 24, 47 and 48; 0 for the rest (open). The dispatch loop at `0x19D48` to `0x19D66` repeats a move
+  while the class of the new square is not negative. The first 12 bytes (`0 0 1 2 0 0 3 4 5 0 0 0`) are indexed by a command
+  number instead: the routine at `0x1950D` (called from the command menu at `0x18690`, which tries 12 commands in a ring and
+  prints a line for each one that answers 1) takes the command number minus 2. Class 0 answers 1 at once, class 4 answers the
+  character's record byte `0x20`, and the other classes step the character one square forward (`0x19617`, by the facing in
+  record byte 81) and answer from the square there: for class 3, 1 when the square's routine kind (see above) is 2, 4, 6
+  or 7 and 0 otherwise; for class 1, 1; for the rest, 1 when the new square's tile is 59 or higher. So these commands
+  depend on what lies ahead (a door or a trap, for example); which command is which has not been read.
+- **The search command** (`0x19DEB`): after the character's detection value is drawn, the square's routine kind decides. A kind of
+  0 or 6 and up gets the plain answer (`0x1A011`). Kinds 1 to 5 compare the draw with a value from the settings block at
+  offset `0x20` plus the routine number: on a draw at or above it the plain answer is given, otherwise the dungeon's routine is
+  called (a kind 5 square calls it with the routine number as the argument; the rest with 0). So kinds 1 to 5 are squares that
+  can be found by searching, which fits kinds 1 and 8 being triggers that fire on stepping.
+
+- **What a square routine looks like** (dungeon A's routine 3, `0x1AAC8`, as an example). It is ordinary compiled code that
+  calls shared helpers rather than a data script: `0x17F6:0x01A4` shows message number `n` of the dungeon's text list (`0x17F6:0x0207`
+  shows a message by pointer), `0x0FB6:0x0141` draws a random number, `0x0FB6:0x04F1` with the keys `0x6E` and `0x79` asks for
+  `n` or `y` and returns whether the player said yes, `0x0FB6:0x007C` clears the text window, `0x1929:0x015C` is a check on one
+  character (called with the character, 1 and 4), and the routine reads and writes the settings block (`DS:[0x8BD0]`, for
+  example byte `0x23` as a flag), the party's records and the map. This one: if the leading character's record byte `0x42` is
+  set, it shows message 5 and clears settings byte `0x23`, or message 6 when it was already clear; otherwise it draws 0 to 7
+  and jumps through a table to messages 3 or 7, a yes or no question (`0x1AB6F`, which lowers byte `0x18` of every
+  character that passes a check, then shows message 10 or 9), or another routine. So each routine is a small story event: a
+  message, a question, a random draw, a check on the party and a change to the settings block.
+
+- **Running the routines.** The routines run unchanged in the interpreter `web/src/game/cpu86.ts`, with the program image loaded at
+  physical address 0 (so the segment numbers in the file are the real ones), the data segment at `0x2225`, the stack in its own
+  segment, the stack limit word `DS:0x12` set to `0x100` and the dungeon's buffers placed in free data space (the extras, map,
+  settings and message pointers at `DS:0x8BC6`, `0x8BC8`/`0x7B82`/`0x8BC4`, `0x8BD0` and `0x8BD2`, the grid limits `DS:0x2222`
+  and `0x2224` set to 29). Only the edges are taken over by the engine (`web/src/game/dungeonMachine.ts`): the random draw
+  (`0xFCA1`, a Wichmann-Hill generator whose seeds the program sets at start-up), showing a message by number
+  (`0x17F6:0x01A4`, `0x18104`) or by pointer (`0x18167`; a pointer taken from the pointer table at `DS:0x8BD2` stands for the message
+  of the same number), clearing the text window (`0xFBDC`), the yes-or-no question (`0x10051`), the three routines that save and
+  reload the dungeon's files (`0x18C5B`, `0x18C86`, `0x18CB9`) and the call that leaves the dungeon (`0x12AE8`). The engine
+  gets a list of events (message n, question and answer, save, leave) and the changed records and settings block back.
+  Dungeon A's routine 3 is the bartender of the Rusty Nail: it shows message 3 or 7, or asks to be bought a drink (message 8, then
+  10 for yes or 9 for no) or whether the player wants to start something (message 11), which on yes saves and leaves.
+  The other routines have not been run yet.
+
 The program also writes the state of a dungeon back (routines at `0x18C5B`, `0x18C86` and `0x18CB9`): it changes the last
 letter of the file names (`ddat?.src`, `dmap?.src` and `dun?ptab.msg` templates, byte `0x62` or `0x63`) and saves or reloads
 them, so a dungeon being played has its own working copy of the files. The reading of what `b` and `c` stand for has not
@@ -331,6 +441,12 @@ into `DS:0x6DF7`), so slot `n` is at `DS:[0x6DF7 + 162 * n]`. The record byte th
 program tests for `1`) is at record offset 31; the file has `2` there for all eight characters, which may mean "can be
 recruited", not confirmed. The offsets below are record offsets, found by adding 31 to the offset counted from that byte.
 
+- **The in-use byte** (record offset 31) takes the values 0 to 3 in the program. 0 means no character; the menu for choosing
+  who goes on the adventure (`0x03A8`, keys for "all" and "select") writes 1 for the chosen ones; the routine at
+  `0x1E9E`, which the town menus call, turns every non-zero value into 2; values 3 are written when characters are
+  added or removed (`0x15DB6`, `0x16A4E`). The tavern, the temple and the dungeon battle set-up test for exactly 1, and
+  the file has 2 for all eight characters. The engine counts any non-zero value as a character that is in the party.
+
 - **Tavern** (events 1, 12, 15 and 17, routine at image offset `0x10ABD`): every character in use whose byte at record offset
   33 is above 0 pays 10 over and over, and each time it is paid that byte drops by 1, until the byte is 0 or the character
   cannot pay. The program then moves the clock on in steps (`0x03A8:0x018F`, argument 72) until the hour (`DS:0x6DE3`) is
@@ -341,6 +457,11 @@ recruited", not confirmed. The offsets below are record offsets, found by adding
   reaches the price, takes the price from that sum, and writes the rest back as coins of the kinds used so far (as many
   of the largest as fit, then the next, and so on); coins of larger kinds stay as they were. The starting characters have no
   coins in these bytes.
+- **Buying an item** (engine rule, inferred from the starting records and not yet checked against the program's own
+  routine): the item goes into the first free slot (item number with the top bit set) as an 8-byte entry: the item number,
+  five bytes of 255, the item's hands value and a flags byte of 0 (not equipped). The price is paid first and only if a slot
+  is free. The routine at `0x1E9E`, which the town menus call, removes every item numbered 2 (the torch) whose
+  flags byte has the top bit set.
 - **The rumours** (one of four at random): the password is "Breakfast"; there is a magic shop in the north-east corner of
   the inner wall; an emerald key will be needed for something; and without a +5 weapon the party will not last five
   minutes past the first temple. That settles the spoken word of the magic gate for

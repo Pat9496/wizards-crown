@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest';
+import { fighter } from '../src/game/fight.ts';
+import type { StartParty } from '../src/game/model.ts';
+import { applyBattle, load, members, newSession, partyLost, save } from '../src/game/session.ts';
+
+function start(): StartParty {
+  const header = new Uint8Array(544);
+  header[3] = 9;
+  header.fill(170, 60, 165);
+  const make = (flag: number, life: number) => {
+    const record = new Uint8Array(162);
+    record[31] = flag;
+    record[25] = life;
+    return { name: 'X', record };
+  };
+  return { header, characters: [make(2, 50), make(0, 0), make(1, 40)] };
+}
+
+describe('a game session', () => {
+  it('starts in the city with the header counters and hour and copies the records', () => {
+    const party = start();
+    const session = newSession(party);
+    expect(session.position).toEqual({ map: 0, x: 15, y: 28 });
+    expect(session.counters).toHaveLength(105);
+    expect(session.counters[0]).toBe(170);
+    expect(session.hour).toBe(9);
+    session.records[0][25] = 1;
+    expect(party.characters[0].record[25]).toBe(50);
+  });
+  it('counts characters with a non-zero in-use byte as members', () => {
+    expect(members(newSession(start()))).toEqual([0, 2]);
+  });
+  it('writes life and injuries back from the fighters, member by member', () => {
+    const session = newSession(start());
+    applyBattle(session, [fighter({ life: 12, serious: 3, light: 4 }), fighter({ life: 0 })]);
+    expect([session.records[0][25], session.records[0][29], session.records[0][30]]).toEqual([12, 3, 4]);
+    expect(session.records[2][25]).toBe(0);
+  });
+  it('is lost when no member has any life left', () => {
+    const session = newSession(start());
+    expect(partyLost(session)).toBe(false);
+    session.records[0][25] = 0;
+    session.records[2][25] = 0;
+    expect(partyLost(session)).toBe(true);
+  });
+  it('saves and loads without changing anything', () => {
+    const session = newSession(start());
+    session.position = { map: 2, x: 7, y: 9 };
+    const again = load(save(session), 162);
+    expect(again).toEqual(session);
+  });
+  it('refuses damaged saves', () => {
+    expect(() => load('not json', 162)).toThrow();
+    expect(() => load('{}', 162)).toThrow();
+    const session = newSession(start());
+    const damaged = JSON.parse(save(session)) as { records: string[] };
+    damaged.records[0] = damaged.records[0].slice(2);
+    expect(() => load(JSON.stringify(damaged), 162)).toThrow();
+    expect(() => load(JSON.stringify({ ...JSON.parse(save(session)), position: { map: 'a', x: 1, y: 1 } }), 162)).toThrow();
+  });
+});

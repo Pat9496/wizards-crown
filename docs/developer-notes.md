@@ -46,6 +46,8 @@ it. DOS is the first to support well, being the most common copy.
 | `web/src/data/tilesets.ts` | The outdoor tile pictures and terrain of each version that has them, richest colour first. |
 | `web/src/ui/` | The browser page: `installer.ts` (reads the player's files), `store.ts` (keeps them in IndexedDB), `render.ts` (draws a map to pixels, also used by `npm run map`), `viewer.ts` (the map viewer). |
 | `web/src/data/dosFiles.ts` | The DOS version's loose files, found by name whatever the case. |
+| `web/src/game/` | The rules, with no browser in them: `battle.ts`, `fight.ts`, `fighters.ts`, `turns.ts`, `board.ts`, `battleRun.ts` (a battle), `fightGroup.ts` (an encounter group against the party), `town.ts` (coins, tavern, temple, buying), `session.ts` (the party, position and counters, with save and load). |
+| `web/src/game/cpu86.ts`, `web/src/game/dosMachine.ts`, `web/src/game/dungeonMachine.ts` | An 8086 interpreter that runs the DOS program's own dungeon routines: the CPU, the loader for `wc.exe`, and the dungeon set-up with its host hooks (random, messages, questions, saving, leaving). |
 | `web/src/data/atariSt.ts` | Reads an Atari ST floppy image: FAT12, folders, files. |
 | `web/src/data/d64.ts` | Reads a C64 `.d64` disk image: its directory and files. |
 | `web/src/data/easyflash.ts`, `web/src/data/easyflashFiles.ts` | Read a C64 EasyFlash `.crt`: its CHIP packets by bank and address, and the 158 files in its own directory. |

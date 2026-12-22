@@ -60,6 +60,12 @@ export function itemRecord(item: Item, rulesFrom?: Version): Omit<Item, 'variant
   return (rulesFrom && item.variants[rulesFrom]) || item;
 }
 
+export interface DungeonEntry {
+  columns: number[];
+  rows: number[];
+  facing: number[];
+}
+
 export interface ItemEffects {
   protection: number[];
   damage: number;
@@ -110,5 +116,6 @@ export interface GameData {
   monsters: Monster[];
   items: Item[];
   itemEffects: Partial<Record<Version, ItemEffects[]>>;
+  dungeonEntries: Partial<Record<Version, Record<string, DungeonEntry[]>>>;
   dungeons: Dungeon[];
 }

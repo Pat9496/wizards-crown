@@ -395,7 +395,17 @@ dungeon; the common code only walks and fights. The engine does not yet read the
   gets a list of events (message n, question and answer, save, leave) and the changed records and settings block back.
   Dungeon A's routine 3 is the bartender of the Rusty Nail: it shows message 3 or 7, or asks to be bought a drink (message 8, then
   10 for yes or 9 for no) or whether the player wants to start something (message 11), which on yes saves and leaves.
-  The other routines have not been run yet.
+  Run in the interpreter with random draws and varied keys, 230 of the 231 routines (30, 10, 30, 19, 24, 32, 15, 15, 9, 27, 5 and 15
+  in dungeons A to L) run to their end in at least one of three tries; routine 8 of dungeon H is a camp menu that waits for the
+  `x` key at the right moment and is left out of the test. More edges are taken over for them: the blocking key read (`0x6724`,
+  the function `0x066E:0x0044`; routines such as the character chooser wait for a letter, `x` leaves), the wait for Return
+  (`0x1B874`, which every message helper ends with), the helper that shows two messages in a row (`0x1812C`, messages `n` and
+  `n + 1`), the print-string routine (`0x61FE`, which the routines also call directly with a pointer from the message table),
+  the BIOS call helper (`0x1393`, the C library's `int86`, which hands back its flags in `ax`; interrupt `0x16` reports no key
+  waiting) and the two loaders that read a file by name (`0x18E4E`, `0x18F4D`). The port instructions `in` and `out` are accepted
+  and do nothing. A routine that ends in an endless jump to itself (dungeon L's routine 9 after its last message) is the end of
+  the game; the interpreter stops there and the engine reports it. What the events mean for a player (the text of each
+  message number from the version's own list, the answers, the party's changes) is still to be put in front of a player.
 
 The program also writes the state of a dungeon back (routines at `0x18C5B`, `0x18C86` and `0x18CB9`): it changes the last
 letter of the file names (`ddat?.src`, `dmap?.src` and `dun?ptab.msg` templates, byte `0x62` or `0x63`) and saves or reloads

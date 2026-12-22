@@ -12,9 +12,10 @@ import {
 import { DUNGEON_COUNT, GRID_SIZE, itemRecord, MAP_COUNT, monsterStats, type MapData } from '../game/model.ts';
 import { outcome, roll, search, type Outcome } from '../game/encounter.ts';
 import { fightGroup } from '../game/fightGroup.ts';
-import { applyBattle, load, members, newSession, partyLost, save, type Session } from '../game/session.ts';
+import { applyBattle, applyFighters, load, memberIndexes, members, newSession, partyLost, save, type Session } from '../game/session.ts';
 import { temple, tavern } from '../game/town.ts';
 import { canEnter } from '../game/board.ts';
+import { DungeonMachine } from '../game/dungeonMachine.ts';
 import { enterSquare, squareRoutine } from '../game/dungeonSquares.ts';
 import { eventKind } from '../game/events.ts';
 import { type FighterItem } from '../game/fighters.ts';
@@ -52,7 +53,8 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   let marks = false;
   let walker: Position | undefined;
   let session: Session | undefined;
-  let delve: { x: number; y: number; tiles: Uint8Array; settings: Uint8Array } | undefined;
+  const fightLines: string[] = [];
+  let delve: { x: number; y: number; raw: Uint8Array; settings: Uint8Array; machine: DungeonMachine } | undefined;
 
   root.replaceChildren();
   const heading = element('h1', "Wizard's Crown");
@@ -107,7 +109,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   };
 
   const draw = () => {
-    const shown = delve && kind === 'dungeon' ? { ...current(), tiles: delve.tiles } : current();
+    const shown = delve && kind === 'dungeon' ? { ...current(), tiles: delve.raw.map((value) => value & 0x7f) } : current();
     const rgba = renderMap(shown, looks[kind][look], {
       encounters: kind === 'outdoor' && zones ? data.encounters[index] : undefined,
       marks,
@@ -235,7 +237,9 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     const extras = data.dungeons[index].extras.dos;
     const settings = data.dungeons[index].settings.dos;
     const dos = data.dungeons[index].variants.dos;
-    if (!delveBox.checked || !entry || !extras || !settings || !dos) {
+    const start = data.startParty.dos;
+    const exe = images.dos;
+    if (!delveBox.checked || !entry || !extras || !settings || !dos || !start || !exe) {
       delve = undefined;
       delveBox.checked = false;
       apply();
@@ -245,10 +249,52 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     walker = undefined;
     session = undefined;
     source = 'dos';
-    delve = { x: entry.columns[0], y: entry.rows[0], tiles: dos.tiles.slice(), settings: settings.slice() };
+    const lower = letter.toLowerCase();
+    const raw = exe.read(`dmap${lower}.src`).slice(0, GRID_SIZE * GRID_SIZE);
+    const machine: DungeonMachine = new DungeonMachine({
+      exe: exe.read('wc.exe'),
+      letter: index,
+      map: raw,
+      extras: exe.read(`hardata${lower}.src`),
+      settings: settings.slice(),
+      records: start.characters.map((member) => member.record),
+      header: start.header,
+      random,
+      ask: () => {
+        const asked = [...machine.events].reverse().find((event) => event.kind === 'message');
+        return window.confirm(asked?.kind === 'message' ? dungeonText(asked.index) : 'Yes?');
+      },
+      battle: (monsters, sizes, fighting) => {
+        if (!data.itemEffects.dos) {
+          fightLines.push('A fight breaks out, but the weapon and armour data is missing.');
+          return;
+        }
+        const all = start.characters.map((_, k) => fighting.record(k));
+        const live = memberIndexes(all);
+        const fought = fightGroup(
+          live.map((k) => all[k]),
+          live.map((k) => partyNames[k] ?? `member ${k}`),
+          { monsters, sizes },
+          data.monsters,
+          itemTable,
+          random,
+          true,
+        );
+        applyFighters(all, fought.party);
+        all.forEach((record, k) => fighting.writeRecord(k, record));
+        fightLines.push(
+          ...fought.lines,
+          fought.outcome === 'won' ? 'The party wins.' : fought.outcome === 'lost' ? 'The party is lost.' : 'The fight goes on.',
+        );
+      },
+    });
+    delve = { x: entry.columns[0], y: entry.rows[0], raw, settings: settings.slice(), machine };
+    delveLog.textContent = '';
+    showParty();
     info.textContent = 'Exploring: use the arrow keys.';
     apply();
   });
+  const delveLog = element('pre');
   controls.append(delveLabel);
 
   const encounterRules = Object.values(data.encounterRules)[0];
@@ -265,11 +311,13 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   }));
   const partyNames = (Object.values(data.startParty)[0]?.characters ?? []).map((member) => member.name);
   const partyBox = element('pre');
+  const delveRecords = (machine: DungeonMachine): Uint8Array[] => Array.from({ length: partyNames.length }, (_, k) => machine.record(k));
   const showParty = () => {
-    partyBox.textContent = session
-      ? members(session)
+    const records = session ? session.records : delve ? delveRecords(delve.machine) : undefined;
+    partyBox.textContent = records
+      ? memberIndexes(records)
           .map((k) => {
-            const record = session!.records[k];
+            const record = records[k];
             return `${partyNames[k] ?? `member ${k}`}: life ${record[25]}/${record[24]}, serious ${record[29]}, light ${record[30]}, fatigue ${record[33]}, power ${record[43]}/${record[77]}`;
           })
           .join('\n')
@@ -333,6 +381,48 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     return result.kind === 'nothing' ? ' Nothing is found.' : describe(result.outcome);
   };
 
+  const dungeonText = (n: number): string => {
+    const texts = data.dungeons[index].texts;
+    return (texts.dos ?? Object.values(texts)[0])?.[n] ?? `(message ${n})`;
+  };
+  const runRoutine = (routine: number, type: number): string => {
+    if (!delve) return '';
+    delve.machine.events.length = 0;
+    fightLines.length = 0;
+    delve.machine.loadState(delve.raw, delve.settings);
+    delve.machine.place(delve.x, delve.y, 0);
+    try {
+      delve.machine.run(routine, type, 0);
+    } catch (error) {
+      return error instanceof Error ? error.message : 'The routine failed.';
+    }
+    delve.raw = delve.machine.map();
+    delve.settings = delve.machine.settings();
+    const lines = delve.machine.events.flatMap((event): string[] => {
+      switch (event.kind) {
+        case 'message':
+          return [dungeonText(event.index)];
+        case 'text':
+          return event.text ? [event.text] : [];
+        case 'question':
+          return [event.answer ? 'You say yes.' : 'You say no.'];
+        case 'leave':
+          return ['You leave the dungeon.'];
+        case 'ending':
+          return ['The game ends here.'];
+        default:
+          return [];
+      }
+    });
+    lines.push(...fightLines);
+    showParty();
+    if (delve.machine.events.some((event) => event.kind === 'leave' || event.kind === 'ending')) {
+      delve = undefined;
+      delveBox.checked = false;
+    }
+    return lines.join('\n');
+  };
+
   const DIRECTIONS: Record<string, [number, number]> = {
     ArrowUp: [0, -1],
     ArrowDown: [0, 1],
@@ -352,16 +442,17 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
         info.textContent = 'You cannot go further.';
         return;
       }
-      const tile = delve.tiles[y * GRID_SIZE + x] & 0x3f;
+      const tile = delve.raw[y * GRID_SIZE + x] & 0x3f;
       if (!canEnter(tile, false)) {
         info.textContent = `Blocked by tile ${tile}.`;
         return;
       }
       delve.x = x;
       delve.y = y;
-      const found = enterSquare(delve.tiles, extras, delve.settings, x, y);
+      const found = enterSquare(delve.raw, extras, delve.settings, x, y);
       const routine = squareRoutine(extras, delve.settings, x, y, false);
       info.textContent = `${name()}, column ${x + 1}, row ${y + 1}: tile ${tile}.${found ? ' New ground is uncovered.' : ''}${routine === undefined ? '' : ` Square routine ${routine}.`}`;
+      delveLog.textContent = routine === undefined ? '' : runRoutine(routine, extras.layers[0][y * GRID_SIZE + x]);
       draw();
       return;
     }
@@ -528,7 +619,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   const battleControls = element('div', '', { class: 'controls' });
   battleControls.append(field('Group', battleSelect), battleButton);
 
-  root.append(heading, versions, controls, canvas, info, partyBox);
+  root.append(heading, versions, controls, canvas, info, delveLog, partyBox);
   root.append(rulesHeading, rulesControls, rulesTable);
   root.append(battleHeading, battleControls, battleLog);
   if (hasFigures) root.append(sheetHeading, sheetControls, sheetCanvas);

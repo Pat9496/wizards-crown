@@ -28,19 +28,27 @@ export function newSession(start: StartParty): Session {
   };
 }
 
-export function members(session: Session): number[] {
-  return session.records.flatMap((record, k) => (record[IN_USE_OFFSET] === 0 ? [] : [k]));
+export function memberIndexes(records: readonly Uint8Array[]): number[] {
+  return records.flatMap((record, k) => (record[IN_USE_OFFSET] === 0 ? [] : [k]));
 }
 
-export function applyBattle(session: Session, fighters: readonly Fighter[]): void {
-  members(session).forEach((member, k) => {
+export function members(session: Session): number[] {
+  return memberIndexes(session.records);
+}
+
+export function applyFighters(records: readonly Uint8Array[], fighters: readonly Fighter[]): void {
+  memberIndexes(records).forEach((member, k) => {
     const fighter = fighters[k];
-    const record = session.records[member];
+    const record = records[member];
     if (!fighter) return;
     record[LIFE_OFFSET] = fighter.life;
     record[SERIOUS_OFFSET] = fighter.serious;
     record[LIGHT_OFFSET] = fighter.light;
   });
+}
+
+export function applyBattle(session: Session, fighters: readonly Fighter[]): void {
+  applyFighters(session.records, fighters);
 }
 
 export function partyLost(session: Session): boolean {

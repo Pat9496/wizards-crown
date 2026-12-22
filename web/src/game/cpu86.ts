@@ -52,6 +52,7 @@ export class Cpu {
   steps = 0;
   readonly hooks = new Map<number, Hook>();
   interrupt: ((cpu: Cpu, number: number) => void) | undefined;
+  ports: { read: (port: number, wide: boolean) => number; write: (port: number, value: number, wide: boolean) => void } | undefined;
   private prefixSegment = -1;
   private repeat = 0;
 
@@ -700,8 +701,23 @@ export class Cpu {
         this.ip = offset;
         return;
       }
-      case 0xeb:
-        this.jump(true, (this.fetch8() << 24) >> 24);
+      case 0xeb: {
+        const displacement = (this.fetch8() << 24) >> 24;
+        if (displacement === -2) this.halted = true;
+        this.jump(true, displacement);
+        return;
+      }
+      case 0xec:
+        this.setReg8(0, this.ports ? this.ports.read(this.r[DX], false) : 0);
+        return;
+      case 0xed:
+        this.r[AX] = this.ports ? this.ports.read(this.r[DX], true) : 0;
+        return;
+      case 0xee:
+        this.ports?.write(this.r[DX], this.r[AX] & 0xff, false);
+        return;
+      case 0xef:
+        this.ports?.write(this.r[DX], this.r[AX], true);
         return;
       case 0xf4:
         this.halted = true;

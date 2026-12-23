@@ -1,3 +1,4 @@
+import type { Picture } from './picture.ts';
 import { TILE_SIZE, type Rgb, type TileSet } from './shapes.ts';
 
 const MAX_LEVEL = 3;
@@ -82,4 +83,50 @@ export function enhanceTileSet(set: TileSet): TileSet {
     return out;
   });
   return { palette, tiles };
+}
+
+const EDGE_CONTRAST = 50;
+const MIN_RUN = 5;
+
+function pictureLevel(picture: Picture, width: number, height: number, x: number, y: number): number {
+  const { pixels, palette } = picture;
+  const colour = pixels[y * width + x];
+  const own = luminance(palette[colour]);
+  const darker = (nx: number, ny: number): boolean => {
+    if (nx < 0 || ny < 0 || nx >= width || ny >= height) return false;
+    return own - luminance(palette[pixels[ny * width + nx]]) >= EDGE_CONTRAST;
+  };
+  let level = (darker(x - 1, y) || darker(x, y - 1) ? 1 : 0) - (darker(x + 1, y) || darker(x, y + 1) ? 1 : 0);
+  let top = y;
+  while (top > 0 && pixels[(top - 1) * width + x] === colour) top--;
+  let bottom = y;
+  while (bottom < height - 1 && pixels[(bottom + 1) * width + x] === colour) bottom++;
+  const length = bottom - top + 1;
+  if (length >= MIN_RUN) {
+    const position = (y - top + 0.5) / length;
+    level += position < 1 / 3 ? 1 : position > 2 / 3 ? -1 : 0;
+  }
+  return Math.max(-MAX_LEVEL, Math.min(MAX_LEVEL, level));
+}
+
+export function enhancePicture(picture: Picture, width: number): Picture {
+  const height = picture.pixels.length / width;
+  const palette: Rgb[] = [];
+  const indices = new Map<number, number>();
+  const pixels = new Uint8Array(picture.pixels.length);
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      const colour = picture.pixels[y * width + x];
+      const black = luminance(picture.palette[colour]) === 0;
+      const level = black ? 0 : pictureLevel(picture, width, height, x, y);
+      const key = colour * LEVELS + level + MAX_LEVEL;
+      let index = indices.get(key);
+      if (index === undefined) {
+        index = palette.length;
+        palette.push(black ? picture.palette[colour] : shaded(picture.palette[colour], level));
+        indices.set(key, index);
+      }
+      pixels[y * width + x] = index;
+    }
+  return { palette, pixels };
 }

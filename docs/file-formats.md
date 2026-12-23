@@ -724,7 +724,7 @@ Both disks are 720-sector single-sided images (368,640 bytes): 512-byte sectors,
 |---|---|---|
 | `WIZARD.PRG` | 8,496 | GEMDOS executable (`60 1A` header). The loader. |
 | `WIZARD.DAT/WIZAR.PRG` | 227,422 | GEMDOS executable (`60 1A` header). The game. |
-| `WIZARD.DAT/WIZPIC.DAT` | 32,034 | *unknown*, probably a picture. |
+| `WIZARD.DAT/WIZPIC.DAT` | 32,034 | The title picture, on the program disk: a Degas low-resolution file (a zero resolution word, 16 palette words, then 200 rows of 160 bytes in four bit planes, 320 by 200 pixels, 16 colours). The engine decodes it in `web/src/data/picture.ts`. |
 | `WIZARD.DAT/INNA.RSC` | 4,568 | *unknown*, probably a GEM resource file. |
 | `DESKTOP.INF` | 478 | The ST desktop's settings. |
 
@@ -936,4 +936,8 @@ The C64 skill costs (31 bytes, with the extra SENSE SPIRIT entry) are found in t
 
 ### Event 13: the old man in the park
 
-Routine `0x11865` (`web/src/game/oldMan.ts`). The story is picked by the hour byte (`DS:0x6DE4`, header byte 3) masked with 7 and compared with story byte 9 (`DS:0x7310`). When they are equal the routine only prints "Nothing is found." (`DS:0x37DB`); otherwise the picked number is stored in story byte 9 and the old man asks "Stay or Leave". Staying prints four opening lines (pointer words 3 to 6 of the table at `DS:0x4358`), the four lines of the picked story (words 7 + 4 x pick to 10 + 4 x pick, eight stories about "Two Sword" Bealar and his friend Deld) and four closing lines (words 39 to 42). One story names the temple's guard word `shalpa`, another the emerald key and the last the orcs outside. Earlier notes that called story byte 9 temple-related were wrong: it records which tale was last heard.
+Routine `0x11865` (`web/src/game/oldMan.ts`). The story is picked by the day counter (`DS:0x6DE4`, header byte 3; the clock is minutes `0x6DE2`, hours `0x6DE3`, days `0x6DE4` counting to 200, then `0x6DE5`) masked with 7 and compared with story byte 9 (`DS:0x7310`). When they are equal the routine only prints "Nothing is found." (`DS:0x37DB`); otherwise the picked number is stored in story byte 9 and the old man asks "Stay or Leave". Staying prints four opening lines (pointer words 3 to 6 of the table at `DS:0x4358`), the four lines of the picked story (words 7 + 4 x pick to 10 + 4 x pick, eight stories about "Two Sword" Bealar and his friend Deld) and four closing lines (words 39 to 42). One story names the temple's guard word `shalpa`, another the emerald key and the last the orcs outside. Earlier notes that called story byte 9 temple-related were wrong: it records which tale was last heard.
+
+### Enhanced pictures
+
+The engine can draw the Atari ST tiles and the title picture in an enhanced look (`web/src/data/enhance.ts`). Size and pixel grid stay as they are; each pixel's colour gets a shade level from minus 3 to plus 3. Light comes from the upper left: a pixel next to a clearly darker neighbour on its upper or left side is lightened, on its lower or right side darkened; tiles also fade from light at the top to dark at the bottom, the title picture fades along each vertical run of one colour from five pixels long. Each shade is a new palette entry with raised saturation (highlights warmer, shadows cooler); black stays black. The originals stay selectable.

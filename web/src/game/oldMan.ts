@@ -27,9 +27,9 @@ export interface OldMan {
   story: string[];
 }
 
-export function oldMan(exe: Uint8Array, hour: number, story: Uint8Array): OldMan {
+export function oldMan(exe: Uint8Array, day: number, story: Uint8Array): OldMan {
   const header = (exe[8] | (exe[9] << 8)) * 16;
-  const which = hour & STORY_MASK;
+  const which = day & STORY_MASK;
   if (which === story[HEARD_BYTE]) return { heard: true, intro: [line(exe, header, NOTHING_AT)], story: [] };
   story[HEARD_BYTE] = which;
   const first = STORY_FIRST + which * STORY_LINES;

@@ -18,6 +18,8 @@ import { GATE_EVENTS, hasGateKey } from '../game/gate.ts';
 import { TEMPLE_DOOR_EVENT, gateOpens, restInTemple, templeOpens } from '../game/temple.ts';
 import { BONES_EVENT, bones } from '../game/bones.ts';
 import { CROWD_EVENT, crowd } from '../game/crowd.ts';
+import { PICTURE_HEIGHT, PICTURE_WIDTH } from '../data/picture.ts';
+import { titlePictures } from '../data/title.ts';
 import { OLD_MAN_EVENT, oldMan } from '../game/oldMan.ts';
 import { LORD_EVENT, MAYOR_EVENT, lordReward, mayorReward } from '../game/mayor.ts';
 import { IMPROVEMENT_PRICE, WIZARD_EVENT, improve, wizardOffer } from '../game/wizardShop.ts';
@@ -689,6 +691,35 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   const sheetHeading = element('h2', 'Figures');
   const hasFigures = Object.values(figureSets).some((sets) => sets.length > 0);
 
+  const titles = titlePictures(images);
+  const titleHeading = element('h2', 'Title screen');
+  const titleCanvas = element('canvas', '', {
+    width: String(PICTURE_WIDTH),
+    height: String(PICTURE_HEIGHT),
+    'aria-label': 'The title screen',
+  });
+  const titleContext = titleCanvas.getContext('2d');
+  if (!titleContext) throw new Error('The browser cannot draw on a canvas');
+  const titleSelect = element('select', '', { 'aria-label': 'Title screen from' });
+  fill(
+    titleSelect,
+    titles.map((t, n): [string, string] => [String(n), t.label]),
+    '0',
+  );
+  const drawTitle = () => {
+    const chosen = titles[Number(titleSelect.value)];
+    if (!chosen) return;
+    const image = titleContext.createImageData(PICTURE_WIDTH, PICTURE_HEIGHT);
+    chosen.picture.pixels.forEach((colour, i) => {
+      const [r, g, b] = chosen.picture.palette[colour];
+      image.data.set([r, g, b, 255], i * 4);
+    });
+    titleContext.putImageData(image, 0, 0);
+  };
+  titleSelect.addEventListener('change', drawTitle);
+  const titleControls = element('div', '', { class: 'controls' });
+  titleControls.append(field('Title screen from', titleSelect));
+
   const rulesHeading = element('h2', 'Rules');
   const rulesSelect = element('select', '', { 'aria-label': 'Rules from' });
   fill(rulesSelect, [['default', 'Default'], ...data.versions.map((v): [string, string] => [v, VERSION_NAMES[v]])], 'default');
@@ -1176,6 +1207,8 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   root.append(rulesHeading, rulesControls, rulesTable);
   root.append(battleHeading, battleControls, commandBox, battleLog);
   if (hasFigures) root.append(sheetHeading, sheetControls, sheetCanvas);
+  if (titles.length > 0) root.append(titleHeading, titleControls, titleCanvas);
   apply();
   if (hasFigures) fillFigureLooks();
+  if (titles.length > 0) drawTitle();
 }

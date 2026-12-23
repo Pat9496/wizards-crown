@@ -825,3 +825,15 @@ What `0x15F38` does, as far as it has been read:
 
 Not yet read: the XP calculation (the callees `0x6CBD`, `0x6DCA`, `0x6F17`), and the meaning of the state bytes beyond those above.
 
+### Rewards (DOS, read from the disassembly, not yet ported or tested)
+
+There is no experience-point step: the routines at `0x16DCA` and `0x17B0F` hand out coins and items only.
+
+- `0x16DCA(chance)` walks the monster states `DS:0x7C59 + 50*k` for k = 8..31. A monster counts when its state byte `+2` has the top bit set, or when it is above 0 and its byte `+3` is 0 (down or fled-and-gone). It is marked taken (`+2 = 0xFF`), then the monster record (56 bytes at `[0x7C56] + 56*id`) supplies the loot: record bytes `+0x34..+0x36` are three item numbers, each added to the loot list with a one-in-three roll (the item roll `random(255) < 3`); an extra roll `random(255) >= 210` adds a random item `random(11)`; and a roll against record byte `+0x26` (`random(255) < chance` and a second roll below `+0x26`) adds one more. Coins are then paid by `0x7B0F(record byte +0x25, chance)`.
+- `0x7B0F(amount, chance)` pays four coin kinds, from the smallest to the largest (multiplier 1, 10, 100, 1000). Per kind it stops when `random(255) >= chance`; the roll is shifted right by `amount / 100`; the kind is paid only if the roll is below the cap from the word table at `DS:0x5460` (250, 120, 50, 10). A random member (`random(7)` in use) is named and told "finds some money."; the payment is `random(amount) * multiplier`.
+- The loot list is at `DS:0x832C`, eight bytes per entry, count at `DS:0x8B2C`. `0x73DD(item)` appends an item entry; `0x7435` appends a random item chosen by the tables at `DS:0x5316` and `DS:0x5352`.
+
+These readings are provisional. The exact test around state byte `+3` and the table-driven item choice still need checking against a running routine before they are ported.
+
+The engine (`web/src/game/rewards.ts`) pays the coins as read above and hands over the items a monster carries (stat bytes 31 to 33). The monster record is 21 name bytes followed by 35 stat bytes, so the record offsets `+0x25`, `+0x26` and `+0x34` to `+0x36` used by the program are stat bytes 16, 17 and 31 to 33. The random-item generator at `0x7435` (a large table-driven routine that rolls item class, material, quality and magic from tables at `DS:0x5316` to `DS:0x53D0`) and the extra rolls that call it are not ported yet; the random function `0x0FB6:0x0141(n)` returns 0 to n including n (a draw of `random(7)` picks one of eight party slots).
+

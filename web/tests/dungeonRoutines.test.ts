@@ -4,7 +4,7 @@ import { loadGameData } from '../src/data/load.ts';
 import { DungeonMachine } from '../src/game/dungeonMachine.ts';
 
 const ROUTINES = [30, 10, 30, 19, 24, 32, 15, 15, 9, 27, 5, 15];
-const UNFINISHED = new Set(['H8']);
+const UNFINISHED = new Set<string>();
 const KEYS = [0x61, 0x78, 0x0d, 0x79, 0x6e, 0x31, 0x20];
 
 describe('every dungeon routine of the DOS program', () => {

@@ -11,6 +11,7 @@ export interface FightResult {
   outcome: Outcome;
   lines: string[];
   party: Fighter[];
+  defeated: Uint8Array[];
 }
 
 export function groupSize(number: number, random: Random, dungeon = false): number {
@@ -28,11 +29,13 @@ export function fightGroup(
   dungeon = false,
 ): FightResult {
   const labels = [...names];
+  const sources: Uint8Array[] = [];
   const foes = group.monsters.flatMap((id, k) =>
     id === 255 || !monsters[id]
       ? []
       : Array.from({ length: groupSize(group.sizes[k], random, dungeon) }, () => {
           labels.push(monsters[id].name);
+          sources.push(monsters[id].stats);
           return monsterFighter(monsters[id].stats, items);
         }),
   );
@@ -54,5 +57,5 @@ export function fightGroup(
           : `hits for ${entry.result.damage}${entry.result.down ? ' and puts it down' : ''}`;
     return `${label(entry.attacker)} attacks ${label(entry.defender)} and ${what}.`;
   });
-  return { outcome, lines, party: battle.party };
+  return { outcome, lines, party: battle.party, defeated: outcome === 'won' ? sources.slice(0, MAX_MONSTERS) : [] };
 }

@@ -11,6 +11,8 @@ import {
 } from '../data/tilesets.ts';
 import { DUNGEON_COUNT, GRID_SIZE, itemRecord, MAP_COUNT, monsterStats, type MapData } from '../game/model.ts';
 import { outcome, roll, search, type Outcome } from '../game/encounter.ts';
+import { memberSheet } from '../game/partyView.ts';
+import { applyRewards, collectRewards } from '../game/rewards.ts';
 import { fightGroup } from '../game/fightGroup.ts';
 import { applyBattle, applyFighters, load, memberIndexes, members, newSession, partyLost, save, type Session } from '../game/session.ts';
 import { temple, tavern } from '../game/town.ts';
@@ -281,10 +283,12 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
           true,
         );
         applyFighters(all, fought.party);
+        const loot = giveRewards(all, fought.defeated);
         all.forEach((record, k) => fighting.writeRecord(k, record));
         fightLines.push(
           ...fought.lines,
           fought.outcome === 'won' ? 'The party wins.' : fought.outcome === 'lost' ? 'The party is lost.' : 'The fight goes on.',
+          ...loot,
         );
       },
     });
@@ -309,6 +313,18 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     protection: [0, 0, 0, 0, 0],
     ...data.itemEffects.dos?.[k],
   }));
+  const giveRewards = (records: Uint8Array[], defeated: Uint8Array[]): string[] => {
+    const found = collectRewards(defeated, records, random);
+    const left = applyRewards(records, found, (item) => data.items[item]?.hands ?? 0);
+    const lines = found.coins.map(
+      (gift) =>
+        `${partyNames[gift.member] ?? `member ${gift.member}`} finds ${gift.count} ${['copper', 'silver', 'gold', 'platinum'][gift.kind]} coins.`,
+    );
+    const taken = found.items.filter((item) => !left.includes(item));
+    if (taken.length > 0) lines.push(`Loot: ${taken.map((item) => data.items[item]?.name ?? `item ${item}`).join(', ')}.`);
+    if (left.length > 0) lines.push('The party cannot carry everything.');
+    return lines;
+  };
   const partyNames = (Object.values(data.startParty)[0]?.characters ?? []).map((member) => member.name);
   const partyBox = element('pre');
   const delveRecords = (machine: DungeonMachine): Uint8Array[] => Array.from({ length: partyNames.length }, (_, k) => machine.record(k));
@@ -317,8 +333,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     partyBox.textContent = records
       ? memberIndexes(records)
           .map((k) => {
-            const record = records[k];
-            return `${partyNames[k] ?? `member ${k}`}: life ${record[25]}/${record[24]}, serious ${record[29]}, light ${record[30]}, fatigue ${record[33]}, power ${record[43]}/${record[77]}`;
+            return memberSheet(records[k], partyNames[k] ?? `member ${k}`, (item) => data.items[item]?.name ?? `item ${item}`);
           })
           .join('\n')
       : '';
@@ -352,8 +367,9 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
         random,
       );
       applyBattle(session, fought.party);
+      const loot = giveRewards(session.records, fought.defeated);
       showParty();
-      battleLog.textContent = fought.lines.join('\n');
+      battleLog.textContent = [...fought.lines, ...loot].join('\n');
       return ` A fight: ${fought.outcome === 'won' ? 'the party wins' : fought.outcome === 'lost' || partyLost(session) ? 'the party is lost' : 'the fight goes on'}.`;
     }
     const names = group

@@ -11,6 +11,7 @@ import {
 } from '../data/tilesets.ts';
 import { DUNGEON_COUNT, GRID_SIZE, itemRecord, MAP_COUNT, monsterStats, type MapData } from '../game/model.ts';
 import { outcome, roll, search, type Outcome } from '../game/encounter.ts';
+import { firstAid } from '../game/camp.ts';
 import { memberSheet } from '../game/partyView.ts';
 import { applyRewards, collectRewards } from '../game/rewards.ts';
 import { fightGroup } from '../game/fightGroup.ts';
@@ -632,6 +633,31 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     apply();
   });
   controls.append(saveButton, loadButton);
+  const healerSelect = element('select', '', { 'aria-label': 'First aid given by' });
+  const patientSelect = element('select', '', { 'aria-label': 'First aid given to' });
+  partyNames.forEach((name, k) => {
+    healerSelect.append(new Option(name, String(k)));
+    patientSelect.append(new Option(name, String(k)));
+  });
+  const aidButton = element('button', 'First aid', { type: 'button' });
+  aidButton.addEventListener('click', () => {
+    if (!session) {
+      info.textContent = 'First aid needs a running game: switch on Walk first.';
+      return;
+    }
+    const healer = session.records[Number(healerSelect.value)];
+    const patient = session.records[Number(patientSelect.value)];
+    if (!healer || !patient) return;
+    const result = firstAid(healer, patient, (item) => data.items[item]?.category ?? 0, random);
+    showParty();
+    info.textContent =
+      result.kind === 'noSkill'
+        ? 'You have no skill at firstaid.'
+        : result.kind === 'noBandages'
+          ? 'You have no bandages.'
+          : `The wounds are bound (${result.amount}).${result.usedUp ? ' Some bandages have been used up.' : ''}`;
+  });
+  controls.append(field('Healer', healerSelect), field('Patient', patientSelect), aidButton);
   const battleControls = element('div', '', { class: 'controls' });
   battleControls.append(field('Group', battleSelect), battleButton);
 

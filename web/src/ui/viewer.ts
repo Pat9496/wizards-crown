@@ -14,6 +14,7 @@ import { outcome, roll, search, type Outcome } from '../game/encounter.ts';
 import { PRAYER_NAMES, TREAT_POISON_SKILL, curePoison, firstAid, leaveCamp, pray, skillValue } from '../game/camp.ts';
 import { CARAVAN_EVENT, caravan, type CaravanChoice } from '../game/caravan.ts';
 import { THUGS_EVENT, thugs, type ThugsChoice } from '../game/thugs.ts';
+import { addDays, addHours, restUntilMorningOrNight } from '../game/clock.ts';
 import { GATE_EVENTS, hasGateKey } from '../game/gate.ts';
 import { TEMPLE_DOOR_EVENT, gateOpens, restInTemple, templeOpens } from '../game/temple.ts';
 import { BONES_EVENT, bones } from '../game/bones.ts';
@@ -402,6 +403,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
       if (!session) return base;
       if (TAVERNS.has(found.event)) {
         const result = tavern(session.records, random);
+        restUntilMorningOrNight(session.clock);
         showParty();
         return `${base} The party rests and pays.${result.rumour === undefined ? '' : ` Rumour ${result.rumour + 1}.`}`;
       }
@@ -476,7 +478,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
         return `${base} A shop is open: pick the goods and press Buy.`;
       }
       if (found.event === OLD_MAN_EVENT && images.dos && walker) {
-        const old = oldMan(images.dos.read('wc.exe'), session.hour, session.story);
+        const old = oldMan(images.dos.read('wc.exe'), session.clock.day, session.story);
         if (old.heard) return `${base} ${old.intro.join(' ')}`;
         shop = { goods: [], at: { ...walker }, tale: old.story };
         return `${base} ${old.intro.join(' ')} Press Old man to stay and listen.`;
@@ -1088,9 +1090,9 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
       info.textContent = 'We can not help you, you do not have enough gold.';
       return;
     }
-    info.textContent = improve(session.records, offer, { member, slot })
-      ? 'The Wizards return the improved weapon.'
-      : 'That item cannot be improved.';
+    const improved = improve(session.records, offer, { member, slot });
+    if (improved) addDays(session.clock, 1);
+    info.textContent = improved ? 'The Wizards return the improved weapon.' : 'That item cannot be improved.';
     showParty();
     wizardSelect.replaceChildren();
   });
@@ -1173,6 +1175,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
       return;
     }
     restInTemple(session.records);
+    addHours(session.clock, 1);
     info.textContent = 'You are in the Temple. You spend an hour resting and meditating ...';
     showParty();
   });

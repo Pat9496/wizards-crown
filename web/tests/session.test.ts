@@ -23,7 +23,7 @@ describe('a game session', () => {
     expect(session.position).toEqual({ map: 0, x: 15, y: 28 });
     expect(session.counters).toHaveLength(105);
     expect(session.counters[0]).toBe(170);
-    expect(session.hour).toBe(9);
+    expect(session.clock.day).toBe(9);
     session.records[0][25] = 1;
     expect(party.characters[0].record[25]).toBe(50);
   });

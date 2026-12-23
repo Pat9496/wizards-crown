@@ -3,13 +3,13 @@ import { noPoison, type Fighter, type Poison } from './fight.ts';
 import type { Position } from './world.ts';
 import { CITY_MAP } from './world.ts';
 import { IN_USE_OFFSET } from './town.ts';
+import { clockFrom, type Clock } from './clock.ts';
 
 export const LIFE_OFFSET = 25;
 export const SERIOUS_OFFSET = 29;
 export const LIGHT_OFFSET = 30;
 export const COUNTER_START = 60;
 export const COUNTER_COUNT = 105;
-export const HOUR_OFFSET = 3;
 export const PARTY_MARK = 2;
 export const ACTIVE = 1;
 export const STORY_START = 316;
@@ -20,7 +20,7 @@ export interface Session {
   records: Uint8Array[];
   position: Position;
   counters: Uint8Array;
-  hour: number;
+  clock: Clock;
   poison: Poison[];
   story: Uint8Array;
 }
@@ -34,7 +34,7 @@ export function newSession(start: StartParty): Session {
     }),
     position: { ...START_POSITION },
     counters: start.header.slice(COUNTER_START, COUNTER_START + COUNTER_COUNT),
-    hour: start.header[HOUR_OFFSET],
+    clock: clockFrom(start.header),
     poison: start.characters.map(() => noPoison()),
     story: start.header.slice(STORY_START, STORY_START + STORY_COUNT),
   };
@@ -89,12 +89,21 @@ function readPoison(raw: unknown, count: number): Poison[] {
   });
 }
 
+function readClock(raw: unknown, legacyDay: unknown): Clock {
+  if (raw === undefined && Number.isInteger(legacyDay)) return { minutes: 0, hours: 0, day: legacyDay as number, epoch: 0 };
+  const value = raw as Record<string, unknown> | null;
+  const parts = value ? [value.minutes, value.hours, value.day, value.epoch] : [];
+  if (parts.length !== 4 || !parts.every((n) => Number.isInteger(n))) throw new Error('A saved game holds a damaged clock');
+  const [minutes, hours, day, epoch] = parts as number[];
+  return { minutes, hours, day, epoch };
+}
+
 export function save(session: Session): string {
   return JSON.stringify({
     records: session.records.map(hex),
     position: session.position,
     counters: hex(session.counters),
-    hour: session.hour,
+    clock: session.clock,
     poison: session.poison,
     story: hex(session.story),
   });
@@ -103,16 +112,16 @@ export function save(session: Session): string {
 export function load(text: string, recordSize: number): Session {
   const raw: unknown = JSON.parse(text);
   if (typeof raw !== 'object' || raw === null) throw new Error('A saved game is not a record');
-  const { records, position, counters, hour, poison, story } = raw as Record<string, unknown>;
+  const { records, position, counters, hour, clock, poison, story } = raw as Record<string, unknown>;
   const where = position as Record<string, unknown> | null;
   if (!Array.isArray(records) || records.length === 0 || !where) throw new Error('A saved game is incomplete');
   const { map, x, y } = where;
-  if (![map, x, y, hour].every((n) => Number.isInteger(n))) throw new Error('A saved game holds a damaged position');
+  if (![map, x, y].every((n) => Number.isInteger(n))) throw new Error('A saved game holds a damaged position');
   return {
     records: records.map((record) => unhex(record, recordSize)),
     position: { map: map as number, x: x as number, y: y as number },
     counters: unhex(counters),
-    hour: hour as number,
+    clock: readClock(clock, hour),
     poison: readPoison(poison, records.length),
     story: story === undefined ? new Uint8Array(STORY_COUNT) : unhex(story, STORY_COUNT),
   };

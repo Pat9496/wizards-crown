@@ -8,6 +8,7 @@ export const MODIFIER_FIRST = 12;
 export const MODIFIER_LAST = 17;
 export const BONUS_PRICE = 40;
 export const COIN_MAXIMUM = 255;
+export const MARKET_PENALTY = 6;
 
 export interface Prices {
   items: readonly number[];

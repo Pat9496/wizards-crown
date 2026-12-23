@@ -10,6 +10,10 @@ export const LIGHT_OFFSET = 30;
 export const COUNTER_START = 60;
 export const COUNTER_COUNT = 105;
 export const HOUR_OFFSET = 3;
+export const PARTY_MARK = 2;
+export const ACTIVE = 1;
+export const STORY_START = 316;
+export const STORY_COUNT = 18;
 export const START_POSITION: Position = { map: CITY_MAP, x: 15, y: 28 };
 
 export interface Session {
@@ -18,15 +22,21 @@ export interface Session {
   counters: Uint8Array;
   hour: number;
   poison: Poison[];
+  story: Uint8Array;
 }
 
 export function newSession(start: StartParty): Session {
   return {
-    records: start.characters.map((member) => member.record.slice()),
+    records: start.characters.map((member) => {
+      const record = member.record.slice();
+      if (record[IN_USE_OFFSET] === PARTY_MARK) record[IN_USE_OFFSET] = ACTIVE;
+      return record;
+    }),
     position: { ...START_POSITION },
     counters: start.header.slice(COUNTER_START, COUNTER_START + COUNTER_COUNT),
     hour: start.header[HOUR_OFFSET],
     poison: start.characters.map(() => noPoison()),
+    story: start.header.slice(STORY_START, STORY_START + STORY_COUNT),
   };
 }
 
@@ -86,13 +96,14 @@ export function save(session: Session): string {
     counters: hex(session.counters),
     hour: session.hour,
     poison: session.poison,
+    story: hex(session.story),
   });
 }
 
 export function load(text: string, recordSize: number): Session {
   const raw: unknown = JSON.parse(text);
   if (typeof raw !== 'object' || raw === null) throw new Error('A saved game is not a record');
-  const { records, position, counters, hour, poison } = raw as Record<string, unknown>;
+  const { records, position, counters, hour, poison, story } = raw as Record<string, unknown>;
   const where = position as Record<string, unknown> | null;
   if (!Array.isArray(records) || records.length === 0 || !where) throw new Error('A saved game is incomplete');
   const { map, x, y } = where;
@@ -103,5 +114,6 @@ export function load(text: string, recordSize: number): Session {
     counters: unhex(counters),
     hour: hour as number,
     poison: readPoison(poison, records.length),
+    story: story === undefined ? new Uint8Array(STORY_COUNT) : unhex(story, STORY_COUNT),
   };
 }

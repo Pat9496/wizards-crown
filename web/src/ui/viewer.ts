@@ -12,10 +12,11 @@ import {
 import { DUNGEON_COUNT, GRID_SIZE, itemRecord, MAP_COUNT, monsterStats, type MapData } from '../game/model.ts';
 import { outcome, roll, search, type Outcome } from '../game/encounter.ts';
 import { PRAYER_NAMES, TREAT_POISON_SKILL, curePoison, firstAid, leaveCamp, pray, skillValue } from '../game/camp.ts';
+import { LORD_EVENT, MAYOR_EVENT, lordReward, mayorReward } from '../game/mayor.ts';
 import { IMPROVEMENT_PRICE, WIZARD_EVENT, improve, wizardOffer } from '../game/wizardShop.ts';
 import { SKILL_OFFSET, TRAINING_EVENT, canTrain, train, trainingPrice } from '../game/training.ts';
 import { ALCHEMIST_EVENT, POTION_PRICES, POTION_SPELLS, brew } from '../game/alchemist.ts';
-import { type Prices, haggleFactor, sellItem, sellValue } from '../game/market.ts';
+import { MARKET_PENALTY, type Prices, haggleFactor, sellItem, sellValue } from '../game/market.ts';
 import { COIN_NAMES, carriedSlots, memberSheet } from '../game/partyView.ts';
 import { applyRewards, collectRewards } from '../game/rewards.ts';
 import { fightGroup } from '../game/fightGroup.ts';
@@ -265,7 +266,8 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     }
     walkBox.checked = false;
     walker = undefined;
-    session = undefined;
+    const kept = newSession(start);
+    session = kept;
     source = 'dos';
     const lower = letter.toLowerCase();
     const raw = exe.read(`dmap${lower}.src`).slice(0, GRID_SIZE * GRID_SIZE);
@@ -275,7 +277,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
       map: raw,
       extras: exe.read(`hardata${lower}.src`),
       settings: settings.slice(),
-      records: start.characters.map((member) => member.record),
+      records: kept.records,
       header: start.header,
       random,
       ask: () => {
@@ -287,7 +289,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
           fightLines.push('A fight breaks out, but the weapon and armour data is missing.');
           return;
         }
-        const all = start.characters.map((_, k) => fighting.record(k));
+        const all = kept.records.map((_, k) => fighting.record(k));
         const live = memberIndexes(all);
         const fought = fightGroup(
           live.map((k) => all[k]),
@@ -298,7 +300,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
           random,
           true,
         );
-        applyFighters(all, fought.party);
+        applyFighters(all, fought.party, kept.poison);
         const loot = giveRewards(all, fought.defeated);
         all.forEach((record, k) => fighting.writeRecord(k, record));
         fightLines.push(
@@ -365,6 +367,16 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
         const result = tavern(session.records, random);
         showParty();
         return `${base} The party rests and pays.${result.rumour === undefined ? '' : ` Rumour ${result.rumour + 1}.`}`;
+      }
+      if (found.event === LORD_EVENT) {
+        const gift = lordReward(session.records, session.story);
+        showParty();
+        return `${base} ${gift.kind === 'given' ? `The Lord of the Manor gives a magic sword to ${partyNames[gift.member] ?? `member ${gift.member}`}.` : gift.kind === 'full' ? 'The Lord will hold the sword until the party can carry it.' : 'The Lord of the Manor has nothing for you now.'}`;
+      }
+      if (found.event === MAYOR_EVENT) {
+        const paid = mayorReward(session.records, session.counters, session.story);
+        showParty();
+        return `${base} ${paid ? 'The Town Mayor gives the reward for cleaning up our town: two gold sovereigns each.' : 'The Town Mayor has nothing for you.'}`;
       }
       if (found.event === WIZARD_EVENT && walker) {
         shop = { goods: [], at: { ...walker }, wizard: true };
@@ -479,6 +491,11 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     fightLines.length = 0;
     delve.machine.loadState(delve.raw, delve.settings);
     delve.machine.place(delve.x, delve.y, 0);
+    if (session) {
+      session.records.forEach((record, k) => delve?.machine.writeRecord(k, record));
+      delve.machine.loadStory(session.story);
+      delve.machine.loadCounters(session.counters);
+    }
     try {
       delve.machine.run(routine, type, 0);
     } catch (error) {
@@ -486,6 +503,12 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     }
     delve.raw = delve.machine.map();
     delve.settings = delve.machine.settings();
+    if (session) {
+      const machine = delve.machine;
+      session.records = session.records.map((_, k) => machine.record(k));
+      session.story = machine.story();
+      session.counters = machine.counters();
+    }
     const lines = delve.machine.events.flatMap((event): string[] => {
       switch (event.kind) {
         case 'message':
@@ -809,13 +832,13 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     const record = offer && session?.records[offer.seller];
     if (!offer || !session || !record || slotSelect.value === '') return;
     const at = ITEM_OFFSET + offer.slot * ITEM_BYTES;
-    info.textContent = `The merchant offers ${sellValue(record.subarray(at, at + ITEM_BYTES), offer.prices, haggleFactor(session.records))} copper.`;
+    info.textContent = `The merchant offers ${sellValue(record.subarray(at, at + ITEM_BYTES), offer.prices, haggleFactor(session.records), session.story[MARKET_PENALTY])} copper.`;
   });
   const sellButton = element('button', 'Sell', { type: 'button' });
   sellButton.addEventListener('click', () => {
     const offer = merchant();
     if (!offer || !session || slotSelect.value === '') return;
-    const price = sellItem(session.records, offer.seller, offer.slot, offer.prices);
+    const price = sellItem(session.records, offer.seller, offer.slot, offer.prices, session.story[MARKET_PENALTY]);
     info.textContent = price === undefined ? 'There is nothing to sell there.' : `Sold for ${price} copper.`;
     showParty();
     refreshSlots();

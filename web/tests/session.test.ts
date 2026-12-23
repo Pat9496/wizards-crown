@@ -27,6 +27,10 @@ describe('a game session', () => {
     session.records[0][25] = 1;
     expect(party.characters[0].record[25]).toBe(50);
   });
+  it('turns the in-use mark 2 of the start file into 1, the value the shops and fights test for', () => {
+    const session = newSession(start());
+    expect(session.records.map((r) => r[31])).toEqual([1, 0, 1]);
+  });
   it('counts characters with a non-zero in-use byte as members', () => {
     expect(members(newSession(start()))).toEqual([0, 2]);
   });
@@ -62,6 +66,13 @@ describe('a game session', () => {
     const old = JSON.parse(save(session)) as Record<string, unknown>;
     delete old.poison;
     expect(load(JSON.stringify(old), 162).poison).toEqual(session.poison);
+  });
+  it('keeps the story bytes of the header through a save', () => {
+    const header = new Uint8Array(544);
+    header[320] = 7;
+    const session = newSession({ header, characters: start().characters });
+    expect(session.story[4]).toBe(7);
+    expect(load(save(session), 162).story[4]).toBe(7);
   });
   it('refuses damaged saves', () => {
     expect(() => load('not json', 162)).toThrow();

@@ -37,6 +37,11 @@ const GRID_LIMIT_Y = 0x2224;
 const PARTY_BASE = 0x6df7;
 const PARTY_LEADER = 0x6deb;
 const RECORD_SIZE = 162;
+const STORY_AT = 0x7307;
+const STORY_BYTES = 18;
+const STORY_GAP = 7;
+const COUNTERS_AT = 0x7bed;
+const COUNTER_BYTES = 105;
 const HEADER_MAP: readonly (readonly [number, number, number])[] = [
   [0, 0x6de0, 14],
   [15, 0x6def, 2],
@@ -275,6 +280,26 @@ export class DungeonMachine {
   settings(): Uint8Array {
     const from = this.cpu.physical(DS, SETTINGS_AT);
     return this.cpu.memory.slice(from, from + this.setup.settings.length);
+  }
+
+  story(): Uint8Array {
+    const from = this.cpu.physical(DS, STORY_AT);
+    return this.cpu.memory.slice(from, from + STORY_BYTES);
+  }
+
+  loadStory(story: Uint8Array): void {
+    story.forEach((value, k) => {
+      if (k !== STORY_GAP && k < STORY_BYTES) this.cpu.memory[this.cpu.physical(DS, STORY_AT + k)] = value;
+    });
+  }
+
+  counters(): Uint8Array {
+    const from = this.cpu.physical(DS, COUNTERS_AT);
+    return this.cpu.memory.slice(from, from + COUNTER_BYTES);
+  }
+
+  loadCounters(counters: Uint8Array): void {
+    this.cpu.memory.set(counters.subarray(0, COUNTER_BYTES), this.cpu.physical(DS, COUNTERS_AT));
   }
 
   writeRecord(character: number, bytes: Uint8Array): void {

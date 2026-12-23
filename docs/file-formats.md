@@ -870,3 +870,9 @@ The Wizard's Shop (event 27, `0x12359`) improves one magical item "in one day fo
 
 The magic gates (events 28 and 29, `0x127D1`) are called with the word "Breakfast" (event 28, at `DS:0x3667`) or "Robin" (event 29, at `DS:0x3671`). The routine tells the party "Before you lies a massive magic gate.", offers Go on or Leave, asks "As you turn your key you say ?" and reads a word; a matching word gives "The Gate opens" and moves the party on (`0x0EF1:0x024B`), a wrong one "The Gate remains closed" and asks again. If the party holds no suitable item (the check at `0x0FB6:0x0441` with 0 and 14) it says "None of your items can open the lock." and the party steps back one square. The engine does not play gates yet.
 
+Story bytes: header bytes 316 to 333 are kept at `DS:0x7307` onwards (byte `i` of the 18 at `DS:0x7307 + i`) and the engine keeps them as the session's story bytes. Byte 4 (`DS:0x730B`) is set once the Town Mayor (event 14, `0x119C4`) has paid; the Mayor pays 2000 copper (two Gold) to each member whose in-use byte is 1 when counter 14 (`DS:0x7BFB`) is below `0xBF` and counter 15 (`DS:0x7BFC`) is at least `0xF5` (these are the encounter counters, counters 60 to 164 of the header). Byte 6 (`DS:0x730D`) is the guild penalty of the market square: the brigands event (19, `0x11DFC`) raises it by one each time and the merchant's price is shifted right by it. The engine reads it for the market but does not play the brigands event yet.
+
+
+### Explore mode and the session
+
+Explore mode now keeps a session next to the interpreter. Before each dungeon routine the viewer writes the session's party records, story bytes (`DS:0x7307`, index 7 skipped) and encounter counters (`DS:0x7BED`) into the interpreter's memory. Afterwards it copies them back. Quest flags set by dungeon routines, such as the Lord of the Manor flag in story byte 8, therefore reach the town events, and poison and rewards persist across fights.

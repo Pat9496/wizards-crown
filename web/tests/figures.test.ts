@@ -9,7 +9,12 @@ describe('character and alternate figure tiles', () => {
   const versions = loadGameData(images).versions;
   it('has a set of 64 for every version you have', () => {
     for (const sets of [characterTileSets(images), alternateTileSets(images)]) {
-      expect(sets.map((s) => s.version).sort()).toEqual(versions.filter((v) => v !== 'c64' || images.cartridge).sort());
+      expect(
+        sets
+          .filter((s) => !s.label.includes('enhanced'))
+          .map((s) => s.version)
+          .sort(),
+      ).toEqual(versions.filter((v) => v !== 'c64' || images.cartridge).sort());
       for (const s of sets) expect(s.set.tiles.length).toBe(TILES_PER_SET);
     }
   });

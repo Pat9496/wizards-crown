@@ -40,7 +40,7 @@ describe('outdoorTileSets', () => {
   const images = findImages();
   const sets = outdoorTileSets(images);
   it('offers a look for each version that has tile pictures, richest colour first', () => {
-    expect(sets.map((s) => s.version)).toEqual(
+    expect(sets.filter((s) => !s.label.includes('enhanced')).map((s) => s.version)).toEqual(
       ['atari-st', 'c64', 'dos'].filter((v) => sets.some((s) => s.version === v)) as ('atari-st' | 'c64' | 'dos')[],
     );
     expect(sets.length).toBeGreaterThan(0);

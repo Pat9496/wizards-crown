@@ -64,3 +64,41 @@ export function atariSpellNames(text: Uint8Array): string[] {
 export function c64SpellNames(raw: Uint8Array): string[] {
   return readNames(raw, true);
 }
+
+const SKILL_COUNT = 30;
+const SKILL_SIGNATURE = [3, 4, 6, 4, 3, 6, 5, 3, 4, 3, 4, 3, 5, 3, 4, 3, 4, 5, 4, 3, 4, 4];
+const EXTRA_SKILL = 22;
+
+export function atariSkillCosts(program: Uint8Array): number[] {
+  const at = find(program, SKILL_SIGNATURE, ATARI_STRIDE);
+  if (at < 0) throw new Error('No skill table found in the Atari ST program');
+  const costs = Array.from({ length: SKILL_COUNT + 1 }, (_, k) => program[at + k * ATARI_STRIDE]);
+  costs.splice(EXTRA_SKILL, 1);
+  return costs;
+}
+
+const PRICE_SIGNATURE = [100, 1, 50, 50, 50, 50, 100, 200, 200, 200, 150, 44, 44, 44, 94, 250];
+
+function prices(raw: Uint8Array, low: number, high: number, stride: number): number[] {
+  return Array.from({ length: SPELL_COUNT }, (_, k) => raw[low + k * stride] | (raw[high + k * stride] << 8));
+}
+
+export function atariSpellPrices(program: Uint8Array): number[] {
+  const low = find(program, PRICE_SIGNATURE, ATARI_STRIDE);
+  if (low < 0) throw new Error('No spell price table found in the Atari ST program');
+  return prices(program, low, low - 1, ATARI_STRIDE);
+}
+
+export function c64SpellPrices(inn: Uint8Array): number[] {
+  const low = find(inn, PRICE_SIGNATURE, 1);
+  if (low < 0) throw new Error('No spell price table found in the C64 program');
+  return prices(inn, low, low + SPELL_COUNT, 1);
+}
+
+export function c64SkillCosts(inn: Uint8Array): number[] {
+  const at = find(inn, SKILL_SIGNATURE, 1);
+  if (at < 0) throw new Error('No skill table found in the C64 program');
+  const costs = Array.from({ length: SKILL_COUNT + 1 }, (_, k) => inn[at + k]);
+  costs.splice(EXTRA_SKILL, 1);
+  return costs;
+}

@@ -1,5 +1,6 @@
+import { completeImages } from './data/bundle.ts';
 import { versions, type GameImages } from './data/images.ts';
-import { developmentCopy, imagesFrom, readFiles } from './ui/installer.ts';
+import { bundledCopy, developmentCopy, imagesFrom, readFiles } from './ui/installer.ts';
 import { clearImages, loadImages, saveImages } from './ui/store.ts';
 import { showViewer } from './ui/viewer.ts';
 
@@ -24,7 +25,7 @@ async function open(images: GameImages, remember: boolean): Promise<void> {
     }
   }
   window.onkeydown = null;
-  showViewer(app, images, () => {
+  showViewer(app, completeImages(images, await bundledCopy()), () => {
     clearImages().catch(() => undefined);
     showInstaller();
   });

@@ -1,4 +1,13 @@
-import { atariSpellNames, atariSpellRules, c64SpellNames, c64SpellRules } from './spells.ts';
+import {
+  atariSkillCosts,
+  atariSpellPrices,
+  c64SkillCosts,
+  c64SpellPrices,
+  atariSpellNames,
+  atariSpellRules,
+  c64SpellNames,
+  c64SpellRules,
+} from './spells.ts';
 import { AtariStDisk } from './atariSt.ts';
 import { c64Files } from './c64.ts';
 import { atariEncounters, atariMap, c64Encounters, c64Map, dosEncounters, dosMap } from './grids.ts';
@@ -165,6 +174,8 @@ export function loadGameData(images: GameImages): GameData {
   if (c64?.exists('ITEMDATA')) itemEffects.c64 = c64WeaponStats(c64.read('ITEMDATA'));
   const spellPrices: GameData['spellPrices'] = {};
   if (images.dos) spellPrices.dos = dosSpellPrices(images.dos.read('wc.exe'));
+  if (atariProgram) spellPrices['atari-st'] = atariSpellPrices(atariProgram);
+  if (c64?.exists('INN')) spellPrices.c64 = c64SpellPrices(c64.read('INN').subarray(2));
   const spellRules: GameData['spellRules'] = {};
   if (images.dos) spellRules.dos = dosSpellRules(images.dos.read('wc.exe'));
   if (atariProgram) spellRules['atari-st'] = atariSpellRules(atariProgram);
@@ -175,6 +186,8 @@ export function loadGameData(images: GameImages): GameData {
   if (c64?.exists('MONSTER')) spellNames.c64 = c64SpellNames(c64.read('MONSTER'));
   const skills: GameData['skills'] = {};
   if (images.dos) skills.dos = dosSkillTable(images.dos.read('wc.exe'));
+  if (c64?.exists('INN') && skills.dos) skills.c64 = { names: skills.dos.names, costs: c64SkillCosts(c64.read('INN').subarray(2)) };
+  if (atariProgram && skills.dos) skills['atari-st'] = { names: skills.dos.names, costs: atariSkillCosts(atariProgram) };
   const dungeonEntries: GameData['dungeonEntries'] = {};
   if (images.dos) dungeonEntries.dos = dosDungeonEntries(images.dos.read('wc.exe'));
   const items: Item[] = Array.from({ length: ITEM_COUNT }, (_, k) => {

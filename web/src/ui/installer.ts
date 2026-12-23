@@ -1,3 +1,4 @@
+import { unpackImages } from '../data/bundle.ts';
 import { classify, versions, type FileEntry, type GameImages } from '../data/images.ts';
 import { expandZips } from '../data/zip.ts';
 
@@ -28,4 +29,14 @@ export async function developmentCopy(): Promise<GameImages | undefined> {
     if (response.ok) entries.push({ path, data: new Uint8Array(await response.arrayBuffer()) });
   }
   return imagesFrom(entries);
+}
+
+export async function bundledCopy(): Promise<GameImages | undefined> {
+  try {
+    const response = await fetch(`${import.meta.env.BASE_URL}bundle.bin`);
+    if (!response.ok) return undefined;
+    return unpackImages(new Uint8Array(await response.arrayBuffer()));
+  } catch {
+    return undefined;
+  }
 }

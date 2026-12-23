@@ -1,4 +1,5 @@
 import { AtariStDisk } from './atariSt.ts';
+import { enhanceTileSet } from './enhance.ts';
 import { c64Files } from './c64.ts';
 import type { GameImages, Version } from './images.ts';
 import { atariTileSet, c64TileSet, dosTileSet, type TileSet } from './shapes.ts';
@@ -16,6 +17,10 @@ export interface MapTiles {
   label: string;
   set: TileSet;
   shapes: Uint8Array;
+}
+
+function enhanced<T extends { label: string; set: TileSet }>(looks: T[]): T[] {
+  return looks.flatMap((look) => [{ ...look, label: `${look.label} (enhanced)`, set: enhanceTileSet(look.set) }, look]);
 }
 
 export function outdoorTileSets(images: GameImages): MapTiles[] {
@@ -36,7 +41,7 @@ export function outdoorTileSets(images: GameImages): MapTiles[] {
     out.push({ version: 'c64', label: 'Commodore 64', set: c64TileSet(glyphs, shapes), shapes: c64OutdoorShapes(c64) });
   if (images.dos)
     out.push({ version: 'dos', label: 'DOS', set: dosTileSet(images.dos.read('townshp.ds3')), shapes: dosOutdoorShapes(images.dos) });
-  return out;
+  return enhanced(out);
 }
 
 export function dungeonTileSets(images: GameImages): MapTiles[] {
@@ -57,7 +62,7 @@ export function dungeonTileSets(images: GameImages): MapTiles[] {
     out.push({ version: 'c64', label: 'Commodore 64', set: c64TileSet(glyphs, shapes, [1, 6]), shapes: c64DungeonShapes(c64) });
   if (images.dos)
     out.push({ version: 'dos', label: 'DOS', set: dosTileSet(images.dos.read('batshp.ds3')), shapes: dosDungeonShapes(images.dos) });
-  return out;
+  return enhanced(out);
 }
 
 export interface FigureTiles {
@@ -75,7 +80,7 @@ function figureTileSets(images: GameImages, atari: string, dos: string, c64Shape
   const shapes = c64?.find(c64Shapes);
   if (glyphs && shapes) out.push({ version: 'c64', label: 'Commodore 64', set: c64TileSet(glyphs, shapes, [1, 6]) });
   if (images.dos) out.push({ version: 'dos', label: 'DOS', set: dosTileSet(images.dos.read(dos)) });
-  return out;
+  return enhanced(out);
 }
 
 export function characterTileSets(images: GameImages): FigureTiles[] {

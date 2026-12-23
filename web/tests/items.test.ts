@@ -147,3 +147,24 @@ describe('spell names in every version', () => {
     }
   });
 });
+
+describe('skill costs in the Atari ST version', () => {
+  const data = loadGameData(findImages());
+  it('are in the DOS skill order with the extra ST skill removed', () => {
+    const st = data.skills['atari-st'];
+    const dos = data.skills.dos;
+    if (!st || !dos) return;
+    expect(st.costs).toHaveLength(30);
+    expect(st.costs).toEqual(dos.costs);
+  });
+});
+
+describe('spell prices and skill costs in every version', () => {
+  const data = loadGameData(findImages());
+  it('agree with the DOS ones', () => {
+    for (const version of ['atari-st', 'c64'] as const) {
+      if (data.spellPrices.dos && data.spellPrices[version]) expect(data.spellPrices[version]).toEqual(data.spellPrices.dos);
+      if (data.skills.dos && data.skills[version]) expect(data.skills[version].costs).toEqual(data.skills.dos.costs);
+    }
+  });
+});

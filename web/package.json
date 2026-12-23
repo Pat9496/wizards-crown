@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && node tools/bundle.ts && vite build",
     "preview": "vite preview",
     "test": "vitest run",
     "test:nodata": "vitest run --mode nodata",
@@ -16,6 +16,7 @@
     "inspect": "node tools/inspect.ts",
     "map": "node tools/map.ts",
     "tiles": "node tools/tiles.ts",
+    "bundle": "node tools/bundle.ts",
     "disasm": "node tools/disasm.ts",
     "disasm86": "node tools/disasm86.ts"
   },

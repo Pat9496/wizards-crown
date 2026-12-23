@@ -24,7 +24,7 @@ describe('dungeon maps', () => {
     }
   });
   it('has a tile set for each version, with tile numbers below the dungeon terrain table size', () => {
-    expect(dungeonTileSets(images).length).toBe(data.versions.length);
+    expect(dungeonTileSets(images).filter((s) => !s.label.includes('enhanced')).length).toBe(data.versions.length);
     for (const d of data.dungeons) for (const t of d.map.tiles) expect(t).toBeLessThan(128);
   });
 });

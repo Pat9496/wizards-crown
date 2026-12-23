@@ -29,3 +29,6 @@ AGENTS.md
 
 web/tiles-*.png
 *.g64
+
+# The release data bundle built from the owner's own copies (npm run bundle)
+web/public/bundle.bin

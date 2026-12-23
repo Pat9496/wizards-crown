@@ -14,8 +14,11 @@ import { outcome, roll, search, type Outcome } from '../game/encounter.ts';
 import { PRAYER_NAMES, TREAT_POISON_SKILL, curePoison, firstAid, leaveCamp, pray, skillValue } from '../game/camp.ts';
 import { CARAVAN_EVENT, caravan, type CaravanChoice } from '../game/caravan.ts';
 import { THUGS_EVENT, thugs, type ThugsChoice } from '../game/thugs.ts';
-import { TEMPLE_DOOR_EVENT, restInTemple, templeOpens } from '../game/temple.ts';
+import { GATE_EVENTS, hasGateKey } from '../game/gate.ts';
+import { TEMPLE_DOOR_EVENT, gateOpens, restInTemple, templeOpens } from '../game/temple.ts';
 import { BONES_EVENT, bones } from '../game/bones.ts';
+import { CROWD_EVENT, crowd } from '../game/crowd.ts';
+import { OLD_MAN_EVENT, oldMan } from '../game/oldMan.ts';
 import { LORD_EVENT, MAYOR_EVENT, lordReward, mayorReward } from '../game/mayor.ts';
 import { IMPROVEMENT_PRICE, WIZARD_EVENT, improve, wizardOffer } from '../game/wizardShop.ts';
 import { SKILL_OFFSET, TRAINING_EVENT, canTrain, train, trainingPrice } from '../game/training.ts';
@@ -79,13 +82,14 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   let zones = false;
   let marks = false;
   let walker: Position | undefined;
+  let previous: Position | undefined;
   let session: Session | undefined;
   const fightLines: string[] = [];
   let delve: { x: number; y: number; raw: Uint8Array; settings: Uint8Array; machine: DungeonMachine } | undefined;
 
   root.replaceChildren();
   const heading = element('h1', "Wizard's Crown");
-  const versions = element('p', `Your copy: ${data.versions.map((v) => VERSION_NAMES[v]).join(', ')}.`);
+  const versions = element('p', `Versions included: ${data.versions.map((v) => VERSION_NAMES[v]).join(', ')}.`);
   const canvas = element('canvas', '', { width: String(MAP_PIXELS), height: String(MAP_PIXELS), 'aria-label': 'The map' });
   const info = element('p', 'Move over the map to read a square.', { 'aria-live': 'polite' });
   const controls = element('div', '', { class: 'controls' });
@@ -386,6 +390,8 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
         caravan?: boolean;
         thugs?: boolean;
         door?: boolean;
+        gate?: number;
+        tale?: string[];
       }
     | undefined;
   const describe = (found: Outcome): string => {
@@ -467,6 +473,13 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
         );
         return `${base} A shop is open: pick the goods and press Buy.`;
       }
+      if (found.event === OLD_MAN_EVENT && images.dos && walker) {
+        const old = oldMan(images.dos.read('wc.exe'), session.hour, session.story);
+        if (old.heard) return `${base} ${old.intro.join(' ')}`;
+        shop = { goods: [], at: { ...walker }, tale: old.story };
+        return `${base} ${old.intro.join(' ')} Press Old man to stay and listen.`;
+      }
+      if (found.event === CROWD_EVENT && images.dos) return `${base} ${crowd(images.dos.read('wc.exe'), random).join(' ')}`;
       if (found.event === BONES_EVENT && images.dos) {
         const result = bones(session.records, session.story, images.dos.read('wc.exe'), random);
         showParty();
@@ -476,6 +489,10 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
       if (found.event === TEMPLE_DOOR_EVENT && walker) {
         shop = { goods: [], at: { ...walker }, door: true };
         return `${base} You are at the temple's magical front door: press Temple door and speak the guard word.`;
+      }
+      if (GATE_EVENTS.has(found.event) && walker) {
+        shop = { goods: [], at: { ...walker }, gate: found.event };
+        return `${base} Before you lies a massive magic gate: press Magic gate and speak the word.`;
       }
       if (found.event === 3) {
         temple(session.records);
@@ -611,6 +628,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     if (walker && direction) {
       event.preventDefault();
       const result = step(data.maps, walker, direction[0], direction[1]);
+      if (result.kind === 'moved') previous = walker;
       walker = result.position;
       index = walker.map;
       const tile = tileAt(data.maps, walker);
@@ -933,7 +951,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   };
   patientSelect.addEventListener('change', refreshSlots);
   const merchant = (): { prices: Prices; seller: number; slot: number } | undefined => {
-    const spells = data.spellPrices.dos;
+    const spells = data.spellPrices[rulesFrom] ?? data.spellPrices.dos;
     if (!session || !walker || !shop?.market || shop.at.map !== walker.map || shop.at.x !== walker.x || shop.at.y !== walker.y || !spells) {
       info.textContent = 'There is no merchant here, or the DOS program is missing.';
       return undefined;
@@ -986,7 +1004,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   });
   const skillSelect = element('select', '', { 'aria-label': 'Skill to train' });
   const refreshSkills = () => {
-    const skills = data.skills.dos;
+    const skills = data.skills[rulesFrom] ?? data.skills.dos;
     const record = session?.records[Number(patientSelect.value)];
     skillSelect.replaceChildren(
       ...(skills && record
@@ -1001,7 +1019,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   patientSelect.addEventListener('change', refreshSkills);
   const trainButton = element('button', 'Train', { type: 'button' });
   trainButton.addEventListener('click', () => {
-    const skills = data.skills.dos;
+    const skills = data.skills[rulesFrom] ?? data.skills.dos;
     if (
       !session ||
       !walker ||
@@ -1087,6 +1105,31 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     info.textContent = [...lines, fight.trim()].filter((line) => line !== '').join(' ');
     showParty();
   });
+  const taleButton = element('button', 'Old man', { type: 'button' });
+  taleButton.addEventListener('click', () => {
+    if (!walker || !shop?.tale || shop.at.map !== walker.map || shop.at.x !== walker.x || shop.at.y !== walker.y) {
+      info.textContent = 'There is no old man here.';
+      return;
+    }
+    info.textContent = shop.tale.join(' ');
+    shop = undefined;
+  });
+  const gateButton = element('button', 'Magic gate', { type: 'button' });
+  gateButton.addEventListener('click', () => {
+    if (!session || !walker || shop?.gate === undefined || shop.at.map !== walker.map || shop.at.x !== walker.x || shop.at.y !== walker.y) {
+      info.textContent = 'There is no magic gate here.';
+      return;
+    }
+    if (!hasGateKey(session.records)) {
+      if (previous) walker = previous;
+      shop = undefined;
+      info.textContent = 'None of your items can open the lock. The party steps back.';
+      apply();
+      return;
+    }
+    const spoken = window.prompt('As you turn your key you say ?') ?? '';
+    info.textContent = gateOpens(shop.gate, spoken) ? 'The Gate opens.' : 'The Gate remains closed.';
+  });
   const doorButton = element('button', 'Temple door', { type: 'button' });
   doorButton.addEventListener('click', () => {
     if (!session || !walker || !shop?.door || shop.at.map !== walker.map || shop.at.x !== walker.x || shop.at.y !== walker.y) {
@@ -1112,6 +1155,8 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   if (rulesAvailable.length > 1) controls.append(field('Battle rules from', battleRulesSelect));
   controls.append(
     doorButton,
+    gateButton,
+    taleButton,
     field('Thugs', thugsSelect),
     thugsButton,
     field('Caravan', caravanSelect),

@@ -30,7 +30,7 @@ describe('a battle', () => {
     let outcome = playRound(battle, counting(), 0, undefined, log);
     for (let round = 0; round < 10 && outcome === 'going'; round++) outcome = playRound(battle, counting(), 0, undefined, log);
     expect(outcome).toBe('won');
-    expect(log.some((entry) => entry.result.kind === 'hit')).toBe(true);
+    expect(log.some((entry) => 'result' in entry && entry.result.kind === 'hit')).toBe(true);
   });
   it('lets monsters hesitate so that a high hesitation value keeps them from acting', () => {
     const battle = createBattle([fighter({ life: 50 })], [fighter({ speed: 30, attackSkill: 200, weapon: 50, kind: 4, life: 50 })]);

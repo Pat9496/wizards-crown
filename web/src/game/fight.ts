@@ -77,6 +77,15 @@ function add255(value: number, amount: number): number {
   return Math.min(255, value + amount);
 }
 
+export function inflict(defender: Fighter, damage: number, armour: number, location: number, random: Random): void {
+  const result = wound(damage, armour, location, random);
+  defender.light = add255(defender.light, result.lightInjury);
+  defender.serious = add255(defender.serious, result.seriousInjury);
+  if (result.bleedsSeriously) defender.bleedSerious = add255(defender.bleedSerious, result.bleeding);
+  else defender.bleedLight = add255(defender.bleedLight, result.bleeding);
+  defender.seriousFlag = defender.seriousFlag || result.seriousInjuryFlag;
+}
+
 export function attack(attacker: Fighter, defender: Fighter, random: Random): Result {
   const defence = defenceValue({
     base: defender.baseDefence,
@@ -103,12 +112,7 @@ export function attack(attacker: Fighter, defender: Fighter, random: Random): Re
   const location = hitLocation(attacker.kind, random);
   const armour = protection(attacker.kind, defender.armour, defender.armourOther, random) + (absorbed ? defender.shieldStrength : 0);
   if (damage <= armour) return { kind: 'blocked', absorbed };
-  const result = wound(damage, armour, location, random);
-  defender.light = add255(defender.light, result.lightInjury);
-  defender.serious = add255(defender.serious, result.seriousInjury);
-  if (result.bleedsSeriously) defender.bleedSerious = add255(defender.bleedSerious, result.bleeding);
-  else defender.bleedLight = add255(defender.bleedLight, result.bleeding);
-  defender.seriousFlag = defender.seriousFlag || result.seriousInjuryFlag;
+  inflict(defender, damage, armour, location, random);
   const kind = [0, 1, 2].find((k) => attacker.poisonKinds.includes(POISON_FIRST + k));
   if (kind !== undefined) {
     defender.poison.rounds = POISON_ROUNDS;

@@ -92,3 +92,58 @@ describe('loaded skill table', () => {
     expect(skills.costs[28]).toBe(1);
   });
 });
+
+describe('weapon and armour stats in every version', () => {
+  const images = findImages();
+  const data = loadGameData(images);
+  it('are read from the Atari ST and C64 item tables', () => {
+    for (const version of ['atari-st', 'c64'] as const) {
+      const stats = data.itemEffects[version];
+      if (!stats) continue;
+      expect(stats).toHaveLength(90);
+      expect(stats[26]).toEqual({ protection: [0, 0, 0, 0, 0], damage: 4, kind: 2 });
+      expect(stats[57]).toEqual({ protection: [8, 12, 9, 0, 0], damage: 0, kind: 0 });
+    }
+  });
+  it('agree between the versions that are present', () => {
+    const versions = (['dos', 'atari-st', 'c64'] as const).filter((v) => data.itemEffects[v]);
+    if (versions.length < 2) return;
+    const first = data.itemEffects[versions[0]]!;
+    for (const version of versions.slice(1)) expect(data.itemEffects[version]).toEqual(first);
+  });
+});
+
+describe('spell rules in every version', () => {
+  const data = loadGameData(findImages());
+  it('are read from the ST and C64 programs', () => {
+    for (const version of ['atari-st', 'c64'] as const) {
+      const rules = data.spellRules[version];
+      if (!rules) continue;
+      expect(rules).toHaveLength(24);
+      expect(rules[16]).toEqual({ cost: 4, difficulty: 60, targeted: true });
+      expect(rules[4]).toEqual({ cost: 1, difficulty: 0, targeted: true });
+      expect(rules[3].cost).toBe(255);
+    }
+  });
+  it('the ST and C64 agree with each other', () => {
+    const st = data.spellRules['atari-st'];
+    const c64 = data.spellRules.c64;
+    if (!st || !c64) return;
+    const different = st.flatMap((rule, k) => (JSON.stringify(rule) === JSON.stringify(c64[k]) ? [] : [k]));
+    expect(different).toEqual([19]);
+  });
+});
+
+describe('spell names in every version', () => {
+  const data = loadGameData(findImages());
+  it('are read from the ST text and the C64 program', () => {
+    for (const version of ['atari-st', 'c64'] as const) {
+      const names = data.spellNames[version];
+      if (!names) continue;
+      expect(names).toHaveLength(24);
+      expect(names[0]).toBe('COUNTER MAGIC');
+      expect(names[16]).toBe('LIGHTNING BOLT');
+      expect(names[3]).toBe('WARDS');
+    }
+  });
+});

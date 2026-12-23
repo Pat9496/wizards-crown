@@ -1,6 +1,7 @@
 import { BOARD_HEIGHT, BOARD_WIDTH, canEnter, decide, type Piece } from './board.ts';
 import type { Random } from './encounter.ts';
 import { attack, battleOutcome, endOfRound, type Fighter, type Outcome, type Result } from './fight.ts';
+import { castSpell, ARMOR, type Effect } from './spells.ts';
 import { runRound, SLOTS } from './turns.ts';
 
 export const PARTY_SLOTS = 8;
@@ -11,15 +12,21 @@ export interface Battle {
   monsters: Fighter[];
   counters: number[];
   maxLife: number[];
+  armoured: [boolean, boolean];
   pieces?: Piece[];
   tiles?: Uint8Array;
 }
 
-export interface Report {
-  attacker: number;
-  defender: number;
-  result: Result;
-}
+export type Report =
+  | { attacker: number; defender: number; result: Result }
+  | { attacker: number; defender: number; spell: number; effect: Effect };
+
+export type Command =
+  | { kind: 'attack'; target?: number }
+  | { kind: 'cast'; spell: number; target?: number; fizzle?: boolean }
+  | { kind: 'wait' };
+
+export type Commands = (slot: number) => Command | undefined;
 
 export type Choose = (attacker: number, opponents: readonly number[]) => number | undefined;
 
@@ -40,6 +47,7 @@ export function createBattle(party: Fighter[], monsters: Fighter[], onBoard = fa
     monsters,
     counters: Array.from({ length: SLOTS }, (_, slot) => (slot < PARTY_SLOTS ? PARTY_HEAD_START : 0)),
     maxLife: [...party, ...monsters].map((member) => member.life),
+    armoured: [false, false],
     ...(onBoard ? { pieces: placeOnBoard(party.length, monsters.length), tiles: new Uint8Array(BOARD_WIDTH * BOARD_HEIGHT) } : {}),
   };
 }
@@ -66,6 +74,7 @@ export function playRound(
   hesitation = 0,
   choose: Choose = (_, list) => list[0],
   log: Report[] = [],
+  commands?: Commands,
 ): Outcome {
   const speeds = Array.from({ length: SLOTS }, (_, slot) => slotOf(battle, slot)?.speed ?? 0);
   runRound(
@@ -75,6 +84,24 @@ export function playRound(
       const actor = slotOf(battle, slot);
       if (!actor || actor.dead || actor.down) return false;
       if (slot >= PARTY_SLOTS && random(7) < hesitation) return false;
+      const command = slot < PARTY_SLOTS ? commands?.(slot) : undefined;
+      if (command?.kind === 'wait') return false;
+      if (command?.kind === 'cast') {
+        const side = slot < PARTY_SLOTS ? 0 : 1;
+        const target = command.target ?? opponents(battle, slot)[0];
+        const victim = target === undefined ? undefined : slotOf(battle, target);
+        if (command.fizzle) {
+          log.push({ attacker: slot, defender: target ?? slot, spell: command.spell, effect: { kind: 'fizzle' } });
+          return false;
+        }
+        const spent = command.spell === ARMOR && battle.armoured[side];
+        const effect: Effect = spent
+          ? { kind: 'nothing' }
+          : castSpell(command.spell, actor, victim, side === 0 ? battle.party : battle.monsters, random);
+        if (command.spell === ARMOR) battle.armoured[side] = true;
+        log.push({ attacker: slot, defender: target ?? slot, spell: command.spell, effect });
+        return battleOutcome(battle.party, battle.monsters) !== 'going';
+      }
       const mine = pieceOf(battle, slot);
       if (mine && battle.tiles) {
         const list = opponents(battle, slot);
@@ -97,7 +124,10 @@ export function playRound(
         log.push({ attacker: slot, defender, result: attack(actor, hurt, random) });
         return battleOutcome(battle.party, battle.monsters) !== 'going';
       }
-      const target = choose(slot, opponents(battle, slot));
+      const list = opponents(battle, slot);
+      const picked =
+        command?.kind === 'attack' && command.target !== undefined && list.includes(command.target) ? command.target : undefined;
+      const target = picked ?? choose(slot, list);
       const victim = target === undefined ? undefined : slotOf(battle, target);
       if (target === undefined || !victim) return false;
       log.push({ attacker: slot, defender: target, result: attack(actor, victim, random) });

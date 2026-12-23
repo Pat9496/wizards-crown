@@ -65,13 +65,29 @@ export interface WeaponStats {
   kind: number;
 }
 
-export function dosWeaponStats(exe: Uint8Array): WeaponStats[] {
-  const first = dosItemTable(exe);
-  const size = DOS_NAME + FIELDS;
+function weaponStats(raw: Uint8Array, first: number, nameBytes: number): WeaponStats[] {
+  const size = nameBytes + FIELDS;
+  const stats = nameBytes - 8;
   return Array.from({ length: ITEM_COUNT }, (_, k) => {
-    const at = first + k * size;
-    return { protection: Array.from(exe.subarray(at + 13, at + 18)), damage: exe[at + 18], kind: exe[at + 19] };
+    const at = first + k * size + stats;
+    return { protection: Array.from(raw.subarray(at, at + 5)), damage: raw[at + 5], kind: raw[at + 6] };
   });
+}
+
+export function dosWeaponStats(exe: Uint8Array): WeaponStats[] {
+  return weaponStats(exe, dosItemTable(exe), DOS_NAME);
+}
+
+export function atariWeaponStats(raw: Uint8Array): WeaponStats[] {
+  if (raw.length < ITEM_COUNT * (ATARI_NAME + FIELDS)) throw new Error('An Atari ST item table holds 90 records of 25 bytes');
+  return weaponStats(raw, 0, ATARI_NAME);
+}
+
+export function c64WeaponStats(raw: Uint8Array): WeaponStats[] {
+  if (raw.length !== C64_LOAD_ADDRESS + ITEM_COUNT * (ATARI_NAME + FIELDS)) {
+    throw new Error('A C64 item table is a load address and 90 records of 25 bytes');
+  }
+  return weaponStats(raw, C64_LOAD_ADDRESS, ATARI_NAME);
 }
 
 export const SPELL_COUNT = 24;
@@ -86,6 +102,29 @@ export function dosSpellPrices(exe: Uint8Array): number[] {
       { length: SPELL_COUNT },
       (_, k) => exe[at + k * SPELL_BYTES + SPELL_PRICE] | (exe[at + k * SPELL_BYTES + SPELL_PRICE + 1] << 8),
     );
+  }
+  throw new Error('No spell table found in the DOS program');
+}
+
+export interface SpellRule {
+  cost: number;
+  difficulty: number;
+  targeted: boolean;
+}
+
+const SPELL_COST = 19;
+const SPELL_DIFFICULTY = 20;
+const SPELL_TARGET = 23;
+
+export function dosSpellRules(exe: Uint8Array): SpellRule[] {
+  const name = [...'COUNTER MAGIC\0'].map((c) => c.charCodeAt(0));
+  for (let at = 0; at + SPELL_COUNT * SPELL_BYTES <= exe.length; at++) {
+    if (!name.every((byte, i) => exe[at + i] === byte)) continue;
+    return Array.from({ length: SPELL_COUNT }, (_, k) => ({
+      cost: exe[at + k * SPELL_BYTES + SPELL_COST],
+      difficulty: exe[at + k * SPELL_BYTES + SPELL_DIFFICULTY],
+      targeted: exe[at + k * SPELL_BYTES + SPELL_TARGET] !== 0,
+    }));
   }
   throw new Error('No spell table found in the DOS program');
 }

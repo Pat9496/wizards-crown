@@ -1,3 +1,4 @@
+import { atariSpellNames, atariSpellRules, c64SpellNames, c64SpellRules } from './spells.ts';
 import { AtariStDisk } from './atariSt.ts';
 import { c64Files } from './c64.ts';
 import { atariEncounters, atariMap, c64Encounters, c64Map, dosEncounters, dosMap } from './grids.ts';
@@ -17,6 +18,9 @@ import {
   dosSkillTable,
   dosSpellNames,
   dosSpellPrices,
+  dosSpellRules,
+  atariWeaponStats,
+  c64WeaponStats,
   dosWeaponStats,
   ITEM_COUNT,
   type ItemRecord,
@@ -157,10 +161,18 @@ export function loadGameData(images: GameImages): GameData {
   if (c64?.exists('ITEMDATA')) itemTables.c64 = c64Items(c64.read('ITEMDATA'));
   const itemEffects: GameData['itemEffects'] = {};
   if (images.dos) itemEffects.dos = dosWeaponStats(images.dos.read('wc.exe'));
+  if (st && found.includes('atari-st')) itemEffects['atari-st'] = atariWeaponStats(st.read(`${ST_FOLDER}/ITEMDATA.DAT`));
+  if (c64?.exists('ITEMDATA')) itemEffects.c64 = c64WeaponStats(c64.read('ITEMDATA'));
   const spellPrices: GameData['spellPrices'] = {};
   if (images.dos) spellPrices.dos = dosSpellPrices(images.dos.read('wc.exe'));
+  const spellRules: GameData['spellRules'] = {};
+  if (images.dos) spellRules.dos = dosSpellRules(images.dos.read('wc.exe'));
+  if (atariProgram) spellRules['atari-st'] = atariSpellRules(atariProgram);
+  if (c64?.exists('W')) spellRules.c64 = c64SpellRules(c64.read('W').subarray(2));
   const spellNames: GameData['spellNames'] = {};
   if (images.dos) spellNames.dos = dosSpellNames(images.dos.read('wc.exe'));
+  if (st && found.includes('atari-st')) spellNames['atari-st'] = atariSpellNames(st.read(`${ST_FOLDER}/TEXTAND.STR`));
+  if (c64?.exists('MONSTER')) spellNames.c64 = c64SpellNames(c64.read('MONSTER'));
   const skills: GameData['skills'] = {};
   if (images.dos) skills.dos = dosSkillTable(images.dos.read('wc.exe'));
   const dungeonEntries: GameData['dungeonEntries'] = {};
@@ -213,6 +225,7 @@ export function loadGameData(images: GameImages): GameData {
     itemEffects,
     spellPrices,
     spellNames,
+    spellRules,
     skills,
     dungeonEntries,
     dungeons,

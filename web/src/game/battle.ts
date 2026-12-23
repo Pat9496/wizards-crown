@@ -38,7 +38,7 @@ function add255(value: number, amount: number): number {
   return Math.min(255, value + amount);
 }
 
-function randomBetween(most: number, random: Random): number {
+export function randomBetween(most: number, random: Random): number {
   return random(most - 1) + 1;
 }
 

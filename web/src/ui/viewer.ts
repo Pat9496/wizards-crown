@@ -23,7 +23,11 @@ import { ALCHEMIST_EVENT, POTION_PRICES, POTION_SPELLS, brew } from '../game/alc
 import { MARKET_PENALTY, type Prices, haggleFactor, sellItem, sellValue } from '../game/market.ts';
 import { COIN_NAMES, carriedSlots, memberSheet } from '../game/partyView.ts';
 import { applyRewards, collectRewards } from '../game/rewards.ts';
-import { fightGroup } from '../game/fightGroup.ts';
+import { fightGroup, fightLabel, fightRound, finishFight, MAX_ROUNDS, startFight, type Fight } from '../game/fightGroup.ts';
+import { opponents, type Commands } from '../game/battleRun.ts';
+import { attemptSpell, castable } from '../game/magic.ts';
+import { magicSlots, spendCharge } from '../game/spells.ts';
+import type { EncounterGroup } from '../game/model.ts';
 import { applyBattle, applyFighters, load, memberIndexes, members, newSession, partyLost, save, type Session } from '../game/session.ts';
 import {
   ITEM_BYTES,
@@ -230,6 +234,8 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   const walkLabel = element('label');
   walkLabel.append(walkBox, ' Walk (arrow keys, S to search)');
   walkBox.addEventListener('change', () => {
+    activeFight = undefined;
+    commandBox.replaceChildren();
     if (walkBox.checked) {
       delve = undefined;
       delveBox.checked = false;
@@ -289,7 +295,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
         return window.confirm(asked?.kind === 'message' ? dungeonText(asked.index) : 'Yes?');
       },
       battle: (monsters, sizes, fighting) => {
-        if (!data.itemEffects.dos) {
+        if (!itemEffects()) {
           fightLines.push('A fight breaks out, but the weapon and armour data is missing.');
           return;
         }
@@ -328,13 +334,21 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   const encounterGroups = Object.values(data.encounterGroups)[0];
   let counters: Uint8Array = new Uint8Array(0);
   const random = (most: number) => Math.floor(Math.random() * (most + 1));
-  const itemTable: FighterItem[] = data.items.map((item, k) => ({
-    category: item.category,
-    damage: 0,
-    kind: 0,
-    protection: [0, 0, 0, 0, 0],
-    ...data.itemEffects.dos?.[k],
-  }));
+  const RULE_VERSIONS: Version[] = ['dos', 'atari-st', 'c64'];
+  const rulesAvailable = RULE_VERSIONS.filter((v) => data.itemEffects[v] && data.spellRules[v]);
+  let rulesFrom: Version = rulesAvailable[0] ?? 'dos';
+  const itemEffects = () => data.itemEffects[rulesFrom];
+  const spellRulesNow = () => data.spellRules[rulesFrom] ?? [];
+  const spellNamesNow = () => data.spellNames[rulesFrom] ?? data.spellNames.dos ?? Object.values(data.spellNames)[0];
+  const buildItemTable = (): FighterItem[] =>
+    data.items.map((item, k) => ({
+      category: item.category,
+      damage: 0,
+      kind: 0,
+      protection: [0, 0, 0, 0, 0],
+      ...itemEffects()?.[k],
+    }));
+  let itemTable = buildItemTable();
   const giveRewards = (records: Uint8Array[], defeated: Uint8Array[]): string[] => {
     const found = collectRewards(defeated, records, random);
     const left = applyRewards(records, found, (item) => data.items[item]?.hands ?? 0);
@@ -420,7 +434,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
       }
       if (found.event === ALCHEMIST_EVENT && walker) {
         shop = { goods: [], at: { ...walker }, alchemist: true };
-        const names = data.spellNames.dos;
+        const names = spellNamesNow();
         potionSelect.replaceChildren(
           ...POTION_SPELLS.map((spell, k) => new Option(`${names?.[spell] ?? `spell ${spell}`} (${POTION_PRICES[k]} copper)`, String(k))),
         );
@@ -471,24 +485,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
       return base;
     }
     const group = encounterGroups?.[found.group];
-    if (session && group && data.itemEffects.dos) {
-      const live = members(session);
-      const fought = fightGroup(
-        live.map((k) => session!.records[k]),
-        live.map((k) => partyNames[k] ?? `member ${k}`),
-        group,
-        data.monsters,
-        itemTable,
-        random,
-        false,
-        live.map((k) => session!.poison[k]),
-      );
-      applyBattle(session, fought.party);
-      const loot = giveRewards(session.records, fought.defeated);
-      showParty();
-      battleLog.textContent = [...fought.lines, ...loot].join('\n');
-      return ` A fight: ${fought.outcome === 'won' ? 'the party wins' : fought.outcome === 'lost' || partyLost(session) ? 'the party is lost' : 'the fight goes on'}.`;
-    }
+    if (session && group && itemEffects()) return beginFight(group);
     const names = group
       ? group.monsters.map((m, i) => `${data.monsters[m]?.name ?? `monster ${m}`} (about ${group.sizes[i]})`).join(', ')
       : '';
@@ -577,6 +574,11 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   window.onkeydown = (event) => {
     if (event.target instanceof HTMLSelectElement) return;
     const way = DIRECTIONS[event.key];
+    if (way && activeFight) {
+      event.preventDefault();
+      info.textContent = 'Finish the fight first.';
+      return;
+    }
     const extras = data.dungeons[index].extras.dos;
     if (delve && kind === 'dungeon' && way && extras) {
       event.preventDefault();
@@ -698,7 +700,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   const battleHeading = element('h2', 'Battle');
   const battleSelect = element('select', '', { 'aria-label': 'Encounter group' });
   const battleGroups = Object.values(data.encounterGroups)[0] ?? [];
-  const effects = data.itemEffects.dos;
+  const effects = itemEffects();
   const startMembers = (Object.values(data.startParty)[0]?.characters ?? []).filter((member) => member.record[31] > 0);
   fill(
     battleSelect,
@@ -712,7 +714,90 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     '0',
   );
   const battleButton = element('button', 'Fight with the starting party', { type: 'button' });
-  const battleLog = element('pre', effects ? '' : 'Battles need the DOS version, which holds the weapon and armour data.');
+  const battleLog = element('pre', effects ? '' : 'Battles need the weapon and armour data of one of the versions.');
+  let activeFight: { fight: Fight; live: number[] } | undefined;
+  const commandBox = element('div', '', { class: 'controls' });
+  const commandRows: { slot: number; select: HTMLSelectElement; target: HTMLSelectElement }[] = [];
+  const roundButton = element('button', 'Round', { type: 'button' });
+  const spellName = (spell: number) => spellNamesNow()?.[spell] ?? `spell ${spell}`;
+  const buildCommands = () => {
+    commandBox.replaceChildren();
+    commandRows.length = 0;
+    if (!activeFight || !session) return;
+    const { fight, live } = activeFight;
+    fight.battle.party.forEach((member, slot) => {
+      if (member.dead || member.down) return;
+      const name = fightLabel(fight, slot);
+      const select = element('select', '', { 'aria-label': `Command for ${name}` });
+      select.append(new Option('Attack', 'attack'), new Option('Wait', 'wait'));
+      magicSlots(session!.records[live[slot]]).forEach((magic) =>
+        select.append(new Option(`Cast ${spellName(magic.spell)}`, String(magic.slot))),
+      );
+      castable(session!.records[live[slot]], spellRulesNow()).forEach((spell) =>
+        select.append(new Option(`Magic ${spellName(spell)}`, `m${spell}`)),
+      );
+      const target = element('select', '', { 'aria-label': `Target of ${name}` });
+      opponents(fight.battle, slot).forEach((foe) => target.append(new Option(fightLabel(fight, foe), String(foe))));
+      commandRows.push({ slot, select, target });
+      commandBox.append(field(name, select), field('at', target));
+    });
+    commandBox.append(roundButton);
+  };
+  const beginFight = (group: EncounterGroup): string => {
+    if (!session || !itemEffects()) return '';
+    const live = members(session);
+    const fight = startFight(
+      live.map((k) => session!.records[k]),
+      live.map((k) => partyNames[k] ?? `member ${k}`),
+      group,
+      data.monsters,
+      itemTable,
+      random,
+      false,
+      live.map((k) => session!.poison[k]),
+    );
+    activeFight = { fight, live };
+    battleLog.textContent = '';
+    buildCommands();
+    return ' A fight begins: choose a command for each member and press Round.';
+  };
+  roundButton.addEventListener('click', () => {
+    if (!activeFight || !session) return;
+    const { fight, live } = activeFight;
+    const commands: Commands = (slot) => {
+      const row = commandRows.find((entry) => entry.slot === slot);
+      if (!row) return undefined;
+      const target = row.target.value === '' ? undefined : Number(row.target.value);
+      if (row.select.value === 'attack') return target === undefined ? { kind: 'attack' } : { kind: 'attack', target };
+      if (row.select.value === 'wait') return { kind: 'wait' };
+      if (row.select.value.startsWith('m')) {
+        const spell = Number(row.select.value.slice(1));
+        const tried = attemptSpell(session!.records[live[slot]], fight.battle.party[slot], spell, spellRulesNow(), random);
+        if (tried === 'poor') return { kind: 'wait' };
+        const fizzle = tried === 'fizzle';
+        return target === undefined ? { kind: 'cast', spell, fizzle } : { kind: 'cast', spell, target, fizzle };
+      }
+      const spell = spendCharge(session!.records[live[slot]], Number(row.select.value));
+      if (spell === undefined) return { kind: 'wait' };
+      return target === undefined ? { kind: 'cast', spell } : { kind: 'cast', spell, target };
+    };
+    const lines = fightRound(fight, random, commands, spellNamesNow());
+    const shown = [...(battleLog.textContent ? [battleLog.textContent] : []), ...lines];
+    if (fight.outcome === 'going' && fight.rounds < MAX_ROUNDS) {
+      battleLog.textContent = shown.join('\n');
+      buildCommands();
+      showParty();
+      return;
+    }
+    const result = finishFight(fight, spellNamesNow());
+    applyBattle(session, result.party);
+    const loot = giveRewards(session.records, result.defeated);
+    activeFight = undefined;
+    buildCommands();
+    showParty();
+    battleLog.textContent = [...shown, ...loot].join('\n');
+    info.textContent = `The fight is over: ${result.outcome === 'won' ? 'the party wins' : result.outcome === 'lost' || partyLost(session) ? 'the party is lost' : 'nobody wins'}.`;
+  });
   battleButton.addEventListener('click', () => {
     const group = battleGroups[Number(battleSelect.value)];
     if (!effects || !group) return;
@@ -895,7 +980,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
             ? 'Not enough money for the ingredients.'
             : result.kind === 'failed'
               ? 'The potion is a failure.'
-              : `The potion is a success: a vial of ${data.spellNames.dos?.[result.spell] ?? `spell ${result.spell}`}.`;
+              : `The potion is a success: a vial of ${spellNamesNow()?.[result.spell] ?? `spell ${result.spell}`}.`;
     showParty();
     refreshSlots();
   });
@@ -1017,6 +1102,14 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     info.textContent = 'You are in the Temple. You spend an hour resting and meditating ...';
     showParty();
   });
+  const battleRulesSelect = element('select', '', { 'aria-label': 'Battle rules from' });
+  rulesAvailable.forEach((version) => battleRulesSelect.append(new Option(VERSION_NAMES[version], version)));
+  battleRulesSelect.addEventListener('change', () => {
+    rulesFrom = battleRulesSelect.value as Version;
+    itemTable = buildItemTable();
+    info.textContent = `Weapon, armour and spell rules now follow the ${VERSION_NAMES[rulesFrom]} version.`;
+  });
+  if (rulesAvailable.length > 1) controls.append(field('Battle rules from', battleRulesSelect));
   controls.append(
     doorButton,
     field('Thugs', thugsSelect),
@@ -1036,7 +1129,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
 
   root.append(heading, versions, controls, canvas, info, delveLog, partyBox);
   root.append(rulesHeading, rulesControls, rulesTable);
-  root.append(battleHeading, battleControls, battleLog);
+  root.append(battleHeading, battleControls, commandBox, battleLog);
   if (hasFigures) root.append(sheetHeading, sheetControls, sheetCanvas);
   apply();
   if (hasFigures) fillFigureLooks();

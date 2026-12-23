@@ -82,6 +82,7 @@ export function monsterFighter(stats: Uint8Array, items: readonly FighterItem[])
     armour: [stats[19], stats[20], stats[21], stats[22]],
     armourOther: stats[23],
     recovering: [stats[6], stats[7], stats[8], stats[9]].includes(REGENERATES),
+    poisonKinds: [stats[6], stats[7], stats[8], stats[9]],
   });
   const weapon = stats[31] > 0 ? items[stats[31]] : undefined;
   if (weapon) {

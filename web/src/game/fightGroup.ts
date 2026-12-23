@@ -1,6 +1,6 @@
 import { createBattle, playRound, type Report } from './battleRun.ts';
 import type { Random } from './encounter.ts';
-import type { Fighter, Outcome } from './fight.ts';
+import type { Fighter, Outcome, Poison } from './fight.ts';
 import { characterFighter, monsterFighter, type FighterItem } from './fighters.ts';
 import type { EncounterGroup } from './model.ts';
 
@@ -27,6 +27,7 @@ export function fightGroup(
   items: readonly FighterItem[],
   random: Random,
   dungeon = false,
+  poisons: readonly Poison[] = [],
 ): FightResult {
   const labels = [...names];
   const sources: Uint8Array[] = [];
@@ -40,7 +41,11 @@ export function fightGroup(
         }),
   );
   const battle = createBattle(
-    records.map((record) => characterFighter(record, items)),
+    records.map((record, k) => {
+      const member = characterFighter(record, items);
+      if (poisons[k]) member.poison = { ...poisons[k] };
+      return member;
+    }),
     foes.slice(0, MAX_MONSTERS),
     true,
   );

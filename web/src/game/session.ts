@@ -1,5 +1,5 @@
 import type { StartParty } from './model.ts';
-import type { Fighter } from './fight.ts';
+import { noPoison, type Fighter, type Poison } from './fight.ts';
 import type { Position } from './world.ts';
 import { CITY_MAP } from './world.ts';
 import { IN_USE_OFFSET } from './town.ts';
@@ -17,6 +17,7 @@ export interface Session {
   position: Position;
   counters: Uint8Array;
   hour: number;
+  poison: Poison[];
 }
 
 export function newSession(start: StartParty): Session {
@@ -25,6 +26,7 @@ export function newSession(start: StartParty): Session {
     position: { ...START_POSITION },
     counters: start.header.slice(COUNTER_START, COUNTER_START + COUNTER_COUNT),
     hour: start.header[HOUR_OFFSET],
+    poison: start.characters.map(() => noPoison()),
   };
 }
 
@@ -36,7 +38,7 @@ export function members(session: Session): number[] {
   return memberIndexes(session.records);
 }
 
-export function applyFighters(records: readonly Uint8Array[], fighters: readonly Fighter[]): void {
+export function applyFighters(records: readonly Uint8Array[], fighters: readonly Fighter[], poison: Poison[] = []): void {
   memberIndexes(records).forEach((member, k) => {
     const fighter = fighters[k];
     const record = records[member];
@@ -44,11 +46,12 @@ export function applyFighters(records: readonly Uint8Array[], fighters: readonly
     record[LIFE_OFFSET] = fighter.life;
     record[SERIOUS_OFFSET] = fighter.serious;
     record[LIGHT_OFFSET] = fighter.light;
+    if (poison[member]) poison[member] = { ...fighter.poison };
   });
 }
 
 export function applyBattle(session: Session, fighters: readonly Fighter[]): void {
-  applyFighters(session.records, fighters);
+  applyFighters(session.records, fighters, session.poison);
 }
 
 export function partyLost(session: Session): boolean {
@@ -65,19 +68,31 @@ function unhex(text: unknown, length?: number): Uint8Array {
   return bytes;
 }
 
+function readPoison(raw: unknown, count: number): Poison[] {
+  if (raw === undefined) return Array.from({ length: count }, () => noPoison());
+  if (!Array.isArray(raw) || raw.length !== count) throw new Error('A saved game holds damaged poison data');
+  return raw.map((entry: unknown) => {
+    const { rounds, light, life, skill } = (entry ?? {}) as Record<string, unknown>;
+    if (![rounds, light, life, skill].every((n) => Number.isInteger(n) && (n as number) >= 0 && (n as number) <= 255))
+      throw new Error('A saved game holds damaged poison data');
+    return { rounds: rounds as number, light: light as number, life: life as number, skill: skill as number };
+  });
+}
+
 export function save(session: Session): string {
   return JSON.stringify({
     records: session.records.map(hex),
     position: session.position,
     counters: hex(session.counters),
     hour: session.hour,
+    poison: session.poison,
   });
 }
 
 export function load(text: string, recordSize: number): Session {
   const raw: unknown = JSON.parse(text);
   if (typeof raw !== 'object' || raw === null) throw new Error('A saved game is not a record');
-  const { records, position, counters, hour } = raw as Record<string, unknown>;
+  const { records, position, counters, hour, poison } = raw as Record<string, unknown>;
   const where = position as Record<string, unknown> | null;
   if (!Array.isArray(records) || records.length === 0 || !where) throw new Error('A saved game is incomplete');
   const { map, x, y } = where;
@@ -87,5 +102,6 @@ export function load(text: string, recordSize: number): Session {
     position: { map: map as number, x: x as number, y: y as number },
     counters: unhex(counters),
     hour: hour as number,
+    poison: readPoison(poison, records.length),
   };
 }

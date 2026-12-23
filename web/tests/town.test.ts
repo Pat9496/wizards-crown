@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buy, coinValue, freeSlot, giveItem, pay, tavern, temple } from '../src/game/town.ts';
+import { changeMoney, shopGoods, shopItem, buy, coinValue, freeSlot, giveItem, pay, tavern, temple } from '../src/game/town.ts';
 
 function record(coins: number[], fatigue = 0, inUse = 1): Uint8Array {
   const r = new Uint8Array(162);
@@ -93,5 +93,41 @@ describe('the temple', () => {
     expect(temple([a, b])).toEqual([0]);
     expect(a[43]).toBe(62);
     expect(b[43]).toBe(1);
+  });
+});
+
+describe('general shops', () => {
+  it('sell torches, rope, bandages, lockpicks and crowbars in events 7 to 11', () => {
+    expect([7, 8, 9, 10, 11].map(shopItem)).toEqual([2, 7, 8, 9, 11]);
+    expect(shopItem(3)).toBeUndefined();
+  });
+  it('has the Armory sell items 26 to 57 and the other events nothing', () => {
+    const goods = shopGoods(5);
+    expect([goods[0], goods[goods.length - 1], goods.length]).toEqual([26, 57, 32]);
+    expect(shopGoods(7)).toEqual([2]);
+    expect(shopGoods(3)).toEqual([]);
+  });
+});
+
+describe('the Moneychanger', () => {
+  it('takes a fee of 10 and turns every ten coins of a kind into one of the next', () => {
+    const r = new Uint8Array(162);
+    r[37] = 95;
+    r[38] = 4;
+    expect(changeMoney(r)).toBe(true);
+    expect([r[37], r[38], r[39], r[40]]).toEqual([5, 2, 1, 0]);
+  });
+  it('carries on up the kinds in one go', () => {
+    const r = new Uint8Array(162);
+    r[37] = 250;
+    r[38] = 95;
+    changeMoney(r);
+    expect([r[37], r[38], r[39], r[40]]).toEqual([0, 9, 1, 1]);
+  });
+  it('does nothing when the fee cannot be paid', () => {
+    const r = new Uint8Array(162);
+    r[37] = 9;
+    expect(changeMoney(r)).toBe(false);
+    expect(r[37]).toBe(9);
   });
 });

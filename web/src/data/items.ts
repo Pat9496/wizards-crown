@@ -73,3 +73,50 @@ export function dosWeaponStats(exe: Uint8Array): WeaponStats[] {
     return { protection: Array.from(exe.subarray(at + 13, at + 18)), damage: exe[at + 18], kind: exe[at + 19] };
   });
 }
+
+export const SPELL_COUNT = 24;
+const SPELL_BYTES = 24;
+const SPELL_PRICE = 21;
+
+export function dosSpellPrices(exe: Uint8Array): number[] {
+  const name = [...'COUNTER MAGIC\0'].map((c) => c.charCodeAt(0));
+  for (let at = 0; at + SPELL_COUNT * SPELL_BYTES <= exe.length; at++) {
+    if (!name.every((byte, i) => exe[at + i] === byte)) continue;
+    return Array.from(
+      { length: SPELL_COUNT },
+      (_, k) => exe[at + k * SPELL_BYTES + SPELL_PRICE] | (exe[at + k * SPELL_BYTES + SPELL_PRICE + 1] << 8),
+    );
+  }
+  throw new Error('No spell table found in the DOS program');
+}
+
+export function dosSpellNames(exe: Uint8Array): string[] {
+  const name = [...'COUNTER MAGIC\0'].map((c) => c.charCodeAt(0));
+  for (let at = 0; at + SPELL_COUNT * SPELL_BYTES <= exe.length; at++) {
+    if (!name.every((byte, i) => exe[at + i] === byte)) continue;
+    return Array.from({ length: SPELL_COUNT }, (_, k) => {
+      const raw = exe.subarray(at + k * SPELL_BYTES, at + k * SPELL_BYTES + 18);
+      const end = raw.indexOf(0);
+      return String.fromCharCode(...(end < 0 ? raw : raw.subarray(0, end)));
+    });
+  }
+  throw new Error('No spell table found in the DOS program');
+}
+
+export const SKILL_COUNT = 30;
+const SKILL_BYTES = 18;
+
+export function dosSkillTable(exe: Uint8Array): { names: string[]; costs: number[] } {
+  const first = [...'Close Combat\0'].map((c) => c.charCodeAt(0));
+  const second = [...'Sword\0'].map((c) => c.charCodeAt(0));
+  for (let at = 0; at + SKILL_COUNT * SKILL_BYTES <= exe.length; at++) {
+    if (!first.every((byte, i) => exe[at + i] === byte) || !second.every((byte, i) => exe[at + SKILL_BYTES + i] === byte)) continue;
+    const names = Array.from({ length: SKILL_COUNT }, (_, k) => {
+      const raw = exe.subarray(at + k * SKILL_BYTES, at + k * SKILL_BYTES + SKILL_BYTES - 1);
+      const end = raw.indexOf(0);
+      return String.fromCharCode(...(end < 0 ? raw : raw.subarray(0, end)));
+    });
+    return { names, costs: Array.from({ length: SKILL_COUNT }, (_, k) => exe[at + k * SKILL_BYTES + SKILL_BYTES - 1]) };
+  }
+  throw new Error('No skill table found in the DOS program');
+}

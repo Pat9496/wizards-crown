@@ -1,6 +1,22 @@
 import { damageStrength, defenceValue, hitLocation, hitMargin, outOfAction, protection, shieldAbsorbs, wound } from './battle.ts';
 import type { Random } from './encounter.ts';
 
+export interface Poison {
+  rounds: number;
+  light: number;
+  life: number;
+  skill: number;
+}
+
+export const POISON_ROUNDS = 10;
+export const POISON_FIRST = 6;
+export const POISON_LIGHT = [4, 8, 16];
+export const POISON_LIFE = [2, 4, 8];
+
+export function noPoison(): Poison {
+  return { rounds: 0, light: 0, life: 0, skill: 0 };
+}
+
 export interface Fighter {
   speed: number;
   attackSkill: number;
@@ -21,6 +37,8 @@ export interface Fighter {
   down: boolean;
   dead: boolean;
   recovering: boolean;
+  poison: Poison;
+  poisonKinds: number[];
 }
 
 export type Result =
@@ -49,6 +67,8 @@ export function fighter(overrides: Partial<Fighter> = {}): Fighter {
     down: false,
     dead: false,
     recovering: false,
+    poison: noPoison(),
+    poisonKinds: [],
     ...overrides,
   };
 }
@@ -89,6 +109,12 @@ export function attack(attacker: Fighter, defender: Fighter, random: Random): Re
   if (result.bleedsSeriously) defender.bleedSerious = add255(defender.bleedSerious, result.bleeding);
   else defender.bleedLight = add255(defender.bleedLight, result.bleeding);
   defender.seriousFlag = defender.seriousFlag || result.seriousInjuryFlag;
+  const kind = [0, 1, 2].find((k) => attacker.poisonKinds.includes(POISON_FIRST + k));
+  if (kind !== undefined) {
+    defender.poison.rounds = POISON_ROUNDS;
+    defender.poison.light = Math.max(defender.poison.light, POISON_LIGHT[kind]);
+    defender.poison.life = Math.max(defender.poison.life, POISON_LIFE[kind]);
+  }
   defender.down = outOfAction(defender.light, defender.serious, defender.life, random);
   return { kind: 'hit', absorbed, location, damage, down: defender.down };
 }
@@ -102,6 +128,12 @@ function subtract(value: number, amount: number): number {
 
 export function endOfRound(target: Fighter, maxLife: number, recovering = target.recovering): void {
   if (target.dead) return;
+  if (target.poison.rounds > 0) {
+    target.poison.rounds -= 1;
+    target.light = add255(target.light, target.poison.light);
+    target.life = subtract(target.life, target.poison.life);
+    if (target.poison.rounds === 0) target.poison.skill = 0;
+  }
   target.life = subtract(target.life, target.bleedLight + target.bleedSerious);
   if (target.life === 0) {
     target.dead = true;

@@ -116,6 +116,9 @@ export interface GameData {
   monsters: Monster[];
   items: Item[];
   itemEffects: Partial<Record<Version, ItemEffects[]>>;
+  spellPrices: Partial<Record<Version, number[]>>;
+  spellNames: Partial<Record<Version, string[]>>;
+  skills: Partial<Record<Version, { names: string[]; costs: number[] }>>;
   dungeonEntries: Partial<Record<Version, Record<string, DungeonEntry[]>>>;
   dungeons: Dungeon[];
 }

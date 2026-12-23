@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { carriedCoins, carriedItems, memberSheet } from '../src/game/partyView.ts';
+import { carriedCoins, carriedSlots, carriedItems, memberSheet } from '../src/game/partyView.ts';
 import { COIN_OFFSET, EMPTY_SLOT, ITEM_OFFSET } from '../src/game/town.ts';
 
 const record = () => {
@@ -14,7 +14,7 @@ describe('party sheet', () => {
     expect(carriedCoins(r)).toBe('no coins');
     r[COIN_OFFSET] = 5;
     r[COIN_OFFSET + 2] = 2;
-    expect(carriedCoins(r)).toBe('5 copper, 2 gold');
+    expect(carriedCoins(r)).toBe('5 copper, 2 electrum');
   });
   it('lists carried items and marks the ones in use', () => {
     const r = record();
@@ -28,5 +28,10 @@ describe('party sheet', () => {
     r[25] = 7;
     r[24] = 9;
     expect(memberSheet(r, 'HERO', () => '?').split('\n')[0]).toContain('life 7/9');
+  });
+  it('lists the slots that hold an item with their numbers', () => {
+    const r = record();
+    r[ITEM_OFFSET + 16] = 5;
+    expect(carriedSlots(r, (n) => `item ${n}`)).toEqual([{ slot: 2, label: 'item 5' }]);
   });
 });

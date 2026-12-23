@@ -1,6 +1,6 @@
 import { COIN_KINDS, COIN_OFFSET, ITEM_BYTES, ITEM_OFFSET, ITEM_SLOTS } from './town.ts';
 
-export const COIN_NAMES = ['copper', 'silver', 'gold', 'platinum'];
+export const COIN_NAMES = ['copper', 'silver', 'electrum', 'gold'];
 const EQUIPPED = 0x80;
 
 export function carriedItems(record: Uint8Array, itemName: (item: number) => string): string[] {
@@ -26,4 +26,13 @@ export function memberSheet(record: Uint8Array, name: string, itemName: (item: n
     `${name}: life ${record[25]}/${record[24]}, serious ${record[29]}, light ${record[30]}, fatigue ${record[33]}, power ${record[43]}/${record[77]}`,
     `  ${carriedCoins(record)}; ${items.length > 0 ? items.join(', ') : 'nothing carried'}`,
   ].join('\n');
+}
+
+export function carriedSlots(record: Uint8Array, itemName: (item: number) => string): { slot: number; label: string }[] {
+  const entries: { slot: number; label: string }[] = [];
+  for (let slot = 0; slot < ITEM_SLOTS; slot++) {
+    const type = record[ITEM_OFFSET + slot * ITEM_BYTES];
+    if ((type & 0x80) === 0) entries.push({ slot, label: itemName(type) });
+  }
+  return entries;
 }

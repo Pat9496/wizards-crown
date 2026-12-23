@@ -10,7 +10,17 @@ import { atariDungeonTexts, c64DungeonTexts, dosDungeonTexts } from './dungeonTe
 import { versions, type GameImages, type Version } from './images.ts';
 import { atariPages, atariScreen, c64Screen, dosScreen } from './screens.ts';
 import { dosDungeonEntries } from './dungeonEntries.ts';
-import { atariItems, c64Items, dosItems, dosWeaponStats, ITEM_COUNT, type ItemRecord } from './items.ts';
+import {
+  atariItems,
+  c64Items,
+  dosItems,
+  dosSkillTable,
+  dosSpellNames,
+  dosSpellPrices,
+  dosWeaponStats,
+  ITEM_COUNT,
+  type ItemRecord,
+} from './items.ts';
 import { atariMonsters, c64Monsters, dosMonsters, MONSTER_COUNT, type MonsterRecord } from './monsters.ts';
 import {
   DUNGEON_COUNT,
@@ -147,6 +157,12 @@ export function loadGameData(images: GameImages): GameData {
   if (c64?.exists('ITEMDATA')) itemTables.c64 = c64Items(c64.read('ITEMDATA'));
   const itemEffects: GameData['itemEffects'] = {};
   if (images.dos) itemEffects.dos = dosWeaponStats(images.dos.read('wc.exe'));
+  const spellPrices: GameData['spellPrices'] = {};
+  if (images.dos) spellPrices.dos = dosSpellPrices(images.dos.read('wc.exe'));
+  const spellNames: GameData['spellNames'] = {};
+  if (images.dos) spellNames.dos = dosSpellNames(images.dos.read('wc.exe'));
+  const skills: GameData['skills'] = {};
+  if (images.dos) skills.dos = dosSkillTable(images.dos.read('wc.exe'));
   const dungeonEntries: GameData['dungeonEntries'] = {};
   if (images.dos) dungeonEntries.dos = dosDungeonEntries(images.dos.read('wc.exe'));
   const items: Item[] = Array.from({ length: ITEM_COUNT }, (_, k) => {
@@ -195,6 +211,9 @@ export function loadGameData(images: GameImages): GameData {
     monsters,
     items,
     itemEffects,
+    spellPrices,
+    spellNames,
+    skills,
     dungeonEntries,
     dungeons,
   };

@@ -67,6 +67,25 @@ export function giveItem(record: Uint8Array, type: number, hands: number): boole
   return true;
 }
 
+export const GENERAL_SHOPS: Readonly<Record<number, number>> = { 7: 2, 8: 7, 9: 8, 10: 9, 11: 11 };
+
+export const MARKET_EVENT = 4;
+export const MONEYCHANGER_EVENT = 6;
+export const MONEYCHANGER_FEE = 10;
+export const ARMORY_EVENT = 5;
+export const ARMORY_FIRST = 26;
+export const ARMORY_LAST = 57;
+
+export function shopItem(event: number): number | undefined {
+  return GENERAL_SHOPS[event];
+}
+
+export function shopGoods(event: number): number[] {
+  if (event === ARMORY_EVENT) return Array.from({ length: ARMORY_LAST - ARMORY_FIRST + 1 }, (_, k) => ARMORY_FIRST + k);
+  const good = shopItem(event);
+  return good === undefined ? [] : [good];
+}
+
 export function buy(record: Uint8Array, type: number, hands: number, price: number): boolean {
   if (freeSlot(record) < 0 || coinValue(record) < price) return false;
   return pay(record, price) && giveItem(record, type, hands);
@@ -83,4 +102,14 @@ export function temple(records: readonly Uint8Array[]): number[] {
     restored.push(k);
   });
   return restored;
+}
+
+export function changeMoney(record: Uint8Array): boolean {
+  if (!pay(record, MONEYCHANGER_FEE)) return false;
+  for (let kind = 1; kind < COIN_KINDS; kind++) {
+    const lower = record[COIN_OFFSET + kind - 1];
+    record[COIN_OFFSET + kind] = (record[COIN_OFFSET + kind] + Math.floor(lower / 10)) & 0xff;
+    record[COIN_OFFSET + kind - 1] = lower % 10;
+  }
+  return true;
 }

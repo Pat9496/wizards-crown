@@ -31,10 +31,10 @@ data is shipped either way.
   zones and the marked squares and read out any square under the pointer. Left and right arrow keys change map.
 - **A first playable loop** (DOS data needed for the rules). Tick "Walk" to step over the world with the arrow keys, search
   with S, and meet what the encounter tables give: monster groups are fought out with the game's own battle rules and the
-  wounds stay with the party, taverns and temples rest and restore it, and Save and Load keep the game in your browser.
+  wounds and poison stay with the party, won fights pay coins and the items the monsters carry, taverns and temples rest and restore it, the party panel shows each member's coins and items, the shops (general shops, Armory, Moneychanger, caravan merchant, Alchemist, trainer and Wizard's Shop) work from the controls, First aid, Pray, Cure poison and Leave camp work from the controls, and Save and Load keep the game in your browser.
   With the DOS version, "Explore" on a dungeon walks its squares from the first entrance with the arrow keys; each square that has
   an event runs the program's own routine for it (the bartender of the Rusty Nail, for example) in a small built-in 8086
-  interpreter, and shows the matching message from your copy's text. There is no command menu or shopping yet.
+  interpreter, and shows the matching message from your copy's text. There is no full command menu or shopping yet.
 
 - Reading every kind of media above, and telling which versions a folder holds (`web/src/data/files.ts`).
 - Reading the seven 30 by 30 maps and encounter tables from DOS, Atari ST and C64 into one common model

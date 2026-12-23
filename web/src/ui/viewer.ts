@@ -11,12 +11,27 @@ import {
 } from '../data/tilesets.ts';
 import { DUNGEON_COUNT, GRID_SIZE, itemRecord, MAP_COUNT, monsterStats, type MapData } from '../game/model.ts';
 import { outcome, roll, search, type Outcome } from '../game/encounter.ts';
-import { firstAid } from '../game/camp.ts';
-import { memberSheet } from '../game/partyView.ts';
+import { PRAYER_NAMES, TREAT_POISON_SKILL, curePoison, firstAid, leaveCamp, pray, skillValue } from '../game/camp.ts';
+import { IMPROVEMENT_PRICE, WIZARD_EVENT, improve, wizardOffer } from '../game/wizardShop.ts';
+import { SKILL_OFFSET, TRAINING_EVENT, canTrain, train, trainingPrice } from '../game/training.ts';
+import { ALCHEMIST_EVENT, POTION_PRICES, POTION_SPELLS, brew } from '../game/alchemist.ts';
+import { type Prices, haggleFactor, sellItem, sellValue } from '../game/market.ts';
+import { COIN_NAMES, carriedSlots, memberSheet } from '../game/partyView.ts';
 import { applyRewards, collectRewards } from '../game/rewards.ts';
 import { fightGroup } from '../game/fightGroup.ts';
 import { applyBattle, applyFighters, load, memberIndexes, members, newSession, partyLost, save, type Session } from '../game/session.ts';
-import { temple, tavern } from '../game/town.ts';
+import {
+  ITEM_BYTES,
+  ITEM_OFFSET,
+  MARKET_EVENT,
+  MONEYCHANGER_EVENT,
+  MONEYCHANGER_FEE,
+  buy,
+  changeMoney,
+  shopGoods,
+  temple,
+  tavern,
+} from '../game/town.ts';
 import { canEnter } from '../game/board.ts';
 import { DungeonMachine } from '../game/dungeonMachine.ts';
 import { enterSquare, squareRoutine } from '../game/dungeonSquares.ts';
@@ -318,8 +333,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     const found = collectRewards(defeated, records, random);
     const left = applyRewards(records, found, (item) => data.items[item]?.hands ?? 0);
     const lines = found.coins.map(
-      (gift) =>
-        `${partyNames[gift.member] ?? `member ${gift.member}`} finds ${gift.count} ${['copper', 'silver', 'gold', 'platinum'][gift.kind]} coins.`,
+      (gift) => `${partyNames[gift.member] ?? `member ${gift.member}`} finds ${gift.count} ${COIN_NAMES[gift.kind]} coins.`,
     );
     const taken = found.items.filter((item) => !left.includes(item));
     if (taken.length > 0) lines.push(`Loot: ${taken.map((item) => data.items[item]?.name ?? `item ${item}`).join(', ')}.`);
@@ -340,6 +354,9 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
       : '';
   };
   const TAVERNS = new Set([1, 12, 15, 17]);
+  let shop:
+    | { goods: number[]; at: Position; changer?: boolean; market?: boolean; alchemist?: boolean; training?: boolean; wizard?: boolean }
+    | undefined;
   const describe = (found: Outcome): string => {
     if (found.kind === 'event') {
       const base = ` You are at ${eventKind(found.event)} (event ${found.event}).`;
@@ -348,6 +365,58 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
         const result = tavern(session.records, random);
         showParty();
         return `${base} The party rests and pays.${result.rumour === undefined ? '' : ` Rumour ${result.rumour + 1}.`}`;
+      }
+      if (found.event === WIZARD_EVENT && walker) {
+        shop = { goods: [], at: { ...walker }, wizard: true };
+        const offer = wizardOffer(session.records);
+        wizardSelect.replaceChildren(
+          ...(offer === 'poor'
+            ? []
+            : offer.candidates.map(
+                (c) =>
+                  new Option(
+                    `${partyNames[c.member] ?? `member ${c.member}`}: ${itemLabel(session!.records[c.member][ITEM_OFFSET + c.slot * ITEM_BYTES])}`,
+                    `${c.member},${c.slot}`,
+                  ),
+              )),
+        );
+        return offer === 'poor'
+          ? `${base} We can not help you, you do not have enough gold.`
+          : offer.candidates.length === 0
+            ? `${base} We cannot change any of your weapons.`
+            : `${base} The Wizards improve a magical item for ${IMPROVEMENT_PRICE} gold: pick it and press Improve.`;
+      }
+      if (found.event === TRAINING_EVENT && walker) {
+        shop = { goods: [], at: { ...walker }, training: true };
+        refreshSkills();
+        return `${base} A trainer teaches skills: pick the member and the skill, then press Train.`;
+      }
+      if (found.event === ALCHEMIST_EVENT && walker) {
+        shop = { goods: [], at: { ...walker }, alchemist: true };
+        const names = data.spellNames.dos;
+        potionSelect.replaceChildren(
+          ...POTION_SPELLS.map((spell, k) => new Option(`${names?.[spell] ?? `spell ${spell}`} (${POTION_PRICES[k]} copper)`, String(k))),
+        );
+        return `${base} The Proprietor rents out his equipment: pick a potion and press Brew.`;
+      }
+      if (found.event === MARKET_EVENT && walker) {
+        shop = { goods: [], at: { ...walker }, market: true };
+        refreshSlots();
+        return `${base} A caravan merchant buys items: pick the seller and the item, then Evaluate or Sell.`;
+      }
+      if (found.event === MONEYCHANGER_EVENT && walker) {
+        shop = { goods: [], at: { ...walker }, changer: true };
+        return `${base} The Moneychanger charges ${MONEYCHANGER_FEE} copper: press Change money.`;
+      }
+      const goods = shopGoods(found.event);
+      if (goods.length > 0 && walker) {
+        shop = { goods, at: { ...walker } };
+        goodsSelect.replaceChildren(
+          ...goods.map(
+            (item) => new Option(`${data.items[item]?.name ?? `item ${item}`} (${data.items[item]?.value ?? '?'} copper)`, String(item)),
+          ),
+        );
+        return `${base} A shop is open: pick the goods and press Buy.`;
       }
       if (found.event === 3) {
         temple(session.records);
@@ -366,6 +435,8 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
         data.monsters,
         itemTable,
         random,
+        false,
+        live.map((k) => session!.poison[k]),
       );
       applyBattle(session, fought.party);
       const loot = giveRewards(session.records, fought.defeated);
@@ -657,7 +728,205 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
           ? 'You have no bandages.'
           : `The wounds are bound (${result.amount}).${result.usedUp ? ' Some bandages have been used up.' : ''}`;
   });
-  controls.append(field('Healer', healerSelect), field('Patient', patientSelect), aidButton);
+  const prayerSelect = element('select', '', { 'aria-label': 'Prayer' });
+  PRAYER_NAMES.forEach((prayerName, k) => prayerSelect.append(new Option(prayerName, String(k))));
+  const prayButton = element('button', 'Pray', { type: 'button' });
+  prayButton.addEventListener('click', () => {
+    if (!session) {
+      info.textContent = 'Prayer needs a running game: switch on Walk first.';
+      return;
+    }
+    const healer = session.records[Number(healerSelect.value)];
+    const patient = session.records[Number(patientSelect.value)];
+    if (!healer || !patient) return;
+    const result = pray(healer, patient, Number(prayerSelect.value));
+    showParty();
+    info.textContent = result.kind === 'unable' ? 'Unable to pray.' : `The prayer is answered (power ${result.cost}).`;
+  });
+  const cureButton = element('button', 'Cure poison', { type: 'button' });
+  cureButton.addEventListener('click', () => {
+    if (!session) {
+      info.textContent = 'Curing poison needs a running game: switch on Walk first.';
+      return;
+    }
+    const healer = session.records[Number(healerSelect.value)];
+    const patient = Number(patientSelect.value);
+    if (!healer || !session.poison[patient]) return;
+    const result = curePoison(session.poison[patient], skillValue(healer, TREAT_POISON_SKILL), random);
+    info.textContent = `${partyNames[patient] ?? `member ${patient}`}${result === 'cured' ? ' is unpoisoned.' : ' is still poisoned.'}`;
+  });
+  const goodsSelect = element('select', '', { 'aria-label': 'Goods' });
+  const buyButton = element('button', 'Buy', { type: 'button' });
+  buyButton.addEventListener('click', () => {
+    if (!session || !walker || !shop || shop.at.map !== walker.map || shop.at.x !== walker.x || shop.at.y !== walker.y) {
+      info.textContent = 'There is no shop here.';
+      return;
+    }
+    const buyer = session.records[Number(patientSelect.value)];
+    const item = Number(goodsSelect.value);
+    const goods = data.items[item];
+    if (!buyer || !goods) return;
+    info.textContent = buy(buyer, item, goods.hands, goods.value)
+      ? `${partyNames[Number(patientSelect.value)] ?? 'The buyer'} buys ${goods.name} for ${goods.value} copper.`
+      : 'The buyer cannot pay, or has no room to carry it.';
+    showParty();
+  });
+  const changeButton = element('button', 'Change money', { type: 'button' });
+  changeButton.addEventListener('click', () => {
+    if (!session || !walker || !shop?.changer || shop.at.map !== walker.map || shop.at.x !== walker.x || shop.at.y !== walker.y) {
+      info.textContent = 'There is no Moneychanger here.';
+      return;
+    }
+    const customer = session.records[Number(patientSelect.value)];
+    if (!customer) return;
+    info.textContent = changeMoney(customer) ? 'The coins are changed up.' : 'The Moneychanger wants his fee.';
+    showParty();
+  });
+  const slotSelect = element('select', '', { 'aria-label': 'Item to sell' });
+  const itemLabel = (item: number) => data.items[item]?.name ?? `item ${item}`;
+  const refreshSlots = () => {
+    const record = session?.records[Number(patientSelect.value)];
+    slotSelect.replaceChildren(
+      ...(record ? carriedSlots(record, itemLabel) : []).map((entry) => new Option(entry.label, String(entry.slot))),
+    );
+  };
+  patientSelect.addEventListener('change', refreshSlots);
+  const merchant = (): { prices: Prices; seller: number; slot: number } | undefined => {
+    const spells = data.spellPrices.dos;
+    if (!session || !walker || !shop?.market || shop.at.map !== walker.map || shop.at.x !== walker.x || shop.at.y !== walker.y || !spells) {
+      info.textContent = 'There is no merchant here, or the DOS program is missing.';
+      return undefined;
+    }
+    return {
+      prices: { items: data.items.map((item) => item.value), spells },
+      seller: Number(patientSelect.value),
+      slot: Number(slotSelect.value),
+    };
+  };
+  const evaluateButton = element('button', 'Evaluate', { type: 'button' });
+  evaluateButton.addEventListener('click', () => {
+    const offer = merchant();
+    const record = offer && session?.records[offer.seller];
+    if (!offer || !session || !record || slotSelect.value === '') return;
+    const at = ITEM_OFFSET + offer.slot * ITEM_BYTES;
+    info.textContent = `The merchant offers ${sellValue(record.subarray(at, at + ITEM_BYTES), offer.prices, haggleFactor(session.records))} copper.`;
+  });
+  const sellButton = element('button', 'Sell', { type: 'button' });
+  sellButton.addEventListener('click', () => {
+    const offer = merchant();
+    if (!offer || !session || slotSelect.value === '') return;
+    const price = sellItem(session.records, offer.seller, offer.slot, offer.prices);
+    info.textContent = price === undefined ? 'There is nothing to sell there.' : `Sold for ${price} copper.`;
+    showParty();
+    refreshSlots();
+  });
+  const potionSelect = element('select', '', { 'aria-label': 'Potion' });
+  const brewButton = element('button', 'Brew', { type: 'button' });
+  brewButton.addEventListener('click', () => {
+    if (!session || !walker || !shop?.alchemist || shop.at.map !== walker.map || shop.at.x !== walker.x || shop.at.y !== walker.y) {
+      info.textContent = 'There is no alchemist here.';
+      return;
+    }
+    const maker = session.records[Number(patientSelect.value)];
+    if (!maker || potionSelect.value === '') return;
+    const result = brew(maker, Number(potionSelect.value), random);
+    info.textContent =
+      result.kind === 'noSkill'
+        ? 'I will not rent my equipment to those without the proper skills.'
+        : result.kind === 'full'
+          ? 'You are carrying too many items.'
+          : result.kind === 'poor'
+            ? 'Not enough money for the ingredients.'
+            : result.kind === 'failed'
+              ? 'The potion is a failure.'
+              : `The potion is a success: a vial of ${data.spellNames.dos?.[result.spell] ?? `spell ${result.spell}`}.`;
+    showParty();
+    refreshSlots();
+  });
+  const skillSelect = element('select', '', { 'aria-label': 'Skill to train' });
+  const refreshSkills = () => {
+    const skills = data.skills.dos;
+    const record = session?.records[Number(patientSelect.value)];
+    skillSelect.replaceChildren(
+      ...(skills && record
+        ? skills.names.flatMap((skillName, k) =>
+            canTrain(record, k)
+              ? [new Option(`${skillName} ${record[SKILL_OFFSET + k]} (${trainingPrice(record, k, skills.costs)} copper)`, String(k))]
+              : [],
+          )
+        : []),
+    );
+  };
+  patientSelect.addEventListener('change', refreshSkills);
+  const trainButton = element('button', 'Train', { type: 'button' });
+  trainButton.addEventListener('click', () => {
+    const skills = data.skills.dos;
+    if (
+      !session ||
+      !walker ||
+      !shop?.training ||
+      shop.at.map !== walker.map ||
+      shop.at.x !== walker.x ||
+      shop.at.y !== walker.y ||
+      !skills
+    ) {
+      info.textContent = 'There is no trainer here, or the DOS program is missing.';
+      return;
+    }
+    const pupil = session.records[Number(patientSelect.value)];
+    if (!pupil || skillSelect.value === '') return;
+    const result = train(pupil, Number(skillSelect.value), skills.costs);
+    info.textContent =
+      result === 'trained'
+        ? 'The skill improves by one.'
+        : result === 'poor'
+          ? 'Not enough money to buy it.'
+          : 'That skill cannot be trained.';
+    showParty();
+    refreshSkills();
+  });
+  const wizardSelect = element('select', '', { 'aria-label': 'Item to improve' });
+  const improveButton = element('button', 'Improve', { type: 'button' });
+  improveButton.addEventListener('click', () => {
+    if (!session || !walker || !shop?.wizard || shop.at.map !== walker.map || shop.at.x !== walker.x || shop.at.y !== walker.y) {
+      info.textContent = 'There is no Wizard shop here.';
+      return;
+    }
+    const offer = wizardOffer(session.records);
+    const [member, slot] = wizardSelect.value.split(',').map(Number);
+    if (offer === 'poor' || member === undefined || slot === undefined) {
+      info.textContent = 'We can not help you, you do not have enough gold.';
+      return;
+    }
+    info.textContent = improve(session.records, offer, { member, slot })
+      ? 'The Wizards return the improved weapon.'
+      : 'That item cannot be improved.';
+    showParty();
+    wizardSelect.replaceChildren();
+  });
+  const leaveButton = element('button', 'Leave camp', { type: 'button' });
+  leaveButton.addEventListener('click', () => {
+    if (!session) {
+      info.textContent = 'Leaving camp needs a running game: switch on Walk first.';
+      return;
+    }
+    const current = session;
+    const hurt = memberIndexes(current.records).filter((k) => leaveCamp(current.records[k], current.poison[k]));
+    showParty();
+    info.textContent =
+      hurt.length === 0
+        ? 'The party breaks camp.'
+        : `The party breaks camp. Look at: ${hurt.map((k) => partyNames[k] ?? `member ${k}`).join(', ')}.`;
+  });
+  controls.append(
+    field('Healer', healerSelect),
+    field('Patient', patientSelect),
+    aidButton,
+    field('Prayer', prayerSelect),
+    prayButton,
+    cureButton,
+    leaveButton,
+  );
   const battleControls = element('div', '', { class: 'controls' });
   battleControls.append(field('Group', battleSelect), battleButton);
 

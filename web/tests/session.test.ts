@@ -49,6 +49,20 @@ describe('a game session', () => {
     const again = load(save(session), 162);
     expect(again).toEqual(session);
   });
+  it('keeps the poison of each member through a battle and through a save', () => {
+    const session = newSession(start());
+    const poisoned = fighter({ life: 30 });
+    poisoned.poison = { rounds: 4, light: 8, life: 2, skill: 12 };
+    applyBattle(session, [fighter({ life: 12 }), poisoned]);
+    expect(session.poison[2]).toEqual({ rounds: 4, light: 8, life: 2, skill: 12 });
+    expect(load(save(session), 162).poison).toEqual(session.poison);
+  });
+  it('loads a save made before poison was kept', () => {
+    const session = newSession(start());
+    const old = JSON.parse(save(session)) as Record<string, unknown>;
+    delete old.poison;
+    expect(load(JSON.stringify(old), 162).poison).toEqual(session.poison);
+  });
   it('refuses damaged saves', () => {
     expect(() => load('not json', 162)).toThrow();
     expect(() => load('{}', 162)).toThrow();

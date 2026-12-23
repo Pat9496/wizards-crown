@@ -68,3 +68,27 @@ describe('loaded item effects', () => {
     expect(effects[26]).toMatchObject({ damage: 4, kind: 2 });
   });
 });
+
+describe('loaded spell prices', () => {
+  it('hold one price per spell of the DOS program', () => {
+    const images = findImages();
+    if (!images.dos) return;
+    const prices = loadGameData(images).spellPrices.dos!;
+    expect(prices).toHaveLength(24);
+    expect(prices[0]).toBe(100);
+    expect(prices[2]).toBe(50);
+    expect(loadGameData(images).spellNames.dos!.slice(0, 3)).toEqual(['COUNTER MAGIC', 'FOXFIRE', 'INVISIBILITY']);
+  });
+});
+
+describe('loaded skill table', () => {
+  it('holds 30 skill names and their training costs', () => {
+    const images = findImages();
+    if (!images.dos) return;
+    const skills = loadGameData(images).skills.dos!;
+    expect(skills.names).toHaveLength(30);
+    expect(skills.names[15]).toBe('First Aid');
+    expect(skills.costs[1]).toBe(4);
+    expect(skills.costs[28]).toBe(1);
+  });
+});

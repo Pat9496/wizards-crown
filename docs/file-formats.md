@@ -876,3 +876,19 @@ Story bytes: header bytes 316 to 333 are kept at `DS:0x7307` onwards (byte `i` o
 ### Explore mode and the session
 
 Explore mode now keeps a session next to the interpreter. Before each dungeon routine the viewer writes the session's party records, story bytes (`DS:0x7307`, index 7 skipped) and encounter counters (`DS:0x7BED`) into the interpreter's memory. Afterwards it copies them back. Quest flags set by dungeon routines, such as the Lord of the Manor flag in story byte 8, therefore reach the town events, and poison and rewards persist across fights.
+
+### Event 19: merchants with guards
+
+Routine `0x11DFC`. The choices are Attack, Talk and Leave (keys a/A, t/T, l/L). Talk prints the guild merchant's warning about brigands. Attack rolls `random(7)` against story byte 6. When the roll is below it, the merchants turn out to be brigands: story byte 5 is set to `0xFF` and the fight group is `0x30`. Otherwise story byte 6 is raised by one, story byte 5 is set to 1 only when byte 6 was 0 (else 0), and the fight group is `0x2D`. Byte 6 is the same byte the market uses as its price penalty. Event 20 is a crowd flavour text: a roll of `random(255)` below 64 prints one of three random crowd lines, otherwise a fixed one.
+
+### Event 22: thugs and the girl
+
+Routine `0x11FFE`, only while story byte 8 is 0. Help (h/H) sets story byte 8 to 1, prints the thugs and the girl's call for help, and starts fight group `0x2F`. Ignore (i/I) sets story byte 8 to `0x80`. Byte 8 is the flag the Lord of the Manor (event 23) reads, so only a helped girl leads to the magic sword.
+
+### Event 30: the temple's magical front door
+
+Routine `0x1290F`. It offers Attempt to enter or Leave and asks "Guard word ?" against the string `shalpa` (`DS:0x4BA6`). A match leads to "You are in the Temple." with the choice Rest for an hour or Leave. A rest advances the clock by one hour and, for each member whose in-use byte is 1, adds record byte 21 to byte 32 when the sum stays below byte 78, and raises power (byte 43) to half of byte 77 when it is lower. The engine reproduces the word check and the rest, but does not advance the clock. The words of the magic gates (events 28 and 29) are held in the same module; their item check at `0x0FB6:0x0441` is not ported.
+
+### Event 24: bones and the random item generator
+
+Routine `0x122F4`, only while story byte 12 is 0. It sets that byte to 1, prints the bones text, stores 20 (`0x14`) in story byte 11 and enters the post-battle routine at `0x15CE6`, which hands out the loot list. The random item generator lives at image offset `0x17435` (far address `0x15CE:0x1755`; the jump tables are relative to code base `0x15CE0`). It takes no arguments, picks an item class from the tables at `DS:0x5316` and `DS:0x5352`, fills an eight-byte item entry (type, modifier `0xFE` by default, spell, charge, bonus skill and amount, hands, flags) and appends it through `0x73DD` to the loot list at `DS:0x832C` with its count at `DS:0x8B2C`. Rather than rewriting its tables, the engine runs the original routine in the interpreter (`web/src/game/lootRoll.ts`) with its own dice and gives the 20 entries to the first members in use that have a free slot (`web/src/game/bones.ts`).

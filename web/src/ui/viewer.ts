@@ -12,6 +12,10 @@ import {
 import { DUNGEON_COUNT, GRID_SIZE, itemRecord, MAP_COUNT, monsterStats, type MapData } from '../game/model.ts';
 import { outcome, roll, search, type Outcome } from '../game/encounter.ts';
 import { PRAYER_NAMES, TREAT_POISON_SKILL, curePoison, firstAid, leaveCamp, pray, skillValue } from '../game/camp.ts';
+import { CARAVAN_EVENT, caravan, type CaravanChoice } from '../game/caravan.ts';
+import { THUGS_EVENT, thugs, type ThugsChoice } from '../game/thugs.ts';
+import { TEMPLE_DOOR_EVENT, restInTemple, templeOpens } from '../game/temple.ts';
+import { BONES_EVENT, bones } from '../game/bones.ts';
 import { LORD_EVENT, MAYOR_EVENT, lordReward, mayorReward } from '../game/mayor.ts';
 import { IMPROVEMENT_PRICE, WIZARD_EVENT, improve, wizardOffer } from '../game/wizardShop.ts';
 import { SKILL_OFFSET, TRAINING_EVENT, canTrain, train, trainingPrice } from '../game/training.ts';
@@ -357,7 +361,18 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   };
   const TAVERNS = new Set([1, 12, 15, 17]);
   let shop:
-    | { goods: number[]; at: Position; changer?: boolean; market?: boolean; alchemist?: boolean; training?: boolean; wizard?: boolean }
+    | {
+        goods: number[];
+        at: Position;
+        changer?: boolean;
+        market?: boolean;
+        alchemist?: boolean;
+        training?: boolean;
+        wizard?: boolean;
+        caravan?: boolean;
+        thugs?: boolean;
+        door?: boolean;
+      }
     | undefined;
   const describe = (found: Outcome): string => {
     if (found.kind === 'event') {
@@ -411,6 +426,14 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
         );
         return `${base} The Proprietor rents out his equipment: pick a potion and press Brew.`;
       }
+      if (found.event === THUGS_EVENT && walker && session.story[8] === 0) {
+        shop = { goods: [], at: { ...walker }, thugs: true };
+        return `${base} The Party sees some thugs chasing a young girl: choose Help or Ignore, then press Thugs.`;
+      }
+      if (found.event === CARAVAN_EVENT && walker) {
+        shop = { goods: [], at: { ...walker }, caravan: true };
+        return `${base} Some merchants with guards: choose Attack, Talk or Leave, then press Caravan.`;
+      }
       if (found.event === MARKET_EVENT && walker) {
         shop = { goods: [], at: { ...walker }, market: true };
         refreshSlots();
@@ -429,6 +452,16 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
           ),
         );
         return `${base} A shop is open: pick the goods and press Buy.`;
+      }
+      if (found.event === BONES_EVENT && images.dos) {
+        const result = bones(session.records, session.story, images.dos.read('wc.exe'), random);
+        showParty();
+        if (!result.taken) return base;
+        return `${base} Old weapons and equipment lie among the bones: the party takes ${result.found.length - result.left.length} items${result.left.length > 0 ? ` and leaves ${result.left.length} behind` : ''}.`;
+      }
+      if (found.event === TEMPLE_DOOR_EVENT && walker) {
+        shop = { goods: [], at: { ...walker }, door: true };
+        return `${base} You are at the temple's magical front door: press Temple door and speak the guard word.`;
       }
       if (found.event === 3) {
         temple(session.records);
@@ -941,7 +974,55 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
         ? 'The party breaks camp.'
         : `The party breaks camp. Look at: ${hurt.map((k) => partyNames[k] ?? `member ${k}`).join(', ')}.`;
   });
+  const caravanSelect = element('select', '', { 'aria-label': 'Caravan choice' });
+  (['attack', 'talk', 'leave'] as const).forEach((choice) => caravanSelect.append(new Option(choice, choice)));
+  const caravanButton = element('button', 'Caravan', { type: 'button' });
+  caravanButton.addEventListener('click', () => {
+    if (!session || !walker || !shop?.caravan || shop.at.map !== walker.map || shop.at.x !== walker.x || shop.at.y !== walker.y) {
+      info.textContent = 'There is no caravan here.';
+      return;
+    }
+    const result = caravan(caravanSelect.value as CaravanChoice, session.story, random);
+    const fight = result.kind === 'fight' ? describe({ kind: 'group', group: result.group }) : '';
+    info.textContent = [...result.lines, fight.trim()].filter((line) => line !== '').join(' ');
+    showParty();
+  });
+  const thugsSelect = element('select', '', { 'aria-label': 'Thugs choice' });
+  (['help', 'ignore'] as const).forEach((choice) => thugsSelect.append(new Option(choice, choice)));
+  const thugsButton = element('button', 'Thugs', { type: 'button' });
+  thugsButton.addEventListener('click', () => {
+    if (!session || !walker || !shop?.thugs || shop.at.map !== walker.map || shop.at.x !== walker.x || shop.at.y !== walker.y) {
+      info.textContent = 'There are no thugs here.';
+      return;
+    }
+    const result = thugs(thugsSelect.value as ThugsChoice, session.story);
+    shop = undefined;
+    const fight = result.kind === 'fight' ? describe({ kind: 'group', group: result.group }) : '';
+    const lines = result.kind === 'fight' ? result.lines : [];
+    info.textContent = [...lines, fight.trim()].filter((line) => line !== '').join(' ');
+    showParty();
+  });
+  const doorButton = element('button', 'Temple door', { type: 'button' });
+  doorButton.addEventListener('click', () => {
+    if (!session || !walker || !shop?.door || shop.at.map !== walker.map || shop.at.x !== walker.x || shop.at.y !== walker.y) {
+      info.textContent = 'There is no temple door here.';
+      return;
+    }
+    const spoken = window.prompt('Guard word ?') ?? '';
+    if (!templeOpens(spoken)) {
+      info.textContent = 'The door stays shut.';
+      return;
+    }
+    restInTemple(session.records);
+    info.textContent = 'You are in the Temple. You spend an hour resting and meditating ...';
+    showParty();
+  });
   controls.append(
+    doorButton,
+    field('Thugs', thugsSelect),
+    thugsButton,
+    field('Caravan', caravanSelect),
+    caravanButton,
     field('Healer', healerSelect),
     field('Patient', patientSelect),
     aidButton,

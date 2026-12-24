@@ -48,17 +48,30 @@ function shaded(colour: Rgb, level: number): Rgb {
   return lit.map((value, c) => Math.round(value * (1 - amount) + tint[c] * amount)) as Rgb;
 }
 
+const NEIGHBOURS: ReadonlyArray<readonly [number, number]> = [
+  [-1, 0],
+  [1, 0],
+  [0, -1],
+  [0, 1],
+];
+const TONE = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+
+function wrap(value: number): number {
+  return (value + TILE_SIZE) % TILE_SIZE;
+}
+
 function levelAt(tile: Uint8Array, palette: Rgb[], x: number, y: number): number {
   const colour = tile[y * TILE_SIZE + x];
   const own = luminance(palette[colour]);
-  const brighter = (nx: number, ny: number): boolean => {
-    if (nx < 0 || ny < 0 || nx >= TILE_SIZE || ny >= TILE_SIZE) return false;
-    const other = tile[ny * TILE_SIZE + nx];
+  const at = (nx: number, ny: number): number => tile[wrap(ny) * TILE_SIZE + wrap(nx)];
+  const darker = (nx: number, ny: number): boolean => {
+    const other = at(nx, ny);
     return other !== colour && luminance(palette[other]) < own;
   };
-  const edge = (brighter(x - 1, y) || brighter(x, y - 1) ? 2 : 0) - (brighter(x + 1, y) || brighter(x, y + 1) ? 2 : 0);
-  const gradient = y < TILE_SIZE / 3 ? 1 : y >= (TILE_SIZE * 2) / 3 ? -1 : 0;
-  return Math.max(-MAX_LEVEL, Math.min(MAX_LEVEL, Math.round((edge + gradient) / 1.5)));
+  const edge = (darker(x - 1, y) || darker(x, y - 1) ? 2 : 0) - (darker(x + 1, y) || darker(x, y + 1) ? 2 : 0);
+  if (edge !== 0 || NEIGHBOURS.some(([dx, dy]) => at(x + dx, y + dy) !== colour)) return Math.round(edge / 1.5);
+  const tone = TONE[(y % 4) * 4 + (x % 4)];
+  return tone < 4 ? 1 : tone >= 12 ? -1 : 0;
 }
 
 export function enhanceTileSet(set: TileSet): TileSet {

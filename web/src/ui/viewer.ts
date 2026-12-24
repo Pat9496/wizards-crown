@@ -58,9 +58,11 @@ import {
   tavern,
 } from '../game/town.ts';
 import { canEnter } from '../game/board.ts';
+import { DungeonLoop, type LoopSnapshot } from '../game/dungeonLoop.ts';
 import { DungeonMachine, type BattlePositions } from '../game/dungeonMachine.ts';
 import { nearSquares } from '../game/formation.ts';
 import { SCREEN_HEIGHT, SCREEN_WIDTH, TacticalBattle } from '../game/tacticalBattle.ts';
+import { dungeonKey, facingName, foldLog, withPosition } from './dungeonExplore.ts';
 import { gameKey } from './keys.ts';
 import { battleLooks, renderBattle } from './battleLook.ts';
 import { enterSquare, squareRoutine } from '../game/dungeonSquares.ts';
@@ -106,7 +108,9 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   const fightLines: string[] = [];
   let tactical: TacticalBattle | undefined;
   let pendingBattle: { monsters: number[]; sizes: number[]; positions: BattlePositions } | undefined;
-  let delve: { x: number; y: number; raw: Uint8Array; settings: Uint8Array; machine: DungeonMachine } | undefined;
+  let delve:
+    | { x: number; y: number; raw: Uint8Array; settings: Uint8Array; machine: DungeonMachine; loop?: DungeonLoop; log: string[] }
+    | undefined;
 
   root.replaceChildren();
   const heading = element('h1', "Wizard's Crown");
@@ -284,7 +288,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
 
   const delveBox = element('input', '', { type: 'checkbox' });
   const delveLabel = element('label');
-  delveLabel.append(delveBox, ' Explore (arrow keys)');
+  delveLabel.append(delveBox, ' Explore (keys)');
   delveBox.addEventListener('change', () => {
     const letter = String.fromCharCode(65 + index);
     const entry = data.dungeonEntries.dos?.[letter]?.[0];
@@ -306,55 +310,86 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     source = 'dos';
     const lower = letter.toLowerCase();
     const raw = exe.read(`dmap${lower}.src`).slice(0, GRID_SIZE * GRID_SIZE);
-    const machine: DungeonMachine = new DungeonMachine({
-      exe: exe.read('wc.exe'),
-      letter: index,
-      map: raw,
-      extras: exe.read(`hardata${lower}.src`),
-      settings: settings.slice(),
-      records: kept.records,
-      header: start.header,
-      random,
-      ask: () => {
-        const asked = [...machine.events].reverse().find((event) => event.kind === 'message');
-        return window.confirm(asked?.kind === 'message' ? dungeonText(asked.index) : 'Yes?');
-      },
-      battle: (monsters, sizes, fighting, positions) => {
-        if (tacticalBox.checked) {
-          pendingBattle = { monsters, sizes, positions };
-          fightLines.push('The battle is fought on the board.');
-          return;
-        }
-        if (!itemEffects()) {
-          fightLines.push('A fight breaks out, but the weapon and armour data is missing.');
-          return;
-        }
-        const all = kept.records.map((_, k) => fighting.record(k));
-        const live = characterIndexes(all);
-        const fought = fightGroup(
-          live.map((k) => all[k]),
-          live.map((k) => partyNames[k] ?? `character ${k}`),
-          { monsters, sizes },
-          data.monsters,
-          itemTable,
-          random,
-          true,
-        );
-        applyFighters(all, fought.party, kept.poison);
-        const loot = giveRewards(all, fought.defeated);
-        all.forEach((record, k) => fighting.writeRecord(k, record));
-        fightLines.push(
-          ...fought.lines,
-          fought.outcome === 'won' ? 'The party wins.' : fought.outcome === 'lost' ? 'The party is lost.' : 'The fight goes on.',
-          ...loot,
-        );
-      },
-    });
-    delve = { x: entry.columns[0], y: entry.rows[0], raw, settings: settings.slice(), machine };
+    const fightHere = (monsters: number[], sizes: number[], fighting: DungeonMachine, positions: BattlePositions) => {
+      if (tacticalBox.checked) {
+        pendingBattle = { monsters, sizes, positions };
+        fightLines.push('The battle is fought on the board.');
+        return;
+      }
+      if (!itemEffects()) {
+        fightLines.push('A fight breaks out, but the weapon and armour data is missing.');
+        return;
+      }
+      const all = kept.records.map((_, k) => fighting.record(k));
+      const live = characterIndexes(all);
+      const fought = fightGroup(
+        live.map((k) => all[k]),
+        live.map((k) => partyNames[k] ?? `character ${k}`),
+        { monsters, sizes },
+        data.monsters,
+        itemTable,
+        random,
+        true,
+      );
+      applyFighters(all, fought.party, kept.poison);
+      const loot = giveRewards(all, fought.defeated);
+      all.forEach((record, k) => fighting.writeRecord(k, record));
+      fightLines.push(
+        ...fought.lines,
+        fought.outcome === 'won' ? 'The party wins.' : fought.outcome === 'lost' ? 'The party is lost.' : 'The fight goes on.',
+        ...loot,
+      );
+    };
+    let loop: DungeonLoop | undefined;
+    try {
+      loop = new DungeonLoop({
+        exe: exe.read('wc.exe'),
+        letter: index,
+        map: raw,
+        extras: exe.read(`hardata${lower}.src`),
+        settings: settings.slice(),
+        records: kept.records,
+        header: start.header,
+        random,
+        files: exe,
+        entry,
+        battle: fightHere,
+      });
+    } catch {
+      loop = undefined;
+    }
+    const machine: DungeonMachine =
+      loop?.machine ??
+      new DungeonMachine({
+        exe: exe.read('wc.exe'),
+        letter: index,
+        map: raw,
+        extras: exe.read(`hardata${lower}.src`),
+        settings: settings.slice(),
+        records: kept.records,
+        header: start.header,
+        random,
+        ask: () => {
+          const asked = [...machine.events].reverse().find((event) => event.kind === 'message');
+          return window.confirm(asked?.kind === 'message' ? dungeonText(asked.index) : 'Yes?');
+        },
+        battle: fightHere,
+      });
+    delve = { x: entry.columns[0], y: entry.rows[0], raw, settings: settings.slice(), machine, log: [], ...(loop ? { loop } : {}) };
     delveLog.textContent = '';
     showParty();
-    info.textContent = 'Exploring: use the arrow keys.';
     apply();
+    if (loop) {
+      info.textContent = 'Exploring: the arrow keys move, < and > turn, ? shows the commands.';
+      fightLines.length = 0;
+      try {
+        loop.start();
+        afterLoop(loop.snapshot());
+      } catch (error) {
+        if (delve) delve.log = [error instanceof Error ? error.message : 'The dungeon loop failed.'];
+        delveLog.textContent = delve?.log.join('\n') ?? '';
+      }
+    } else info.textContent = 'Exploring: use the arrow keys.';
   });
   const tacticalBox = element('input', '', { type: 'checkbox' });
   tacticalBox.checked = images.dos !== undefined;
@@ -384,6 +419,12 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     session.records = session.records.map((_, k) => result.records[k] ?? session!.records[k]);
     session.story = battle.machine.story();
     session.counters = battle.machine.counters();
+    if (delve?.loop) {
+      const machine = delve.machine;
+      session.records = session.records.map((record, k) => withPosition(record, machine.record(k)));
+      machine.loadStory(session.story);
+      machine.loadCounters(session.counters);
+    }
     session.records.forEach((record, k) => delve?.machine.writeRecord(k, record));
     tactical = undefined;
     tacticalCanvas.hidden = true;
@@ -740,6 +781,46 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     return lines.join('\n');
   };
 
+  const afterLoop = (snapshot: LoopSnapshot) => {
+    if (!delve?.loop) return;
+    const loop = delve.loop;
+    const machine = delve.machine;
+    delve.x = snapshot.column;
+    delve.y = snapshot.row;
+    delve.raw = machine.map();
+    delve.settings = machine.settings();
+    if (session) {
+      session.records = session.records.map((_, k) => machine.record(k));
+      session.story = machine.story();
+      session.counters = machine.counters();
+    }
+    delve.log = foldLog(delve.log, snapshot.events, dungeonText);
+    delve.log.push(...fightLines);
+    fightLines.length = 0;
+    delveLog.textContent = delve.log.join('\n');
+    info.textContent = `${name()}, column ${snapshot.column + 1}, row ${snapshot.row + 1}, facing ${facingName(snapshot.facing)}.`;
+    showParty();
+    if (pendingBattle) startTactical();
+    if (loop.finished || snapshot.events.some((event) => event.kind === 'leave' || event.kind === 'ending')) {
+      delve = undefined;
+      delveBox.checked = false;
+    }
+    apply();
+  };
+  const pressLoop = (code: number) => {
+    if (!delve?.loop) return;
+    const machine = delve.machine;
+    if (session) {
+      session.records = session.records.map((record, k) => withPosition(record, machine.record(k)));
+      session.records.forEach((record, k) => machine.writeRecord(k, record));
+      machine.loadStory(session.story);
+      machine.loadCounters(session.counters);
+    }
+    fightLines.length = 0;
+    delve.loop.press(code);
+    afterLoop(delve.loop.snapshot());
+  };
+
   const DIRECTIONS: Record<string, [number, number]> = {
     ArrowUp: [0, -1],
     ArrowDown: [0, 1],
@@ -761,6 +842,17 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
         tactical = undefined;
         tacticalCanvas.hidden = true;
         info.textContent = error instanceof Error ? error.message : 'The battle stopped.';
+      }
+      return;
+    }
+    if (delve?.loop && kind === 'dungeon' && !activeFight && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      const code = dungeonKey(event.key);
+      if (code === undefined) return;
+      event.preventDefault();
+      try {
+        pressLoop(code);
+      } catch (error) {
+        info.textContent = error instanceof Error ? error.message : 'The dungeon loop stopped.';
       }
       return;
     }

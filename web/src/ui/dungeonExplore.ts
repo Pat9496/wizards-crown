@@ -1,0 +1,64 @@
+import type { Event } from '../game/dungeonMachine.ts';
+import { gameKey } from './keys.ts';
+
+const COLUMN_BYTE = 79;
+const FACING_BYTE = 81;
+const ARROW_KEYS: Readonly<Record<string, number>> = {
+  ArrowUp: 0x38,
+  ArrowDown: 0x32,
+  ArrowLeft: 0x34,
+  ArrowRight: 0x36,
+};
+const FORWARDED = new Set(['Enter', 'Escape']);
+const FACINGS: Readonly<Record<number, string>> = { 0: 'north', 2: 'east', 4: 'south', 6: 'west' };
+
+export const LOG_LIMIT = 14;
+
+export function dungeonKey(key: string): number | undefined {
+  const arrow = ARROW_KEYS[key];
+  if (arrow !== undefined) return arrow;
+  if (key.length === 1 || FORWARDED.has(key)) return gameKey(key);
+  return undefined;
+}
+
+export function facingName(facing: number): string {
+  return FACINGS[facing] ?? `facing ${facing}`;
+}
+
+export function withPosition(record: Uint8Array, source: Uint8Array): Uint8Array {
+  const copy = record.slice();
+  for (let byte = COLUMN_BYTE; byte <= FACING_BYTE; byte++) copy[byte] = source[byte];
+  return copy;
+}
+
+export function foldLog(log: readonly string[], events: readonly Event[], text: (index: number) => string, limit = LOG_LIMIT): string[] {
+  let lines = log.slice();
+  for (const event of events) {
+    switch (event.kind) {
+      case 'clear':
+        lines = [];
+        break;
+      case 'message':
+        lines.push(text(event.index));
+        break;
+      case 'text':
+        if (event.text.trim() !== '') lines.push(event.text);
+        break;
+      case 'question':
+        lines.push(event.answer ? 'You say yes.' : 'You say no.');
+        break;
+      case 'camp':
+        lines.push('The party may make camp: use the camp controls.');
+        break;
+      case 'leave':
+        lines.push('You leave the dungeon.');
+        break;
+      case 'ending':
+        lines.push('The game ends here.');
+        break;
+      default:
+        break;
+    }
+  }
+  return lines.slice(-limit);
+}

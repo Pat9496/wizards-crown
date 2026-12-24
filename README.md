@@ -32,9 +32,12 @@ data is shipped either way.
 - **A first playable loop** (DOS data needed for the rules). Tick "Walk" to step over the world with the arrow keys, search
   with S, and meet what the encounter tables give: monster groups are fought out with the game's own battle rules and the
   wounds and poison stay with the party, won fights pay coins and the items the monsters carry, taverns and temples rest and restore it, the party panel shows each member's coins and items, the shops (general shops, Armory, Moneychanger, caravan merchant, Alchemist, trainer and Wizard's Shop) work from the controls, the Town Mayor, the Lord of the Manor, the thugs and the girl, the merchant caravan, the temple door and the bones with random items are played, fights are played round by round with attack, wait, magic item and power spell commands with weapon, armour and spell numbers from the DOS, Atari ST or C64 version, and First aid, Pray, Cure poison and Leave camp work from the controls, and Save and Load keep the game in your browser.
-  With the DOS version, "Explore" on a dungeon walks its squares from the first entrance with the arrow keys; each square that has
-  an event runs the program's own routine for it (the bartender of the Rusty Nail, for example) in a small built-in 8086
-  interpreter, and shows the matching message from your copy's text. There is no full command menu or shopping yet.
+  With the DOS version, "Explore" on a dungeon runs the program's own dungeon command loop from the first entrance in a
+  small built-in 8086 interpreter: the arrow keys move, `<` and `>` turn, and the other command keys (`?` shows them) go
+  to the program, whose messages from your copy's text are shown as they come; each square event runs its own routine
+  (the bartender of the Rusty Nail, for example), fights start from the events that call for them, and `M` opens the camp
+  controls. Only `<`, `>`, the moves, `A`, `C`, `E`, `M`, `N`, `W` and `?` have been seen to work so far; `F`, `O`, `S` and
+  `T` have not, and there is no shopping yet.
 
 - Reading every kind of media above, and telling which versions a set of files holds (`web/src/data/images.ts` in the
   browser and in Node; `web/src/data/files.ts` finds the player's copy on disk, in Node only).

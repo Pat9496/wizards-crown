@@ -54,6 +54,8 @@ data is shipped either way.
   `npm run tiles -- atari-st OUT` or `npm run tiles -- dos char` draws a set of tile pictures.
 - The file formats found so far are written down in [docs/file-formats.md](docs/file-formats.md).
 
+Desktop (Tauri) and mobile (Capacitor) wrappers are configured but not built yet: see [docs/builds.md](docs/builds.md).
+
 ## Where it is going
 
 The aim follows the [Ultima V engine](https://github.com/synthwave-pixel/ultima5) this project is modelled on: the

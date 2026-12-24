@@ -32,3 +32,9 @@ web/tiles-*.png
 
 # The release data bundle built from the owner's own copies (npm run bundle)
 web/public/bundle.bin
+
+# Desktop and mobile builds (docs/builds.md)
+web/src-tauri/target/
+web/src-tauri/gen/
+web/android/
+web/ios/

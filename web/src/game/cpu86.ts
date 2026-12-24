@@ -49,12 +49,14 @@ export class Cpu {
   ip = 0;
   flags = 0x0002;
   halted = false;
+  waiting = false;
   steps = 0;
   readonly hooks = new Map<number, Hook>();
   interrupt: ((cpu: Cpu, number: number) => void) | undefined;
   ports: { read: (port: number, wide: boolean) => number; write: (port: number, value: number, wide: boolean) => void } | undefined;
   private prefixSegment = -1;
   private repeat = 0;
+  private instructionStart = 0;
 
   physical(segment: number, offset: number): number {
     return ((segment << 4) + (offset & 0xffff)) & (MEMORY_SIZE - 1);
@@ -412,6 +414,7 @@ export class Cpu {
     this.prefixSegment = -1;
     this.repeat = 0;
     const start = this.ip;
+    this.instructionStart = start;
     let opcode = this.fetch8();
     for (;;) {
       if (opcode === 0x26 || opcode === 0x2e || opcode === 0x36 || opcode === 0x3e) this.prefixSegment = (opcode >> 3) & 3;
@@ -849,12 +852,19 @@ export class Cpu {
     }
   }
 
-  runUntil(stopStack: number, limit: number): void {
+  retryInstruction(): void {
+    this.ip = this.instructionStart;
+    this.waiting = true;
+  }
+
+  runUntil(stopStack: number, limit: number): boolean {
     const start = this.steps;
-    while (!this.halted && this.steps - start < limit) {
+    this.waiting = false;
+    while (!this.halted && !this.waiting && this.steps - start < limit) {
       this.step();
-      if (this.ip === 0 && this.s[CS] === 0 && this.r[SP] === stopStack) return;
+      if (this.ip === 0 && this.s[CS] === 0 && this.r[SP] === stopStack) return true;
     }
-    if (!this.halted && this.steps - start >= limit) throw new CpuError('The routine did not finish');
+    if (!this.halted && !this.waiting && this.steps - start >= limit) throw new CpuError('The routine did not finish');
+    return false;
   }
 }

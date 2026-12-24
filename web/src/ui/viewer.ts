@@ -48,7 +48,10 @@ import {
   tavern,
 } from '../game/town.ts';
 import { canEnter } from '../game/board.ts';
-import { DungeonMachine } from '../game/dungeonMachine.ts';
+import { DungeonMachine, type BattlePositions } from '../game/dungeonMachine.ts';
+import { nearSquares } from '../game/formation.ts';
+import { SCREEN_HEIGHT, SCREEN_WIDTH, TacticalBattle } from '../game/tacticalBattle.ts';
+import { gameKey } from './keys.ts';
 import { enterSquare, squareRoutine } from '../game/dungeonSquares.ts';
 import { eventKind } from '../game/events.ts';
 import { type FighterItem } from '../game/fighters.ts';
@@ -88,6 +91,8 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   let previous: Position | undefined;
   let session: Session | undefined;
   const fightLines: string[] = [];
+  let tactical: TacticalBattle | undefined;
+  let pendingBattle: { monsters: number[]; sizes: number[]; positions: BattlePositions } | undefined;
   let delve: { x: number; y: number; raw: Uint8Array; settings: Uint8Array; machine: DungeonMachine } | undefined;
 
   root.replaceChildren();
@@ -301,7 +306,12 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
         const asked = [...machine.events].reverse().find((event) => event.kind === 'message');
         return window.confirm(asked?.kind === 'message' ? dungeonText(asked.index) : 'Yes?');
       },
-      battle: (monsters, sizes, fighting) => {
+      battle: (monsters, sizes, fighting, positions) => {
+        if (tacticalBox.checked) {
+          pendingBattle = { monsters, sizes, positions };
+          fightLines.push('The battle is fought on the board.');
+          return;
+        }
         if (!itemEffects()) {
           fightLines.push('A fight breaks out, but the weapon and armour data is missing.');
           return;
@@ -333,8 +343,129 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     info.textContent = 'Exploring: use the arrow keys.';
     apply();
   });
+  const tacticalBox = element('input', '', { type: 'checkbox' });
+  tacticalBox.checked = images.dos !== undefined;
+  const tacticalLabel = element('label');
+  tacticalLabel.append(tacticalBox, ' Original tactical battles');
+  const tacticalCanvas = element('canvas', '', { width: String(SCREEN_WIDTH), height: String(SCREEN_HEIGHT), 'aria-label': 'The battle' });
+  tacticalCanvas.style.width = `${SCREEN_WIDTH * 3}px`;
+  tacticalCanvas.style.imageRendering = 'pixelated';
+  tacticalCanvas.hidden = true;
+  const tacticalContext = tacticalCanvas.getContext('2d');
+  if (!tacticalContext) throw new Error('The browser cannot draw on a canvas');
+  const drawTactical = () => {
+    if (!tactical) return;
+    const image = tacticalContext.createImageData(SCREEN_WIDTH, SCREEN_HEIGHT);
+    image.data.set(tactical.screen());
+    tacticalContext.putImageData(image, 0, 0);
+  };
+  const endTactical = () => {
+    if (!tactical || !session) return;
+    const battle = tactical;
+    const result = battle.result();
+    session.records = session.records.map((_, k) => result.records[k] ?? session!.records[k]);
+    session.story = battle.machine.story();
+    session.counters = battle.machine.counters();
+    session.records.forEach((record, k) => delve?.machine.writeRecord(k, record));
+    tactical = undefined;
+    tacticalCanvas.hidden = true;
+    showParty();
+    info.textContent = 'The battle is over.';
+  };
+  const startTactical = () => {
+    const pending = pendingBattle;
+    pendingBattle = undefined;
+    const exe = images.dos;
+    const start = data.startParty.dos;
+    const extras = data.dungeons[index].extras.dos;
+    if (!pending || !delve || !session || !exe || !start || !extras) return;
+    const letter = String.fromCharCode(97 + index);
+    const taken = new Set<number>();
+    const party = memberIndexes(session.records);
+    const spots = nearSquares(delve.raw, GRID_SIZE, { x: delve.x, y: delve.y }, party.length);
+    spots.forEach((spot) => taken.add(spot.y * GRID_SIZE + spot.x));
+    const records = session.records.map((record) => record.slice());
+    party.forEach((member, k) => {
+      const spot = spots[k] ?? { x: delve!.x, y: delve!.y };
+      records[member][79] = spot.x;
+      records[member][80] = spot.y;
+      records[member][81] = 2;
+    });
+    const total = pending.sizes.reduce((sum, size) => sum + size, 0);
+    const placed = pending.positions.x.slice(0, total).every((x, k) => {
+      const y = pending.positions.y[k];
+      return x < GRID_SIZE && y < GRID_SIZE && canEnter(delve!.raw[y * GRID_SIZE + x] & 0x3f, false) && !taken.has(y * GRID_SIZE + x);
+    });
+    const around = placed
+      ? pending.positions
+      : (() => {
+          const free = nearSquares(delve.raw, GRID_SIZE, { x: delve.x, y: delve.y }, total + party.length + 6, taken).slice(-total);
+          return { x: free.map((spot) => spot.x), y: free.map((spot) => spot.y) };
+        })();
+    const battle = new TacticalBattle({
+      exe: exe.read('wc.exe'),
+      letter: index,
+      map: delve.raw,
+      extras: exe.read(`hardata${letter}.src`),
+      settings: delve.settings,
+      records,
+      header: start.header,
+      random,
+      files: exe,
+      group: { monsters: pending.monsters, sizes: pending.sizes },
+      positions: around,
+      terrain: exe.read('batterr.dst'),
+      column: delve.x,
+      row: delve.y,
+    });
+    battle.machine.loadStory(session.story);
+    battle.machine.loadCounters(session.counters);
+    tactical = battle;
+    tacticalCanvas.hidden = false;
+    try {
+      battle.start();
+      drawTactical();
+    } catch (error) {
+      tactical = undefined;
+      tacticalCanvas.hidden = true;
+      info.textContent = error instanceof Error ? error.message : 'The battle could not start.';
+    }
+  };
+  const startOutdoor = (group: number): boolean => {
+    const exe = images.dos;
+    const start = data.startParty.dos;
+    if (!tacticalBox.checked || !exe || !start || !session || !walker) return false;
+    const battle = new TacticalBattle({
+      exe: exe.read('wc.exe'),
+      letter: 0,
+      map: exe.read('dmapa.src'),
+      extras: exe.read('hardataa.src'),
+      settings: exe.read('ddata.src'),
+      records: session.records.map((record) => record.slice()),
+      header: start.header,
+      random,
+      files: exe,
+      group: { monsters: [], sizes: [] },
+      positions: { x: [], y: [] },
+      terrain: exe.read('batterr.dst'),
+      column: walker.x,
+      row: walker.y,
+      outdoor: { map: walker.map, group },
+    });
+    battle.machine.loadStory(session.story);
+    battle.machine.loadCounters(session.counters);
+    try {
+      battle.start();
+    } catch {
+      return false;
+    }
+    tactical = battle;
+    tacticalCanvas.hidden = false;
+    drawTactical();
+    return true;
+  };
   const delveLog = element('pre');
-  controls.append(delveLabel);
+  controls.append(delveLabel, tacticalLabel);
 
   const encounterRules = Object.values(data.encounterRules)[0];
   const encounterZones = Object.values(data.encounterZones)[0];
@@ -506,6 +637,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
       return base;
     }
     const group = encounterGroups?.[found.group];
+    if (startOutdoor(found.group)) return ' The battle is fought on the board.';
     if (session && group && itemEffects()) return beginFight(group);
     const names = group
       ? group.monsters.map((m, i) => `${data.monsters[m]?.name ?? `monster ${m}`} (about ${group.sizes[i]})`).join(', ')
@@ -578,6 +710,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     });
     lines.push(...fightLines);
     showParty();
+    if (pendingBattle) startTactical();
     if (delve.machine.events.some((event) => event.kind === 'leave' || event.kind === 'ending')) {
       delve = undefined;
       delveBox.checked = false;
@@ -594,6 +727,21 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
 
   window.onkeydown = (event) => {
     if (event.target instanceof HTMLSelectElement) return;
+    if (tactical) {
+      const code = gameKey(event.key);
+      if (code === undefined) return;
+      event.preventDefault();
+      try {
+        tactical.press(code);
+        drawTactical();
+        if (tactical.finished) endTactical();
+      } catch (error) {
+        tactical = undefined;
+        tacticalCanvas.hidden = true;
+        info.textContent = error instanceof Error ? error.message : 'The battle stopped.';
+      }
+      return;
+    }
     const way = DIRECTIONS[event.key];
     if (way && activeFight) {
       event.preventDefault();
@@ -1206,7 +1354,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   const battleControls = element('div', '', { class: 'controls' });
   battleControls.append(field('Group', battleSelect), battleButton);
 
-  root.append(heading, versions, controls, canvas, info, delveLog, partyBox);
+  root.append(heading, versions, controls, canvas, tacticalCanvas, info, delveLog, partyBox);
   root.append(rulesHeading, rulesControls, rulesTable);
   root.append(battleHeading, battleControls, commandBox, battleLog);
   if (hasFigures) root.append(sheetHeading, sheetControls, sheetCanvas);

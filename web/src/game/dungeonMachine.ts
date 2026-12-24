@@ -65,6 +65,8 @@ const KEYBOARD_INTERRUPT = 0x16;
 const DEFAULT_KEYS = [13, 0x61, 0x31, 0x78];
 const RETURN_FLAGS = 0x0242;
 const GROUP_SLOTS = 4;
+const POSITION_SLOTS = 24;
+const POSITION_ROWS = 0x18;
 const DOS_INTERRUPT = 0x21;
 const DOS_GET_DRIVE = 0x19;
 const DOS_DELETE = 0x41;
@@ -94,6 +96,11 @@ export type Event =
   | { kind: 'interrupt'; number: number }
   | { kind: 'question'; answer: boolean };
 
+export interface BattlePositions {
+  x: number[];
+  y: number[];
+}
+
 export interface DungeonSetup {
   exe: Uint8Array;
   letter: number;
@@ -105,7 +112,7 @@ export interface DungeonSetup {
   random: (most: number) => number;
   ask: () => boolean;
   key?: (() => number) | undefined;
-  battle?: (monsters: number[], sizes: number[], machine: DungeonMachine) => void;
+  battle?: (monsters: number[], sizes: number[], machine: DungeonMachine, positions: BattlePositions) => void;
 }
 
 export class DungeonMachine {
@@ -231,7 +238,13 @@ export class DungeonMachine {
         }
       }
       this.events.push({ kind: 'battle', monsters, sizes });
-      setup.battle?.(monsters, sizes, this);
+      const where = c.argument(1);
+      const positions: BattlePositions = { x: [], y: [] };
+      for (let k = 0; k < POSITION_SLOTS; k++) {
+        positions.x.push(c.read8(DS, where + k));
+        positions.y.push(c.read8(DS, where + POSITION_ROWS + k));
+      }
+      setup.battle?.(monsters, sizes, this, positions);
       c.write8(DS, BATTLE_RESULT, 0);
       c.r[0] = BATTLE_RESULT;
     });

@@ -35,3 +35,25 @@ export function callFar(cpu: Cpu, segment: number, offset: number, args: readonl
   cpu.r[4] = saved;
   return cpu.r[0];
 }
+
+export interface Call {
+  saved: number;
+  marker: number;
+}
+
+export function beginFar(cpu: Cpu, segment: number, offset: number, args: readonly number[]): Call {
+  const saved = cpu.r[4];
+  for (const arg of [...args].reverse()) cpu.push(arg);
+  cpu.push(RETURN_SEGMENT);
+  cpu.push(RETURN_OFFSET);
+  const marker = cpu.r[4] + 4;
+  cpu.s[1] = segment;
+  cpu.ip = offset;
+  return { saved, marker };
+}
+
+export function continueFar(cpu: Cpu, call: Call, limit = 20_000_000): boolean {
+  const finished = cpu.runUntil(call.marker, limit);
+  if (finished) cpu.r[4] = call.saved;
+  return finished;
+}

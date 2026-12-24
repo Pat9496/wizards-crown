@@ -1,6 +1,6 @@
 [package]
 name = "wizards-crown"
-version = "0.1.0"
+version = "0.1.1"
 description = "A TypeScript engine for SSI's Wizard's Crown, playing the player's own copy of the game."
 edition = "2021"
 publish = false

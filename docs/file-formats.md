@@ -366,7 +366,7 @@ dungeon; the common code only walks and fights. The engine does not yet read the
   character's record byte `0x20`, and the other classes step the character one square forward (`0x19617`, by the facing in
   record byte 81) and answer from the square there: for class 3, 1 when the square's routine kind (see above) is 2, 4, 6
   or 7 and 0 otherwise; for class 1, 1; for the rest, 1 when the new square's tile is 59 or higher. So these commands
-  depend on what lies ahead (a door or a trap, for example); which command is which has not been read.
+  depend on what lies ahead (a door or a trap, for example); the commands themselves are listed under "The original dungeon command loop run in the interpreter".
 - **The search command** (`0x19DEB`): after the character's detection value is drawn, the square's routine kind decides. A kind of
   0 or 6 and up gets the plain answer (`0x1A011`). Kinds 1 to 5 compare the draw with a value from the settings block at
   offset `0x20` plus the routine number: on a draw at or above it the plain answer is given, otherwise the dungeon's routine is
@@ -963,3 +963,32 @@ The battle screen is always the CGA picture the DOS program draws, so the other 
 The "Battle colours" menu lists Atari ST (enhanced), Commodore 64 (enhanced), DOS (enhanced), Atari ST, Commodore 64 and DOS (the original picture). Atari ST (enhanced) is the default; the three originals are always offered.
 
 The placement phase of an outdoor fight is left with `x` ("Xit placement phase") followed by `y` to the question "Do you wish to exit the placement phase"; the fight then begins. The other prompts of the phase are "Get character", the arrows `^>V<` and the digit keys that move the cursor.
+
+### The original dungeon command loop run in the interpreter
+
+The DOS program's own dungeon loop runs in the interpreter (`web/src/game/dungeonLoop.ts`, tested in `web/tests/dungeonLoop.test.ts`), in the same way as the tactical battle. Its entry is the far routine `0x181A:0x000F` (linear `0x181AF`), which the main program calls once from `0x1876` and which takes no arguments. It sets `DS:0x8BBE` and `DS:0x8BC2` to 1 and then repeats while the dungeon selector `DS:0x7311` is not 0: `0x1893:0x008D` and `0x1893:0x0419` (the party list and the screen), the near routine `0x181A:0x00A6` (clears `DS:0x7B8C` and `DS:0x8BBA`, and calls `0x1929:0x0352` for the active character) and the near routine `0x181A:0x00F1`, one turn, which returns at once when the selector is 0 or has bit `0x80` set. When the selector is 0 the routine calls `0x17F6:0x000D`, then `0x21BA:0x000C` once for each of the four dungeon buffers (the extras, the map, the settings and the messages, with the numbers `0x084A`, `0x0384`, `0x0138` and `0x0C08`; what it does with them has not been read) and returns 1 if byte `DS:0x6DF3` is 0 and 0 otherwise; the main program goes on to the camp `0x15CE:0x0006` after a 1. What the other routines of the module do has not been read.
+
+What the interpreter must supply is what the tactical battle needs: the program's start-up routine `0x0000:0x1A06` run first, the DOS file layer and the allocator (the loop loads the dungeon's shape files itself; with the loader hooks of the per-square routines still in place it prints "Disk error !", "Not enough memory" and "Press any key to continue."), and the stack in the data segment (`SS = DS`, top `0xF800`). The active character's records carry the square and facing in bytes 79 to 81 of every party member, as in a dungeon fight, and the selector is the dungeon's letter plus 1. Keys are read through `0x066E:0x0044` and the keyboard interrupt hook, and a read with no key waiting is retried when the next key arrives (`Cpu.retryInstruction`), so the loop yields at every prompt. The picture is the CGA picture at `B800:0000`; about 8,500 of its first 16,384 bytes are not zero once the view is drawn.
+
+The loop asks for input in two places. The party prompt `0x03A8:0x03CB` is the character chooser: it lists the party ("Current party members :", "Id Name Status", then "Active", "Independent" or "Following" for each) and waits for a letter `a` to `h` (upper or lower case), `x` leaves it; it is used for "Who will be active", "Alter who's status" and "Select which character". The command prompt "Type order (<,>, ? for help)" reads its key at `0x181A:0x0331` (linear `0x184D1`). That routine lowercases the key with the table at `DS:0x6BE9` (bit 0), compares it with 13 keys in a table at `0x181A:0x0375` (the key, then the target, four bytes each): `n`, `m`, `c`, Escape, Return, `/`, `?`, `a`, `w`, `<`, `,`, `>` and `.`. Every other key goes to the default at `0x187B0`, which looks the key up among the command letters at `DS:0x6268` (`A C E F M N O S T W ?` and a byte `0x18`), calls `0x1929:0x027D` with the ring index minus 2 for the checks, and, when the key is no order or the check fails, reads another key (`0x181A:0x0721`, which is where the loop waits after an ignored key). The command texts shown by the help are the strings that the word table at `DS:0x5688` points to.
+
+What each key does, seen from the entrance of dungeon A (square 2, 14, facing 2 which is east) with character `a` chosen as the active one:
+
+| Key | Result |
+|---|---|
+| `<` `,` | The facing in record byte 81 goes down by 2, modulo 8 (2 to 0, 0 to 6), without moving. |
+| `>` `.` | The facing goes up by 2, modulo 8 (2 to 4, 4 to 6, 6 to 0). Facing 0 is north, 2 east, 4 south. |
+| `8`, `2`, `6` | One square north, south or east, facing that way. `6` onto square 3, 14 shows message 18. |
+| `7` | One square north and one west, facing 6 (not examined further). |
+| `1`, `3`, `4`, `5`, `9` | Ignored at the entrance; the loop waits for another key. These squares were not looked at to see whether a wall blocks them. |
+| `A` | "Alter who's status" with the party list; a chosen character asks "Active, Independent or Following?". |
+| `C` | "Select which character" with the party list. What is shown for the chosen character has not been tried. |
+| `E` | Clears the window and prints "Nothing is found." (the search command, `0x19DEB`; the drawn random value was 0 here). |
+| `F`, `O`, `S`, `T` | Ignored at the entrance. They need something in front of the party (a person, a door) or a spell the character has; no square was found where one of them is accepted, so what they do has not been seen. |
+| `M` | Calls the camp hook (`0x15CE:0x0006`) and then asks "Who will be active" again. |
+| `N` | The next character becomes the active one (byte `DS:0x6DEB` goes from 0 to 1) and the status lines are printed again. |
+| `W` | Returns to the prompt with the view redrawn (the party waits for the active character). |
+| `?`, `/` | Clears the window and shows the first help page ("`<`,`>` change facing", "`#` move in direction", "`A` alter active status of characters", then "Press Esc for the main menu, a command letter to order or `<` or `>` for more help"). Escape goes back to the prompt. |
+| Escape, Return, `b`, `d`, `x` and the other letters | Ignored at the prompt. |
+
+Keys `0x20` to `0x7E` were each tried once at the prompt of dungeon A; none ended the loop and none reached an interrupt or a DOS service that the interpreter lacks. The `interrupt` event is no longer recorded for a keyboard read that finds no key (the read is retried instead). Only dungeon A was run; the other eleven dungeons, how the loop ends (the selector going to 0 on an exit square), stairs, and the fight, open, talk and cast commands are not verified.

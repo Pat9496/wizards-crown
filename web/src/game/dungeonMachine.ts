@@ -217,6 +217,7 @@ export class DungeonMachine {
       const regs = Array.from({ length: 6 }, (_, k) => c.read16(DS, at + 2 * k));
       if (number === KEYBOARD_INTERRUPT && regs[0] >> 8 === 0) {
         const key = (setup.key ?? this.defaultKey)() & 0xff;
+        if (c.waiting) return;
         regs[0] = (key << 8) | key;
       }
       regs.forEach((value, k) => c.write16(DS, at + 2 * k, value));

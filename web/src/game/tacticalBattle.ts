@@ -185,19 +185,27 @@ export class TacticalBattle {
     }
   }
 
-  screen(palette: readonly Rgb[] = CGA_PALETTE): Uint8ClampedArray {
+  pixels(): Uint8Array {
     const memory = this.machine.cpu.memory;
-    const rgba = new Uint8ClampedArray(SCREEN_WIDTH * SCREEN_HEIGHT * 4);
+    const out = new Uint8Array(SCREEN_WIDTH * SCREEN_HEIGHT);
     for (let y = 0; y < SCREEN_HEIGHT; y++)
       for (let x = 0; x < SCREEN_WIDTH; x++) {
         const byte = memory[VIDEO + (y & 1) * VIDEO_ODD + (y >> 1) * VIDEO_ROW + (x >> 2)];
-        const [r, g, b] = palette[(byte >> (6 - 2 * (x & 3))) & 3];
-        const at = (y * SCREEN_WIDTH + x) * 4;
-        rgba[at] = r;
-        rgba[at + 1] = g;
-        rgba[at + 2] = b;
-        rgba[at + 3] = 255;
+        out[y * SCREEN_WIDTH + x] = (byte >> (6 - 2 * (x & 3))) & 3;
       }
+    return out;
+  }
+
+  screen(palette: readonly Rgb[] = CGA_PALETTE): Uint8ClampedArray {
+    const pixels = this.pixels();
+    const rgba = new Uint8ClampedArray(SCREEN_WIDTH * SCREEN_HEIGHT * 4);
+    pixels.forEach((value, k) => {
+      const [r, g, b] = palette[value];
+      rgba[k * 4] = r;
+      rgba[k * 4 + 1] = g;
+      rgba[k * 4 + 2] = b;
+      rgba[k * 4 + 3] = 255;
+    });
     return rgba;
   }
 

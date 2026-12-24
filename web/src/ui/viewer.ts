@@ -52,12 +52,15 @@ import { DungeonMachine, type BattlePositions } from '../game/dungeonMachine.ts'
 import { nearSquares } from '../game/formation.ts';
 import { SCREEN_HEIGHT, SCREEN_WIDTH, TacticalBattle } from '../game/tacticalBattle.ts';
 import { gameKey } from './keys.ts';
+import { battleLooks, renderBattle } from './battleLook.ts';
 import { enterSquare, squareRoutine } from '../game/dungeonSquares.ts';
 import { eventKind } from '../game/events.ts';
 import { type FighterItem } from '../game/fighters.ts';
 import { CITY_MAP, step, tileAt, type Position } from '../game/world.ts';
 import { MAP_PIXELS, renderMap, renderSheet, SHEET_PIXELS } from './render.ts';
 
+const FIELD_COLUMNS = 10;
+const FIELD_ROWS = 6;
 const VERSION_NAMES: Record<Version, string> = { dos: 'DOS', 'atari-st': 'Atari ST', c64: 'Commodore 64' };
 
 type Kind = 'outdoor' | 'dungeon';
@@ -347,6 +350,10 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   tacticalBox.checked = images.dos !== undefined;
   const tacticalLabel = element('label');
   tacticalLabel.append(tacticalBox, ' Original tactical battles');
+  const paletteSelect = element('select', '', { 'aria-label': 'Battle colours' });
+  const battle = battleLooks(images);
+  battle.looks.forEach((entry, n) => paletteSelect.append(new Option(entry.label, String(n))));
+  paletteSelect.addEventListener('change', () => drawTactical());
   const tacticalCanvas = element('canvas', '', { width: String(SCREEN_WIDTH), height: String(SCREEN_HEIGHT), 'aria-label': 'The battle' });
   tacticalCanvas.style.width = `${SCREEN_WIDTH * 3}px`;
   tacticalCanvas.style.imageRendering = 'pixelated';
@@ -356,7 +363,8 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   const drawTactical = () => {
     if (!tactical) return;
     const image = tacticalContext.createImageData(SCREEN_WIDTH, SCREEN_HEIGHT);
-    image.data.set(tactical.screen());
+    const look = battle.looks[Number(paletteSelect.value)];
+    image.data.set(battle.original && look ? renderBattle(tactical.pixels(), battle.original, look) : tactical.screen());
     tacticalContext.putImageData(image, 0, 0);
   };
   const endTactical = () => {
@@ -391,6 +399,10 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
       records[member][80] = spot.y;
       records[member][81] = 2;
     });
+    const lit = delve.raw.slice();
+    for (let y = Math.max(0, delve.y - FIELD_ROWS); y <= Math.min(GRID_SIZE - 1, delve.y + FIELD_ROWS); y++)
+      for (let x = Math.max(0, delve.x - FIELD_COLUMNS); x <= Math.min(GRID_SIZE - 1, delve.x + FIELD_COLUMNS); x++)
+        lit[y * GRID_SIZE + x] &= 0xbf;
     const total = pending.sizes.reduce((sum, size) => sum + size, 0);
     const placed = pending.positions.x.slice(0, total).every((x, k) => {
       const y = pending.positions.y[k];
@@ -405,7 +417,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     const battle = new TacticalBattle({
       exe: exe.read('wc.exe'),
       letter: index,
-      map: delve.raw,
+      map: lit,
       extras: exe.read(`hardata${letter}.src`),
       settings: delve.settings,
       records,
@@ -465,7 +477,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     return true;
   };
   const delveLog = element('pre');
-  controls.append(delveLabel, tacticalLabel);
+  controls.append(delveLabel, tacticalLabel, field('Battle colours', paletteSelect));
 
   const encounterRules = Object.values(data.encounterRules)[0];
   const encounterZones = Object.values(data.encounterZones)[0];

@@ -10,7 +10,7 @@ export const MODIFIER_LEVELS = 5;
 export const NO_PART = 0xff;
 
 export interface Candidate {
-  member: number;
+  character: number;
   slot: number;
 }
 
@@ -28,29 +28,29 @@ export function wizardOffer(records: readonly Uint8Array[]): Offer | 'poor' {
   let want = IMPROVEMENT_PRICE;
   const payments = records.map(() => 0);
   const candidates: Candidate[] = [];
-  records.forEach((record, member) => {
+  records.forEach((record, character) => {
     if (record[IN_USE_OFFSET] !== 1) return;
     if (want > 0) {
       const give = Math.min(want, record[GOLD_OFFSET]);
-      payments[member] = give;
+      payments[character] = give;
       want -= give;
     }
     for (let slot = 0; slot < ITEM_SLOTS; slot++) {
       const at = ITEM_OFFSET + slot * ITEM_BYTES;
-      if (canImprove(record.subarray(at, at + ITEM_BYTES))) candidates.push({ member, slot });
+      if (canImprove(record.subarray(at, at + ITEM_BYTES))) candidates.push({ character, slot });
     }
   });
   return want > 0 ? 'poor' : { payments, candidates };
 }
 
 export function improve(records: readonly Uint8Array[], offer: Offer, choice: Candidate): boolean {
-  const record = records[choice.member];
-  if (!record || !offer.candidates.some((c) => c.member === choice.member && c.slot === choice.slot)) return false;
+  const record = records[choice.character];
+  if (!record || !offer.candidates.some((c) => c.character === choice.character && c.slot === choice.slot)) return false;
   const at = ITEM_OFFSET + choice.slot * ITEM_BYTES;
   if (!canImprove(record.subarray(at, at + ITEM_BYTES))) return false;
   record[at + 1] += 1;
-  records.forEach((member, k) => {
-    member[GOLD_OFFSET] -= offer.payments[k] ?? 0;
+  records.forEach((character, k) => {
+    character[GOLD_OFFSET] -= offer.payments[k] ?? 0;
   });
   return true;
 }

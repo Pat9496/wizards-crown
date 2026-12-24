@@ -5,10 +5,10 @@ export const COIN_CAPS = [250, 120, 50, 10];
 export const COIN_AMOUNT_STAT = 16;
 export const ITEM_STATS = [31, 32, 33];
 export const COIN_MAXIMUM = 250;
-export const MEMBER_SLOTS = 8;
+export const CHARACTER_SLOTS = 8;
 
 export interface CoinGift {
-  member: number;
+  character: number;
   kind: number;
   count: number;
 }
@@ -29,9 +29,9 @@ export function coinGifts(amount: number, chance: number, records: readonly Uint
     if (random(255) >= chance) break;
     const roll = random(255) >> Math.trunc(amount / 100);
     if (roll >= COIN_CAPS[kind]) break;
-    let member = random(MEMBER_SLOTS - 1);
-    while (records[member]?.[IN_USE_OFFSET] !== 1) member = random(MEMBER_SLOTS - 1);
-    gifts.push({ member, kind, count: random(amount) });
+    let character = random(CHARACTER_SLOTS - 1);
+    while (records[character]?.[IN_USE_OFFSET] !== 1) character = random(CHARACTER_SLOTS - 1);
+    gifts.push({ character, kind, count: random(amount) });
   }
   return gifts;
 }
@@ -48,7 +48,7 @@ export function collectRewards(defeated: readonly Uint8Array[], records: readonl
 
 export function applyRewards(records: readonly Uint8Array[], rewards: Rewards, hands: (item: number) => number): number[] {
   for (const gift of rewards.coins) {
-    const record = records[gift.member];
+    const record = records[gift.character];
     if (!record) continue;
     const at = COIN_OFFSET + gift.kind;
     record[at] = Math.min(COIN_MAXIMUM, record[at] + gift.count);

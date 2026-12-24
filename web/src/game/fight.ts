@@ -156,7 +156,7 @@ export function endOfRound(target: Fighter, maxLife: number, recovering = target
 export type Outcome = 'won' | 'lost' | 'going';
 
 function able(side: readonly Fighter[]): boolean {
-  return side.some((member) => !member.dead && !member.down);
+  return side.some((fighter) => !fighter.dead && !fighter.down);
 }
 
 export function battleOutcome(party: readonly Fighter[], monsters: readonly Fighter[]): Outcome {

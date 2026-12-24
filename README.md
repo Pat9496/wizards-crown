@@ -4,7 +4,7 @@
 desktop. Like OpenMW for Morrowind, it ships none of the game: it plays your own copy.*
 
 **Status: early.** The engine reads the game's files, and a browser page shows the seven maps in the game's own tiles.
-It does not play the game yet.
+It is only partly playable so far: see "What works today".
 
 ## Which copies it plays
 
@@ -36,7 +36,8 @@ data is shipped either way.
   an event runs the program's own routine for it (the bartender of the Rusty Nail, for example) in a small built-in 8086
   interpreter, and shows the matching message from your copy's text. There is no full command menu or shopping yet.
 
-- Reading every kind of media above, and telling which versions a folder holds (`web/src/data/files.ts`).
+- Reading every kind of media above, and telling which versions a set of files holds (`web/src/data/images.ts` in the
+  browser and in Node; `web/src/data/files.ts` finds the player's copy on disk, in Node only).
 - Reading the seven 30 by 30 maps and encounter tables from DOS, Atari ST and C64 into one common model
   (`web/src/data/load.ts`, `web/src/game/model.ts`). The three agree cell for cell on the maps; where they differ
   (three encounter cells), the loader notes it, and the encounter tables follow the most complete copy (DOS first).

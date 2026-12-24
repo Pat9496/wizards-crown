@@ -27,14 +27,24 @@ import { IMPROVEMENT_PRICE, WIZARD_EVENT, improve, wizardOffer } from '../game/w
 import { SKILL_OFFSET, TRAINING_EVENT, canTrain, train, trainingPrice } from '../game/training.ts';
 import { ALCHEMIST_EVENT, POTION_PRICES, POTION_SPELLS, brew } from '../game/alchemist.ts';
 import { MARKET_PENALTY, type Prices, haggleFactor, sellItem, sellValue } from '../game/market.ts';
-import { COIN_NAMES, carriedSlots, memberSheet } from '../game/partyView.ts';
+import { COIN_NAMES, carriedSlots, characterSheet } from '../game/partyView.ts';
 import { applyRewards, collectRewards } from '../game/rewards.ts';
 import { fightGroup, fightLabel, fightRound, finishFight, MAX_ROUNDS, startFight, type Fight } from '../game/fightGroup.ts';
 import { opponents, type Commands } from '../game/battleRun.ts';
 import { attemptSpell, castable } from '../game/magic.ts';
 import { magicSlots, spendCharge } from '../game/spells.ts';
 import type { EncounterGroup } from '../game/model.ts';
-import { applyBattle, applyFighters, load, memberIndexes, members, newSession, partyLost, save, type Session } from '../game/session.ts';
+import {
+  applyBattle,
+  applyFighters,
+  load,
+  characterIndexes,
+  characters,
+  newSession,
+  partyLost,
+  save,
+  type Session,
+} from '../game/session.ts';
 import {
   ITEM_BYTES,
   ITEM_OFFSET,
@@ -320,10 +330,10 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
           return;
         }
         const all = kept.records.map((_, k) => fighting.record(k));
-        const live = memberIndexes(all);
+        const live = characterIndexes(all);
         const fought = fightGroup(
           live.map((k) => all[k]),
-          live.map((k) => partyNames[k] ?? `member ${k}`),
+          live.map((k) => partyNames[k] ?? `character ${k}`),
           { monsters, sizes },
           data.monsters,
           itemTable,
@@ -350,10 +360,10 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   tacticalBox.checked = images.dos !== undefined;
   const tacticalLabel = element('label');
   tacticalLabel.append(tacticalBox, ' Original tactical battles');
-  const paletteSelect = element('select', '', { 'aria-label': 'Battle colours' });
+  const battleLookSelect = element('select', '', { 'aria-label': 'Battle look' });
   const battle = battleLooks(images);
-  battle.looks.forEach((entry, n) => paletteSelect.append(new Option(entry.label, String(n))));
-  paletteSelect.addEventListener('change', () => drawTactical());
+  battle.looks.forEach((entry, n) => battleLookSelect.append(new Option(entry.label, String(n))));
+  battleLookSelect.addEventListener('change', () => drawTactical());
   const tacticalCanvas = element('canvas', '', { width: String(SCREEN_WIDTH), height: String(SCREEN_HEIGHT), 'aria-label': 'The battle' });
   tacticalCanvas.style.width = `${SCREEN_WIDTH * 3}px`;
   tacticalCanvas.style.imageRendering = 'pixelated';
@@ -363,7 +373,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   const drawTactical = () => {
     if (!tactical) return;
     const image = tacticalContext.createImageData(SCREEN_WIDTH, SCREEN_HEIGHT);
-    const look = battle.looks[Number(paletteSelect.value)];
+    const look = battle.looks[Number(battleLookSelect.value)];
     image.data.set(battle.original && look ? renderBattle(tactical.pixels(), battle.original, look) : tactical.screen());
     tacticalContext.putImageData(image, 0, 0);
   };
@@ -389,15 +399,15 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     if (!pending || !delve || !session || !exe || !start || !extras) return;
     const letter = String.fromCharCode(97 + index);
     const taken = new Set<number>();
-    const party = memberIndexes(session.records);
+    const party = characterIndexes(session.records);
     const spots = nearSquares(delve.raw, GRID_SIZE, { x: delve.x, y: delve.y }, party.length);
     spots.forEach((spot) => taken.add(spot.y * GRID_SIZE + spot.x));
     const records = session.records.map((record) => record.slice());
-    party.forEach((member, k) => {
+    party.forEach((character, k) => {
       const spot = spots[k] ?? { x: delve!.x, y: delve!.y };
-      records[member][79] = spot.x;
-      records[member][80] = spot.y;
-      records[member][81] = 2;
+      records[character][79] = spot.x;
+      records[character][80] = spot.y;
+      records[character][81] = 2;
     });
     const lit = delve.raw.slice();
     for (let y = Math.max(0, delve.y - FIELD_ROWS); y <= Math.min(GRID_SIZE - 1, delve.y + FIELD_ROWS); y++)
@@ -477,7 +487,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     return true;
   };
   const delveLog = element('pre');
-  controls.append(delveLabel, tacticalLabel, field('Battle colours', paletteSelect));
+  controls.append(delveLabel, tacticalLabel, field('Battle look', battleLookSelect));
 
   const encounterRules = Object.values(data.encounterRules)[0];
   const encounterZones = Object.values(data.encounterZones)[0];
@@ -503,22 +513,22 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     const found = collectRewards(defeated, records, random);
     const left = applyRewards(records, found, (item) => data.items[item]?.hands ?? 0);
     const lines = found.coins.map(
-      (gift) => `${partyNames[gift.member] ?? `member ${gift.member}`} finds ${gift.count} ${COIN_NAMES[gift.kind]} coins.`,
+      (gift) => `${partyNames[gift.character] ?? `character ${gift.character}`} finds ${gift.count} ${COIN_NAMES[gift.kind]} coins.`,
     );
     const taken = found.items.filter((item) => !left.includes(item));
     if (taken.length > 0) lines.push(`Loot: ${taken.map((item) => data.items[item]?.name ?? `item ${item}`).join(', ')}.`);
     if (left.length > 0) lines.push('The party cannot carry everything.');
     return lines;
   };
-  const partyNames = (Object.values(data.startParty)[0]?.characters ?? []).map((member) => member.name);
+  const partyNames = (Object.values(data.startParty)[0]?.characters ?? []).map((character) => character.name);
   const partyBox = element('pre');
   const delveRecords = (machine: DungeonMachine): Uint8Array[] => Array.from({ length: partyNames.length }, (_, k) => machine.record(k));
   const showParty = () => {
     const records = session ? session.records : delve ? delveRecords(delve.machine) : undefined;
     partyBox.textContent = records
-      ? memberIndexes(records)
+      ? characterIndexes(records)
           .map((k) => {
-            return memberSheet(records[k], partyNames[k] ?? `member ${k}`, (item) => data.items[item]?.name ?? `item ${item}`);
+            return characterSheet(records[k], partyNames[k] ?? `character ${k}`, (item) => data.items[item]?.name ?? `item ${item}`);
           })
           .join('\n')
       : '';
@@ -553,7 +563,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
       if (found.event === LORD_EVENT) {
         const gift = lordReward(session.records, session.story);
         showParty();
-        return `${base} ${gift.kind === 'given' ? `The Lord of the Manor gives a magic sword to ${partyNames[gift.member] ?? `member ${gift.member}`}.` : gift.kind === 'full' ? 'The Lord will hold the sword until the party can carry it.' : 'The Lord of the Manor has nothing for you now.'}`;
+        return `${base} ${gift.kind === 'given' ? `The Lord of the Manor gives a magic sword to ${partyNames[gift.character] ?? `character ${gift.character}`}.` : gift.kind === 'full' ? 'The Lord will hold the sword until the party can carry it.' : 'The Lord of the Manor has nothing for you now.'}`;
       }
       if (found.event === MAYOR_EVENT) {
         const paid = mayorReward(session.records, session.counters, session.story);
@@ -569,8 +579,8 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
             : offer.candidates.map(
                 (c) =>
                   new Option(
-                    `${partyNames[c.member] ?? `member ${c.member}`}: ${itemLabel(session!.records[c.member][ITEM_OFFSET + c.slot * ITEM_BYTES])}`,
-                    `${c.member},${c.slot}`,
+                    `${partyNames[c.character] ?? `character ${c.character}`}: ${itemLabel(session!.records[c.character][ITEM_OFFSET + c.slot * ITEM_BYTES])}`,
+                    `${c.character},${c.slot}`,
                   ),
               )),
         );
@@ -583,7 +593,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
       if (found.event === TRAINING_EVENT && walker) {
         shop = { goods: [], at: { ...walker }, training: true };
         refreshSkills();
-        return `${base} A trainer teaches skills: pick the member and the skill, then press Train.`;
+        return `${base} A trainer teaches skills: pick the character and the skill, then press Train.`;
       }
       if (found.event === ALCHEMIST_EVENT && walker) {
         shop = { goods: [], at: { ...walker }, alchemist: true };
@@ -912,7 +922,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   const battleSelect = element('select', '', { 'aria-label': 'Encounter group' });
   const battleGroups = Object.values(data.encounterGroups)[0] ?? [];
   const effects = itemEffects();
-  const startMembers = (Object.values(data.startParty)[0]?.characters ?? []).filter((member) => member.record[31] > 0);
+  const startCharacters = (Object.values(data.startParty)[0]?.characters ?? []).filter((character) => character.record[31] > 0);
   fill(
     battleSelect,
     battleGroups.map((group, n): [string, string] => [
@@ -936,8 +946,8 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     commandRows.length = 0;
     if (!activeFight || !session) return;
     const { fight, live } = activeFight;
-    fight.battle.party.forEach((member, slot) => {
-      if (member.dead || member.down) return;
+    fight.battle.party.forEach((fighter, slot) => {
+      if (fighter.dead || fighter.down) return;
       const name = fightLabel(fight, slot);
       const select = element('select', '', { 'aria-label': `Command for ${name}` });
       select.append(new Option('Attack', 'attack'), new Option('Wait', 'wait'));
@@ -956,10 +966,10 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   };
   const beginFight = (group: EncounterGroup): string => {
     if (!session || !itemEffects()) return '';
-    const live = members(session);
+    const live = characters(session);
     const fight = startFight(
       live.map((k) => session!.records[k]),
-      live.map((k) => partyNames[k] ?? `member ${k}`),
+      live.map((k) => partyNames[k] ?? `character ${k}`),
       group,
       data.monsters,
       itemTable,
@@ -970,7 +980,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     activeFight = { fight, live };
     battleLog.textContent = '';
     buildCommands();
-    return ' A fight begins: choose a command for each member and press Round.';
+    return ' A fight begins: choose a command for each character and press Round.';
   };
   roundButton.addEventListener('click', () => {
     if (!activeFight || !session) return;
@@ -1013,8 +1023,8 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     const group = battleGroups[Number(battleSelect.value)];
     if (!effects || !group) return;
     const result = fightGroup(
-      startMembers.map((member) => member.record),
-      startMembers.map((member) => member.name),
+      startCharacters.map((character) => character.record),
+      startCharacters.map((character) => character.name),
       group,
       data.monsters,
       itemTable,
@@ -1105,7 +1115,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     const patient = Number(patientSelect.value);
     if (!healer || !session.poison[patient]) return;
     const result = curePoison(session.poison[patient], skillValue(healer, TREAT_POISON_SKILL), random);
-    info.textContent = `${partyNames[patient] ?? `member ${patient}`}${result === 'cured' ? ' is unpoisoned.' : ' is still poisoned.'}`;
+    info.textContent = `${partyNames[patient] ?? `character ${patient}`}${result === 'cured' ? ' is unpoisoned.' : ' is still poisoned.'}`;
   });
   const goodsSelect = element('select', '', { 'aria-label': 'Goods' });
   const buyButton = element('button', 'Buy', { type: 'button' });
@@ -1245,12 +1255,12 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
       return;
     }
     const offer = wizardOffer(session.records);
-    const [member, slot] = wizardSelect.value.split(',').map(Number);
-    if (offer === 'poor' || member === undefined || slot === undefined) {
+    const [character, slot] = wizardSelect.value.split(',').map(Number);
+    if (offer === 'poor' || character === undefined || slot === undefined) {
       info.textContent = 'We can not help you, you do not have enough gold.';
       return;
     }
-    const improved = improve(session.records, offer, { member, slot });
+    const improved = improve(session.records, offer, { character, slot });
     if (improved) addDays(session.clock, 1);
     info.textContent = improved ? 'The Wizards return the improved weapon.' : 'That item cannot be improved.';
     showParty();
@@ -1263,12 +1273,12 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
       return;
     }
     const current = session;
-    const hurt = memberIndexes(current.records).filter((k) => leaveCamp(current.records[k], current.poison[k]));
+    const hurt = characterIndexes(current.records).filter((k) => leaveCamp(current.records[k], current.poison[k]));
     showParty();
     info.textContent =
       hurt.length === 0
         ? 'The party breaks camp.'
-        : `The party breaks camp. Look at: ${hurt.map((k) => partyNames[k] ?? `member ${k}`).join(', ')}.`;
+        : `The party breaks camp. Look at: ${hurt.map((k) => partyNames[k] ?? `character ${k}`).join(', ')}.`;
   });
   const caravanSelect = element('select', '', { 'aria-label': 'Caravan choice' });
   (['attack', 'talk', 'leave'] as const).forEach((choice) => caravanSelect.append(new Option(choice, choice)));

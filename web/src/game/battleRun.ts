@@ -46,7 +46,7 @@ export function createBattle(party: Fighter[], monsters: Fighter[], onBoard = fa
     party,
     monsters,
     counters: Array.from({ length: SLOTS }, (_, slot) => (slot < PARTY_SLOTS ? PARTY_HEAD_START : 0)),
-    maxLife: [...party, ...monsters].map((member) => member.life),
+    maxLife: [...party, ...monsters].map((fighter) => fighter.life),
     armoured: [false, false],
     ...(onBoard ? { pieces: placeOnBoard(party.length, monsters.length), tiles: new Uint8Array(BOARD_WIDTH * BOARD_HEIGHT) } : {}),
   };
@@ -65,7 +65,7 @@ export function opponents(battle: Battle, slot: number): number[] {
   const own = slot < PARTY_SLOTS;
   const side = own ? battle.monsters : battle.party;
   const offset = own ? PARTY_SLOTS : 0;
-  return side.flatMap((member, k) => (member.dead || member.down ? [] : [offset + k]));
+  return side.flatMap((fighter, k) => (fighter.dead || fighter.down ? [] : [offset + k]));
 }
 
 export function playRound(
@@ -107,7 +107,9 @@ export function playRound(
         const list = opponents(battle, slot);
         const places = list.map((other) => pieceOf(battle, other)!);
         const occupied = (x: number, y: number) =>
-          [...battle.party, ...battle.monsters].some((member, k) => !member.dead && battle.pieces![k].x === x && battle.pieces![k].y === y);
+          [...battle.party, ...battle.monsters].some(
+            (fighter, k) => !fighter.dead && battle.pieces![k].x === x && battle.pieces![k].y === y,
+          );
         const action = decide(mine, places, (square) =>
           canEnter(battle.tiles![square.y * BOARD_WIDTH + square.x], occupied(square.x, square.y)),
         );
@@ -135,6 +137,6 @@ export function playRound(
     },
     random,
   );
-  [...battle.party, ...battle.monsters].forEach((member, k) => endOfRound(member, battle.maxLife[k]));
+  [...battle.party, ...battle.monsters].forEach((fighter, k) => endOfRound(fighter, battle.maxLife[k]));
   return battleOutcome(battle.party, battle.monsters);
 }

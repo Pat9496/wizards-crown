@@ -35,16 +35,19 @@ notes the first pass of this work produced were checked against the images befor
 - The outdoor terrain table, in `CROWN.INIT`, equal to the Atari ST's.
 - The item table, `ITEMDATA`, equal to the Atari ST's, names in screen codes.
 - What the cartridge is: the disk files and more, in one directory (see the end of file-formats.md).
+- The character and monster tile sets (`CHAR.SET` with `CHAR.SHAPE` and `ALT.SHAPE`), `BATTLE.SHAPE`, and the terrain
+  table in `MON.INIT` are read in `web/src/data/tilesets.ts` and `web/src/data/terrain.ts`.
+- The per-dungeon files `DUNMAP A` to `DUNMAP L`, `DUNDATAA` to `DUNDATAL` and `DUNGEONA` to `DUNGEONL` are read in
+  `web/src/data/load.ts`, `web/src/data/dungeonData.ts` and `web/src/data/dungeonTexts.ts`.
 
 ## Still to find
 
-1. **Other tile sets.** `CHAR.SET` with `CHAR.SHAPE` and `ALT.SHAPE` (the characters and monsters; the shape records do
-   not fit the town layout), `BATTLE.SHAPE` and `INN.SHAPE`. DOS's `charshp.ds3` and the Atari ST's `CHAR.SHP` show what
-   to expect (`npm run tiles`).
-2. **Other terrain tables.** `INN.INIT` and `MON.INIT` hold tables of the same kind as `CROWN.INIT`; compare them with
-   the Atari ST's `DUN.TER`, DOS's `batterr.dst` and `innter.dst`.
-3. **Dungeon and party data.** `DUNGEON`, `DUNGEONA` to `DUNGEONL`, `DUNMAP A` to `DUNMAP L`, `DUNDATAA` to `DUNDATAL`,
-   `INN.MAP`, `PARTY`. Which of the files that differ between a disk and the cartridge matter.
+1. **Other tile sets.** `INN.SHAPE`. DOS's `charshp.ds3` and the Atari ST's `CHAR.SHP` show what to expect
+   (`npm run tiles`).
+2. **Other terrain tables.** `INN.INIT` holds a table of the same kind as `CROWN.INIT`; compare it with the Atari ST's
+   `DUN.TER`, DOS's `batterr.dst` and `innter.dst`.
+3. **Dungeon and party data.** `DUNGEON`, `INN.MAP`, `PARTY`. Which of the files that differ between a disk and the
+   cartridge matter.
 4. **The meaning of the stat bytes** of the monsters, the party's records and the items, in any version.
 
 ## What to hand back

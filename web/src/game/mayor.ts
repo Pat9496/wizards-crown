@@ -22,15 +22,15 @@ export const LORD_FLAG = 8;
 export const LORD_DONE = 0x80;
 export const LORD_SWORD = Uint8Array.from([0x1e, 0x3f, 0xff, 0xff, 0xff, 0xff, 0x01, 0x00]);
 
-export type LordGift = { kind: 'none' } | { kind: 'full' } | { kind: 'given'; member: number };
+export type LordGift = { kind: 'none' } | { kind: 'full' } | { kind: 'given'; character: number };
 
 export function lordReward(records: readonly Uint8Array[], story: Uint8Array): LordGift {
   const flag = story[LORD_FLAG];
   if ((flag & LORD_DONE) !== 0 || flag === 0) return { kind: 'none' };
-  const member = records.findIndex((record) => record[IN_USE_OFFSET] === 1 && freeSlot(record) >= 0);
-  if (member < 0) return { kind: 'full' };
-  const record = records[member];
+  const character = records.findIndex((record) => record[IN_USE_OFFSET] === 1 && freeSlot(record) >= 0);
+  if (character < 0) return { kind: 'full' };
+  const record = records[character];
   record.set(LORD_SWORD, ITEM_OFFSET + freeSlot(record) * ITEM_BYTES);
   story[LORD_FLAG] = LORD_DONE;
-  return { kind: 'given', member };
+  return { kind: 'given', character };
 }

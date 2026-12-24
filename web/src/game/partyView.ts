@@ -20,7 +20,7 @@ export function carriedCoins(record: Uint8Array): string {
   return parts.length > 0 ? parts.join(', ') : 'no coins';
 }
 
-export function memberSheet(record: Uint8Array, name: string, itemName: (item: number) => string): string {
+export function characterSheet(record: Uint8Array, name: string, itemName: (item: number) => string): string {
   const items = carriedItems(record, itemName);
   return [
     `${name}: life ${record[25]}/${record[24]}, serious ${record[29]}, light ${record[30]}, fatigue ${record[33]}, power ${record[43]}/${record[77]}`,

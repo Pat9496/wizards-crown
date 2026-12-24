@@ -19,21 +19,21 @@ export function castable(record: Uint8Array, rules: readonly SpellRule[]): numbe
   return rules.flatMap((rule, spell) => (available(rule) && rule.cost <= record[POWER_OFFSET] ? [spell] : []));
 }
 
-export function castingAbility(record: Uint8Array, member: Fighter, random: Random): number {
+export function castingAbility(record: Uint8Array, fighter: Fighter, random: Random): number {
   let skill = record[SKILL_OFFSET + MAGIC_SKILL];
-  if (random(ROLL_MOST) >= member.life) {
-    const wounds = member.light + member.serious;
+  if (random(ROLL_MOST) >= fighter.life) {
+    const wounds = fighter.light + fighter.serious;
     skill = wounds < skill ? skill - wounds : 0;
   }
   const fatigue = record[FATIGUE_OFFSET];
   return fatigue < skill ? skill - fatigue : 0;
 }
 
-export function attemptSpell(record: Uint8Array, member: Fighter, spell: number, rules: readonly SpellRule[], random: Random): Attempt {
+export function attemptSpell(record: Uint8Array, fighter: Fighter, spell: number, rules: readonly SpellRule[], random: Random): Attempt {
   const rule = rules[spell];
   if (!available(rule) || record[POWER_OFFSET] < rule.cost) return 'poor';
   record[POWER_OFFSET] -= rule.cost;
-  const margin = castingAbility(record, member, random) - rule.difficulty;
+  const margin = castingAbility(record, fighter, random) - rule.difficulty;
   if (margin < 0) return 'fizzle';
   return random(ROLL_MOST) < margin ? 'cast' : 'fizzle';
 }

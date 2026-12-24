@@ -27,8 +27,8 @@ export interface Session {
 
 export function newSession(start: StartParty): Session {
   return {
-    records: start.characters.map((member) => {
-      const record = member.record.slice();
+    records: start.characters.map((character) => {
+      const record = character.record.slice();
       if (record[IN_USE_OFFSET] === PARTY_MARK) record[IN_USE_OFFSET] = ACTIVE;
       return record;
     }),
@@ -40,23 +40,23 @@ export function newSession(start: StartParty): Session {
   };
 }
 
-export function memberIndexes(records: readonly Uint8Array[]): number[] {
+export function characterIndexes(records: readonly Uint8Array[]): number[] {
   return records.flatMap((record, k) => (record[IN_USE_OFFSET] === 0 ? [] : [k]));
 }
 
-export function members(session: Session): number[] {
-  return memberIndexes(session.records);
+export function characters(session: Session): number[] {
+  return characterIndexes(session.records);
 }
 
 export function applyFighters(records: readonly Uint8Array[], fighters: readonly Fighter[], poison: Poison[] = []): void {
-  memberIndexes(records).forEach((member, k) => {
+  characterIndexes(records).forEach((character, k) => {
     const fighter = fighters[k];
-    const record = records[member];
+    const record = records[character];
     if (!fighter) return;
     record[LIFE_OFFSET] = fighter.life;
     record[SERIOUS_OFFSET] = fighter.serious;
     record[LIGHT_OFFSET] = fighter.light;
-    if (poison[member]) poison[member] = { ...fighter.poison };
+    if (poison[character]) poison[character] = { ...fighter.poison };
   });
 }
 
@@ -65,7 +65,7 @@ export function applyBattle(session: Session, fighters: readonly Fighter[]): voi
 }
 
 export function partyLost(session: Session): boolean {
-  return members(session).every((member) => session.records[member][LIFE_OFFSET] === 0);
+  return characters(session).every((character) => session.records[character][LIFE_OFFSET] === 0);
 }
 
 const hex = (bytes: Uint8Array): string => [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');

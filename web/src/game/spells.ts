@@ -104,9 +104,9 @@ export function castPoison(target: Fighter, resistance: number, random: Random):
 }
 
 export function castArmor(side: readonly Fighter[]): void {
-  for (const member of side) {
-    member.armour = member.armour.map((value) => add255(value, ARMOUR_BONUS));
-    member.armourOther = add255(member.armourOther, ARMOUR_BONUS);
+  for (const fighter of side) {
+    fighter.armour = fighter.armour.map((value) => add255(value, ARMOUR_BONUS));
+    fighter.armourOther = add255(fighter.armourOther, ARMOUR_BONUS);
   }
 }
 

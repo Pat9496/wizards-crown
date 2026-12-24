@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fighter } from '../src/game/fight.ts';
 import type { StartParty } from '../src/game/model.ts';
-import { applyBattle, load, members, newSession, partyLost, save } from '../src/game/session.ts';
+import { applyBattle, load, characters, newSession, partyLost, save } from '../src/game/session.ts';
 
 function start(): StartParty {
   const header = new Uint8Array(544);
@@ -31,16 +31,16 @@ describe('a game session', () => {
     const session = newSession(start());
     expect(session.records.map((r) => r[31])).toEqual([1, 0, 1]);
   });
-  it('counts characters with a non-zero in-use byte as members', () => {
-    expect(members(newSession(start()))).toEqual([0, 2]);
+  it('counts characters with a non-zero in-use byte as characters', () => {
+    expect(characters(newSession(start()))).toEqual([0, 2]);
   });
-  it('writes life and injuries back from the fighters, member by member', () => {
+  it('writes life and injuries back from the fighters, character by character', () => {
     const session = newSession(start());
     applyBattle(session, [fighter({ life: 12, serious: 3, light: 4 }), fighter({ life: 0 })]);
     expect([session.records[0][25], session.records[0][29], session.records[0][30]]).toEqual([12, 3, 4]);
     expect(session.records[2][25]).toBe(0);
   });
-  it('is lost when no member has any life left', () => {
+  it('is lost when no character has any life left', () => {
     const session = newSession(start());
     expect(partyLost(session)).toBe(false);
     session.records[0][25] = 0;
@@ -53,7 +53,7 @@ describe('a game session', () => {
     const again = load(save(session), 162);
     expect(again).toEqual(session);
   });
-  it('keeps the poison of each member through a battle and through a save', () => {
+  it('keeps the poison of each character through a battle and through a save', () => {
     const session = newSession(start());
     const poisoned = fighter({ life: 30 });
     poisoned.poison = { rounds: 4, light: 8, life: 2, skill: 12 };

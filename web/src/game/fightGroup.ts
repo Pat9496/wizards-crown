@@ -53,9 +53,9 @@ export function startFight(
   );
   const battle = createBattle(
     records.map((record, k) => {
-      const member = characterFighter(record, items);
-      if (poisons[k]) member.poison = { ...poisons[k] };
-      return member;
+      const fighter = characterFighter(record, items);
+      if (poisons[k]) fighter.poison = { ...poisons[k] };
+      return fighter;
     }),
     foes.slice(0, MAX_MONSTERS),
     true,

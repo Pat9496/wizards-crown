@@ -19,9 +19,9 @@ export function atariStartParty(bytes: Uint8Array): StartParty {
   return { header: bytes.slice(0, HEADER_BYTES), characters: characters(bytes.subarray(HEADER_BYTES), size) };
 }
 
-export function dosStartParty(header: Uint8Array, members: Uint8Array): StartParty {
-  const size = members.length / CHARACTERS;
+export function dosStartParty(header: Uint8Array, records: Uint8Array): StartParty {
+  const size = records.length / CHARACTERS;
   if (header.length !== HEADER_BYTES || !Number.isInteger(size) || size <= NAME_BYTES)
     throw new Error('A DOS party is a 544-byte header file and a file of 8 character records');
-  return { header: header.slice(), characters: characters(members, size) };
+  return { header: header.slice(), characters: characters(records, size) };
 }

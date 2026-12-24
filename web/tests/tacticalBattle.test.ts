@@ -106,4 +106,32 @@ describe.skipIf(!dos)('the original tactical battle run in the interpreter', () 
     expect(battle.finished).toBe(false);
     expect(battle.screen().some((value, k) => k % 4 === 0 && value > 0)).toBe(true);
   });
+  it('leaves the placement phase with x and y and goes on to the fight', () => {
+    const files = dos!;
+    const data = loadGameData(images);
+    const battle = new TacticalBattle({
+      exe: files.read('wc.exe'),
+      letter: 0,
+      map: files.read('dmapa.src'),
+      extras: files.read('hardataa.src'),
+      settings: files.read('ddata.src'),
+      records: data.startParty.dos!.characters.map((c) => c.record.slice()),
+      header: data.startParty.dos!.header,
+      random: (most) => Math.floor(Math.random() * (most + 1)),
+      files,
+      group: { monsters: [], sizes: [] },
+      positions: { x: [], y: [] },
+      terrain: files.read('batterr.dst'),
+      column: 15,
+      row: 28,
+      outdoor: { map: 0, group: 0x2d },
+    });
+    battle.start();
+    battle.press(0x6e);
+    expect(battle.phase).toBe('setup');
+    battle.press(0x78);
+    expect(battle.phase).toBe('setup');
+    battle.press(0x79);
+    expect(battle.phase).toBe('fight');
+  });
 });

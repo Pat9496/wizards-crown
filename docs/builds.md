@@ -1,6 +1,6 @@
 # Desktop and mobile builds
 
-The game is a web page (`web/`), so the desktop and mobile builds wrap the same `web/dist` folder. Nothing in these wrappers is installed by the repository; they are configuration only. Run the commands from `web/`. They have not been run yet: the first build will tell whether the configuration needs changes.
+The game is a web page (`web/`), so the desktop and mobile builds wrap the same `web/dist` folder. Nothing in these wrappers is installed by the repository; they are configuration only. Run the commands from `web/`. The Linux AppImage build has been run and produced a package; that package has not been launched yet. The Capacitor build has not been run.
 
 ## Release data
 
@@ -16,7 +16,17 @@ npx @tauri-apps/cli@2 dev
 npx @tauri-apps/cli@2 build
 ```
 
-`icon` creates `src-tauri/icons/`, which the bundlers need; no icon is in the repository yet. `dev` starts `npm run dev` and opens the window on port 5173; `build` runs `npm run build` and packs `web/dist` into an installer for the platform it runs on.
+`dev` starts `npm run dev` and opens the window on port 5173; `build` runs `npm run build` and packs `web/dist` into an installer for the platform it runs on.
+
+`icon` creates `src-tauri/icons/`, which the bundlers need, and `bundle.icon` in `tauri.conf.json` lists the files the bundlers use. The icons in the repository are generated from a plain placeholder picture (`src-tauri/icon-source.png`); replace that picture and run `icon` again for real artwork.
+
+On Fedora, the Linux build needs these packages besides the Rust toolchain: `webkit2gtk4.1-devel`, `gtk3-devel`, `librsvg2-devel`, `libsoup3-devel`, `javascriptcoregtk4.1-devel`, `openssl-devel` and `patchelf`. To pack only an AppImage:
+
+```
+npx @tauri-apps/cli@2 build --bundles appimage
+```
+
+The first AppImage build downloads the AppRun and linuxdeploy tools. The package ends up in `src-tauri/target/release/bundle/appimage/`, which is not committed.
 
 ## Mobile (Capacitor)
 

@@ -34,6 +34,36 @@ export function tileIndex(original: LookSets): Map<string, { kind: Kind; index: 
   return found;
 }
 
+const mappings = new WeakMap<LookSets, Map<LookSets, readonly number[]>>();
+
+function colourMap(original: LookSets, sets: LookSets): readonly number[] {
+  let byOriginal = mappings.get(sets);
+  if (!byOriginal) mappings.set(sets, (byOriginal = new Map<LookSets, readonly number[]>()));
+  const cached = byOriginal.get(original);
+  if (cached) return cached;
+  const counts = Array.from({ length: 4 }, () => new Map<number, number>());
+  for (const kind of KINDS)
+    original[kind].tiles.forEach((tile, index) => {
+      const other = sets[kind].tiles[index];
+      if (!other) return;
+      tile.forEach((value, at) => {
+        if (value < 4) counts[value].set(other[at], (counts[value].get(other[at]) ?? 0) + 1);
+      });
+    });
+  const map = counts.map((seen, value) => {
+    let best = value;
+    let most = 0;
+    for (const [candidate, count] of seen)
+      if (count > most) {
+        best = candidate;
+        most = count;
+      }
+    return best;
+  });
+  byOriginal.set(original, map);
+  return map;
+}
+
 export function renderBattle(pixels: Uint8Array, original: LookSets, look: BattleLook): Uint8ClampedArray {
   const rgba = new Uint8ClampedArray(SCREEN_WIDTH * SCREEN_HEIGHT * 4);
   const put = (x: number, y: number, [r, g, b]: readonly number[]) => {
@@ -44,6 +74,7 @@ export function renderBattle(pixels: Uint8Array, original: LookSets, look: Battl
     rgba[at + 3] = 255;
   };
   const known = look.sets ? tileIndex(original) : undefined;
+  const recolour = look.sets ? colourMap(original, look.sets) : undefined;
   const cell = new Uint8Array(TILE_SIZE * TILE_SIZE);
   for (let cy = 0; cy < SCREEN_HEIGHT / TILE_SIZE; cy++)
     for (let cx = 0; cx < BOARD_COLUMNS; cx++) {
@@ -61,6 +92,7 @@ export function renderBattle(pixels: Uint8Array, original: LookSets, look: Battl
           const py = cy * TILE_SIZE + y;
           if (py >= SCREEN_HEIGHT) continue;
           if (replaced) put(px, py, replaced.palette[replaced.tile[y * TILE_SIZE + x]]);
+          else if (recolour && look.sets && cy < BOARD_ROWS) put(px, py, look.sets.bat.palette[recolour[pixels[py * SCREEN_WIDTH + px]]]);
           else put(px, py, CGA_PALETTE[pixels[py * SCREEN_WIDTH + px]]);
         }
     }

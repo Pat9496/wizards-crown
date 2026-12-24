@@ -52,6 +52,14 @@ describe('renderBattle', () => {
     const unknown = (SCREEN_WIDTH * 5 + 2 * TILE_SIZE) * 4;
     expect([...rgba.subarray(unknown, unknown + 3)]).toEqual([0, 0, 0]);
   });
+  it('recolours board cells that match no tile with the colours the look gives the same original colour', () => {
+    const odd = new Uint8Array(SCREEN_WIDTH * SCREEN_HEIGHT);
+    odd[2 * TILE_SIZE] = 2;
+    odd[2 * TILE_SIZE + 1] = 1;
+    const rgba = renderBattle(odd, original, { label: 'rich', sets: richer });
+    expect([...rgba.subarray(2 * TILE_SIZE * 4, 2 * TILE_SIZE * 4 + 3)]).toEqual([180, 0, 0]);
+    expect([...rgba.subarray((2 * TILE_SIZE + 1) * 4, (2 * TILE_SIZE + 1) * 4 + 3)]).toEqual([150, 0, 0]);
+  });
   it('shows the plain picture when the look has no tiles', () => {
     const rgba = renderBattle(pixels, original, { label: 'DOS', sets: undefined });
     expect([...rgba.subarray(0, 3)]).toEqual([85, 255, 255]);

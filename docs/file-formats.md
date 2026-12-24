@@ -979,16 +979,56 @@ What each key does, seen from the entrance of dungeon A (square 2, 14, facing 2 
 | `<` `,` | The facing in record byte 81 goes down by 2, modulo 8 (2 to 0, 0 to 6), without moving. |
 | `>` `.` | The facing goes up by 2, modulo 8 (2 to 4, 4 to 6, 6 to 0). Facing 0 is north, 2 east, 4 south. |
 | `8`, `2`, `6` | One square north, south or east, facing that way. `6` onto square 3, 14 shows message 18. |
-| `7` | One square north and one west, facing 6 (not examined further). |
-| `1`, `3`, `4`, `5`, `9` | Ignored at the entrance; the loop waits for another key. These squares were not looked at to see whether a wall blocks them. |
+| `7`, `9`, `1`, `3` | One square diagonally (north-west, north-east, south-west, south-east); from facing 2, `9` ends facing 0 and `3` ends facing 2, and `7` from the entrance of A ends facing 6. |
+| `5`, `0` and any move that is refused | Ignored; the loop waits for another key. A move onto an open square was refused in many places; see "All twelve dungeons". |
 | `A` | "Alter who's status" with the party list; a chosen character asks "Active, Independent or Following?". |
-| `C` | "Select which character" with the party list. What is shown for the chosen character has not been tried. |
+| `C` | "Select which character (a-h) or eXit" with the party list. A letter shows the character's sheet ("Name :", strength, dexterity, intelligence, life, experience, the coins, "Item name" and "Readied Size" with the items, then "Ready, transfer, and evaluate items, Trade coins, Next page, or eXit"); `x` returns to the prompt. |
 | `E` | Clears the window and prints "Nothing is found." (the search command, `0x19DEB`; the drawn random value was 0 here). |
-| `F`, `O`, `S`, `T` | Ignored at the entrance. They need something in front of the party (a person, a door) or a spell the character has; no square was found where one of them is accepted, so what they do has not been seen. |
-| `M` | Calls the camp hook (`0x15CE:0x0006`) and then asks "Who will be active" again. |
+| `F`, `O`, `T` | Ignored unless the square in front of the party is the right kind; see "What the fight, open, talk and cast commands do" below. |
+| `S` | Ignored for characters without spells; for the character that has them (`h`, Soul Wind) it clears the window and shows "Foxfire, Night Vision or eXit". `x` returns to the prompt; `f` and `n` return to the prompt with the active character's name line and show nothing more. |
+| `M` | Calls the camp hook (`0x15CE:0x0006`) and then asks "Who will be active" again. With that hook taken out of `cpu.hooks` (`HOOK_ADDRESSES.afterBattle`) the program's own camp menu runs: the party list, then "Pray for healing", "Heal a character", "Check a character", "View captured items", "Unpoison a character", "Show party health", "Move money around" and "eXit Camp"; `x` asks "Do you really want to leave ? (y/n)" and a yes returns to "Who will be active" in the same dungeon, so this is leaving the camp, not the dungeon. |
 | `N` | The next character becomes the active one (byte `DS:0x6DEB` goes from 0 to 1) and the status lines are printed again. |
 | `W` | Returns to the prompt with the view redrawn (the party waits for the active character). |
 | `?`, `/` | Clears the window and shows the first help page ("`<`,`>` change facing", "`#` move in direction", "`A` alter active status of characters", then "Press Esc for the main menu, a command letter to order or `<` or `>` for more help"). Escape goes back to the prompt. |
 | Escape, Return, `b`, `d`, `x` and the other letters | Ignored at the prompt. |
 
-Keys `0x20` to `0x7E` were each tried once at the prompt of dungeon A; none ended the loop and none reached an interrupt or a DOS service that the interpreter lacks. The `interrupt` event is no longer recorded for a keyboard read that finds no key (the read is retried instead). Only dungeon A was run; the other eleven dungeons, how the loop ends (the selector going to 0 on an exit square), stairs, and the fight, open, talk and cast commands are not verified.
+Keys `0x20` to `0x7E` were each tried once at the prompt of dungeon A; none ended the loop and none reached an interrupt or a DOS service that the interpreter lacks. The `interrupt` event is no longer recorded for a keyboard read that finds no key (the read is retried instead).
+
+**All twelve dungeons.** The loop was started for each of the 23 entrances of `web/src/data/dungeonEntries.ts` (A 1, B 2, C 1, D 4, E 3, F 1, G 3, H 3, I 2, J 2, K 2, L 1), with the entrance square written into the records as for dungeon A. Each one starts, lists the party, takes `a` as the active character, draws the view (7,400 to 11,400 bytes of the CGA picture are not zero) and waits at "Type order (<,>, ? for help)" with the party on its entrance square and the dungeon selector `DS:0x7311` equal to the dungeon's letter plus 1. The view text says "Visibility: good" in A, B and L and "Visibility: poor" in the other nine. At the start the loop uses the squares that it is given, so a caller picks the entrance; after stairs the program picks the entrance itself (probably through `DS:[0x8BBE]`, which was not read). Party members stand on squares around the leader that the program works out itself (a character chosen as active other than `a` is not on the entrance square), and a move onto a square held by one of them may be what is refused: with all eight members written onto the same square, a move north, south or west from 5,14 in dungeon A onto an open square was refused while east, north-east and south-east were taken, and from 6,14 facing east a move south was taken and one north was not. That fits followers standing west of the leader; it was not examined further.
+
+**What the fight, open, talk and cast commands do** (found by standing on a square next to every kind of square of the dungeons, facing it, with the random draw fixed to 0; "ahead" is the square in front of the party, its tile being the map byte `& 0x3F` and its kind the routine kind described under "How a square calls its routine"):
+
+| Key | Ahead | Result |
+|---|---|---|
+| `F` | Tile 59 to 62 with a routine of kind 10 | The battle hook (`0x12AE8`) runs: events `save`, `battle`, `camp`, `save`. The group is every monster of the dungeon, not the one in front: in dungeon A monsters 3, 2 and 0 in groups of 2, 1 and 18 (21 monsters), whose columns and rows are 21 entries of the two 24-byte position arrays (255 ends the list), the same from each of the four monster squares of A. Other dungeons gave other lists (monster 28 by 19, monster 64 by 2, monster 65 by 24, monsters 64 and 70 by 14 and 1; the dungeon of each was not noted). In G, tile 59 first prints "As you hit the statue the stone breaks. All about the room statues shatter, revealing the laughing demons which had been trapped inside." and in H two messages come first. In D (tile 59 at 11,10) only a message and the view followed. |
+| `F` | Tile 61 with no routine (kind 0 or 5, in I) | Only the view is drawn again. |
+| `T` | Tile 59 to 62 with a routine of kind 10 | The person's offer: "Psst. Do you want to buy a magic dagger for 500 copper (y/n)?" (A, tile 59; a yes shows message 1), "Hey, will ya buy us some drinks (y/n)?" (A, tile 60; yes shows message 10, no message 9), "Will you make the bargain I spoke of?" (F, tile 60, after four messages), a message and the view (A tiles 61 and 62, D, F, G) or, in H, the statue's riddle "West can open if north and south are open and east is closed." |
+| `T` | Tile 61 with no routine (kind 0 or 5, in I) | "There is no response." |
+| `O` | Tile 6, 7 or 18 with a routine of kind 6 | "It is locked." and "Do you want to force the lock (y/n)?". A no returns to the prompt; a yes printed "You fail to open it." with the random draw at 0 and at its largest (what a success does was not seen). |
+| `O` | Tile 6 with a routine of kind 6 in E (standing on 11,3 facing east, routine 3) | Message text "The door opens onto the nursery which is occupied by handsome men. As one smiles you see pointed teeth." and then the battle hook as for `F`. In A, the door at 23,6 shows message 32 first and then the battle hook. |
+| `O` | Tile 6 or 7 with a routine of kind 2 or 7 (D, H, J) | The view is drawn again, with a message in D, H and one J square; no question. |
+| `S` | Anything | The cast menu above, for a character with spells. |
+
+After a battle hook the dungeon selector `DS:0x7311` is 0 and the loop shows "Which character will be on point ?" with the party list ("Travelling" for each). A letter chosen there asks " Pointman lead ( 1 = none, or 2 - 9)"; the digit is written to `DS:0x6DEB` (the leader) and the loop returns with 0 in AX (`DungeonLoop.finished`, `outcome` 0). The engine's battle hook writes result 0 and the program goes on as if it had been won, so what the program does after a lost fight was not seen.
+
+**Leaving the dungeon and the stairs.** Walking onto some squares asks a question; the loop was run for every square of kind 1, 8 or 9 that can be entered, in all twelve dungeons.
+
+| Dungeon | Square(s) | Question | After a yes |
+|---|---|---|---|
+| B | The 69 squares on the edge of the map, routine 5 | "Do you wish to leave this area (y/n)?" | Event `save`, the selector goes to 0 and the loop returns 1 (`finished`, `outcome` 1). |
+| D | 0,14 | "Do you really want to leave (y/n)?" | The same. |
+| G | 15,0 | "Do you really want to leave (y/n)?" | The same. |
+| D | Three squares from 19,9 to 19,19 | "Do you want to go upstairs (y/n)?" | Event `save`, the selector becomes `0x80` plus the number of dungeon E (5); the party arrives in E at 19,14 facing 6 (E's second entrance). |
+| E | 20,9 | "Do you want to go downstairs (y/n)?" | To D, at 17,11 facing 6 (D's third entrance). |
+| F | 10,9 | "Do you want to go down stairs (y/n)?" | To E, at 15,11 facing 4 (E's first entrance). |
+| G | 26,14 | "Do you want to go upstairs (y/n)?" | To H, at 22,16 facing 6 (H's third entrance). |
+| I | 8,3 | "Do you want to go upstairs (y/n)?" | To H, at 14,8 facing 2 (H's first entrance). |
+| I | 26,27 | "Do you want to go downstairs (y/n)?" | To J, at 6,1 facing 2 (J's second entrance). |
+| J | 27,27 | "Do you want to go downstairs (y/n)?" | To K, at 27,25 facing 4 (K's second entrance). |
+| K | 28,28 | "Do you want to go upstairs (y/n)?" | To J, at 25,27 facing 6 (J's first entrance). |
+| L | 28,28 | "Do you want to go upstairs (y/n)?" | To K, at 2,4 facing 0 (K's first entrance). |
+| C | 18,9 | "You see a hole in the ceiling. Do you wish to go up through it (y/n)?" | The selector becomes `0x80` plus 2 (B) and "You will need 50 feet of rope." is printed (the party has none); the next key then shows "Disk error !" and "Not enough memory". Not explained. |
+
+A no returns to the prompt. After a yes on stairs the selector has bit `0x80` set on top of the new dungeon's number, the loop prints the party list and asks "Who will be active (a - h)?", and after a letter it loads the new dungeon itself through the file layer: the map at the `MAP_AT` buffer of `dungeonMachine.ts` holds the new dungeon's map (894 of its 900 bytes equal the file's after E to D), the extras and settings pointers `DS:0x8BC6` and `DS:0x8BD0` point to new buffers, and the party stands on an entrance of the new dungeon that the program chose from the stairs used (the table; "up" and "down" do not follow the letters, E going down reaches D and I going down reaches J). `LoopSnapshot.dungeon` gives the letter number of the current dungeon (the selector without bit `0x80`, minus 1, or undefined when the selector is 0). The `save` event is probably the program asking for the dungeon's changed map and settings to be written to its files (an inference from the three routines that the hooks take over, `0x18C5B`, `0x18C86` and `0x18CB9`); the engine ignores it, so a dungeon that is left and entered again is read fresh from the original files. Only squares that can be walked onto and have a routine of kind 1, 8 or 9 were tried, one neighbour each; A, F, H, J, K and L gave no leave question there.
+
+Not verified: what the spells do after `f` and `n` (no prompt or message followed), what a won `O` on a locked door does, what the program does after a lost fight, the effect of Foxfire and Night Vision on the view, why the hole in C fails to load B, and any square other than kind 1, 8, 9, 10, 6, 7, 2 and 5 ahead.

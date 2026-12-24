@@ -19,10 +19,11 @@ const LEADER = 0x6deb;
 const SELECTOR = 0x7311;
 const VIDEO = 0xb8000;
 const VIDEO_LENGTH = 0x4000;
+const SELECTOR_CHANGING = 0x80;
 const KEY_Y = 0x79;
 const KEY_N = 0x6e;
 
-export interface DungeonLoopSetup extends Omit<DungeonSetup, 'ask' | 'key' | 'battle'> {
+export interface DungeonLoopSetup extends Omit<DungeonSetup, 'ask' | 'key'> {
   files: FileSource;
   entry: DungeonEntry;
 }
@@ -33,6 +34,7 @@ export interface LoopSnapshot {
   facing: number;
   leader: number;
   selector: number;
+  dungeon: number | undefined;
   events: Event[];
   drawn: number;
 }
@@ -131,6 +133,8 @@ export class DungeonLoop {
     const cpu = this.machine.cpu;
     const leader = cpu.read8(DS, LEADER);
     const record = this.machine.record(leader);
+    const selector = cpu.read8(DS, SELECTOR);
+    const number = selector & ~SELECTOR_CHANGING;
     const events = this.machine.events.slice(this.seen);
     this.seen = this.machine.events.length;
     let drawn = 0;
@@ -140,7 +144,8 @@ export class DungeonLoop {
       row: record[ROW_BYTE],
       facing: record[FACING_BYTE],
       leader,
-      selector: cpu.read8(DS, SELECTOR),
+      selector,
+      dungeon: number === 0 ? undefined : number - 1,
       events,
       drawn,
     };

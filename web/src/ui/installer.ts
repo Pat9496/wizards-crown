@@ -2,7 +2,7 @@ import { unpackImages } from '../data/bundle.ts';
 import { classify, versions, type FileEntry, type GameImages } from '../data/images.ts';
 import { expandZips } from '../data/zip.ts';
 
-const MAX_FILE = 64 * 1024 * 1024;
+export const MAX_FILE = 64 * 1024 * 1024;
 
 export async function readFiles(files: File[]): Promise<FileEntry[]> {
   const entries: FileEntry[] = [];

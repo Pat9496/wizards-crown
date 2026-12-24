@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Lets the window choose the game folder and read what is in it",
+  "windows": ["main"],
+  "permissions": ["core:default", "dialog:allow-open", "fs:allow-read-dir", "fs:allow-read-file", "fs:allow-stat"]
+}

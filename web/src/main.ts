@@ -1,6 +1,7 @@
 import { completeImages } from './data/bundle.ts';
-import { versions, type GameImages } from './data/images.ts';
+import { versions, type FileEntry, type GameImages } from './data/images.ts';
 import { bundledCopy, developmentCopy, imagesFrom, readFiles } from './ui/installer.ts';
+import { chooseGameFolder, insideTauri } from './ui/nativeFolder.ts';
 import { clearImages, loadImages, saveImages } from './ui/store.ts';
 import { showViewer } from './ui/viewer.ts';
 
@@ -54,22 +55,35 @@ function showInstaller(note = ''): void {
   const labelFolder = document.createElement('label');
   labelFolder.append('Or a folder: ', folder);
 
+  const finish = async (read: () => Promise<FileEntry[] | undefined>) => {
+    try {
+      const entries = await read();
+      if (!entries || entries.length === 0) return;
+      const images = imagesFrom(entries);
+      if (images && versions(images).length > 0) await open(images, true);
+      else showInstaller("No version of Wizard's Crown was found in those files.");
+    } catch (error) {
+      showInstaller(`The files could not be read: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
   const take = async (list: FileList | null) => {
     if (!list || list.length === 0) return;
     app.append(message('Reading the files...'));
-    const images = imagesFrom(await readFiles([...list]));
-    if (images && versions(images).length > 0) await open(images, true);
-    else showInstaller("No version of Wizard's Crown was found in those files.");
+    await finish(() => readFiles([...list]));
   };
   files.addEventListener('change', () => void take(files.files));
   folder.addEventListener('change', () => void take(folder.files));
+  const chooseFolder = document.createElement('button');
+  chooseFolder.type = 'button';
+  chooseFolder.textContent = 'Choose the game folder';
+  chooseFolder.addEventListener('click', () => void finish(() => chooseGameFolder(() => app.append(message('Reading the files...')))));
   app.addEventListener('dragover', (event) => event.preventDefault());
   app.addEventListener('drop', (event) => {
     event.preventDefault();
     void take(event.dataTransfer?.files ?? null);
   });
 
-  app.append(heading, intro, labelFiles, labelFolder);
+  app.append(heading, intro, labelFiles, insideTauri() ? chooseFolder : labelFolder);
   if (note) app.append(message(note));
   if (import.meta.env.DEV) {
     const dev = document.createElement('button');

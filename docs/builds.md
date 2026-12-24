@@ -26,6 +26,8 @@ On Fedora, the Linux build needs these packages besides the Rust toolchain: `web
 npx @tauri-apps/cli@2 build --bundles appimage
 ```
 
+The desktop window uses the Tauri dialog and fs plugins (`@tauri-apps/plugin-dialog`, `@tauri-apps/plugin-fs`, `tauri-plugin-dialog`, `tauri-plugin-fs`), because the webview behind it on Linux does not offer a folder chooser for `<input webkitdirectory>`. Inside the desktop window the installer page shows a "Choose the game folder" button that opens the system folder chooser and reads the folder through the fs plugin (`web/src/ui/nativeFolder.ts`); in a browser the folder input is unchanged. `src-tauri/capabilities/default.json` grants only `dialog:allow-open`, `fs:allow-read-dir`, `fs:allow-read-file` and `fs:allow-stat`; the folder the player chooses is added to the fs scope for that run by the dialog plugin. Choosing the folder has not been tried in the desktop window yet.
+
 The first AppImage build downloads the AppRun and linuxdeploy tools. The package ends up in `src-tauri/target/release/bundle/appimage/`, which is not committed.
 
 ## Mobile (Capacitor)

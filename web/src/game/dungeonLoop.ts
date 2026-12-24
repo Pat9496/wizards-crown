@@ -2,6 +2,7 @@ import { beginFar, continueFar, type Call } from './dosMachine.ts';
 import { installDosEnvironment, type FileSource } from './dosEnvironment.ts';
 import { DungeonMachine, HOOK_ADDRESSES, type DungeonSetup, type Event } from './dungeonMachine.ts';
 import type { DungeonEntry } from './model.ts';
+import { cgaPixels } from './cga.ts';
 
 const DS = 0x2225;
 const STACK_TOP = 0xf800;
@@ -127,6 +128,10 @@ export class DungeonLoop {
         this.stage = 'done';
       }
     }
+  }
+
+  pixels(): Uint8Array {
+    return cgaPixels(this.machine.cpu.memory);
   }
 
   snapshot(): LoopSnapshot {

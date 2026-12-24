@@ -4,6 +4,7 @@ import type { Position } from './world.ts';
 import { CITY_MAP } from './world.ts';
 import { IN_USE_OFFSET } from './town.ts';
 import { clockFrom, type Clock } from './clock.ts';
+import type { DungeonChanges } from './dungeonChanges.ts';
 
 export const LIFE_OFFSET = 25;
 export const SERIOUS_OFFSET = 29;
@@ -23,6 +24,7 @@ export interface Session {
   clock: Clock;
   poison: Poison[];
   story: Uint8Array;
+  dungeons: DungeonChanges;
 }
 
 export function newSession(start: StartParty): Session {
@@ -37,6 +39,7 @@ export function newSession(start: StartParty): Session {
     clock: clockFrom(start.header),
     poison: start.characters.map(() => noPoison()),
     story: start.header.slice(STORY_START, STORY_START + STORY_COUNT),
+    dungeons: {},
   };
 }
 
@@ -89,6 +92,18 @@ function readPoison(raw: unknown, count: number): Poison[] {
   });
 }
 
+function readDungeons(raw: unknown): DungeonChanges {
+  if (raw === undefined) return {};
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new Error('A saved game holds damaged dungeon data');
+  const out: Record<string, { map: Uint8Array; settings: Uint8Array }> = {};
+  for (const [letter, entry] of Object.entries(raw)) {
+    const { map, settings } = (entry ?? {}) as Record<string, unknown>;
+    if (!/^[A-L]$/.test(letter)) throw new Error('A saved game holds damaged dungeon data');
+    out[letter] = { map: unhex(map), settings: unhex(settings) };
+  }
+  return out;
+}
+
 function readClock(raw: unknown, legacyDay: unknown): Clock {
   if (raw === undefined && Number.isInteger(legacyDay)) return { minutes: 0, hours: 0, day: legacyDay as number, epoch: 0 };
   const value = raw as Record<string, unknown> | null;
@@ -106,13 +121,16 @@ export function save(session: Session): string {
     clock: session.clock,
     poison: session.poison,
     story: hex(session.story),
+    dungeons: Object.fromEntries(
+      Object.entries(session.dungeons).map(([letter, change]) => [letter, { map: hex(change.map), settings: hex(change.settings) }]),
+    ),
   });
 }
 
 export function load(text: string, recordSize: number): Session {
   const raw: unknown = JSON.parse(text);
   if (typeof raw !== 'object' || raw === null) throw new Error('A saved game is not a record');
-  const { records, position, counters, hour, clock, poison, story } = raw as Record<string, unknown>;
+  const { records, position, counters, hour, clock, poison, story, dungeons } = raw as Record<string, unknown>;
   const where = position as Record<string, unknown> | null;
   if (!Array.isArray(records) || records.length === 0 || !where) throw new Error('A saved game is incomplete');
   const { map, x, y } = where;
@@ -124,5 +142,6 @@ export function load(text: string, recordSize: number): Session {
     clock: readClock(clock, hour),
     poison: readPoison(poison, records.length),
     story: story === undefined ? new Uint8Array(STORY_COUNT) : unhex(story, STORY_COUNT),
+    dungeons: readDungeons(dungeons),
   };
 }

@@ -9,6 +9,7 @@ const ARROW_KEYS: Readonly<Record<string, number>> = {
   ArrowLeft: 0x34,
   ArrowRight: 0x36,
 };
+const SELECTOR_CHANGING = 0x80;
 const FORWARDED = new Set(['Enter', 'Escape']);
 const FACINGS: Readonly<Record<number, string>> = { 0: 'north', 2: 'east', 4: 'south', 6: 'west' };
 
@@ -61,4 +62,18 @@ export function foldLog(log: readonly string[], events: readonly Event[], text: 
     }
   }
   return lines.slice(-limit);
+}
+
+export interface Held {
+  dungeon: number;
+  loading: boolean;
+}
+
+export function trackDungeon(held: Held, snapshot: { selector: number; dungeon: number | undefined }): Held {
+  const loading = (snapshot.selector & SELECTOR_CHANGING) !== 0;
+  return { dungeon: !loading && snapshot.dungeon !== undefined ? snapshot.dungeon : held.dungeon, loading };
+}
+
+export function savesDungeon(held: Held, events: readonly Event[]): boolean {
+  return !held.loading && events.some((event) => event.kind === 'save');
 }

@@ -36,8 +36,9 @@ data is shipped either way.
   small built-in 8086 interpreter: the arrow keys move, `<` and `>` turn, and the other command keys (`?` shows them) go
   to the program, whose messages from your copy's text are shown as they come; each square event runs its own routine
   (the bartender of the Rusty Nail, for example), fights start from the events that call for them, and `M` opens the camp
-  controls. Only `<`, `>`, the moves, `A`, `C`, `E`, `M`, `N`, `W` and `?` have been seen to work so far; `F`, `O`, `S` and
-  `T` have not, and there is no shopping yet.
+  controls. The program's own picture of the view is drawn beside the messages, and when you leave a dungeon or take its
+  stairs, its changed map is kept (in a saved game too) and found again when you enter it. The moves, `<`, `>`, `A`, `C`,
+  `E`, `F`, `M`, `N`, `O`, `S`, `T`, `W` and `?` have been seen to work in the tests; there is no shopping yet.
 
 - Reading every kind of media above, and telling which versions a set of files holds (`web/src/data/images.ts` in the
   browser and in Node; `web/src/data/files.ts` finds the player's copy on disk, in Node only).

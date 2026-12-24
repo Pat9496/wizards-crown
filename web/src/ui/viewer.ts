@@ -58,11 +58,13 @@ import {
   tavern,
 } from '../game/town.ts';
 import { canEnter } from '../game/board.ts';
+import { CGA_HEIGHT, CGA_WIDTH, cgaRgba } from '../game/cga.ts';
+import { keepChange, withChanges } from '../game/dungeonChanges.ts';
 import { DungeonLoop, type LoopSnapshot } from '../game/dungeonLoop.ts';
 import { DungeonMachine, type BattlePositions } from '../game/dungeonMachine.ts';
 import { nearSquares } from '../game/formation.ts';
 import { SCREEN_HEIGHT, SCREEN_WIDTH, TacticalBattle } from '../game/tacticalBattle.ts';
-import { dungeonKey, facingName, foldLog, withPosition } from './dungeonExplore.ts';
+import { dungeonKey, facingName, foldLog, savesDungeon, trackDungeon, withPosition, type Held } from './dungeonExplore.ts';
 import { gameKey } from './keys.ts';
 import { battleLooks, renderBattle } from './battleLook.ts';
 import { enterSquare, squareRoutine } from '../game/dungeonSquares.ts';
@@ -109,7 +111,16 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   let tactical: TacticalBattle | undefined;
   let pendingBattle: { monsters: number[]; sizes: number[]; positions: BattlePositions } | undefined;
   let delve:
-    | { x: number; y: number; raw: Uint8Array; settings: Uint8Array; machine: DungeonMachine; loop?: DungeonLoop; log: string[] }
+    | {
+        x: number;
+        y: number;
+        raw: Uint8Array;
+        settings: Uint8Array;
+        machine: DungeonMachine;
+        loop?: DungeonLoop;
+        log: string[];
+        held: Held;
+      }
     | undefined;
 
   root.replaceChildren();
@@ -187,10 +198,27 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     }
   };
 
+  const delveCanvas = element('canvas', '', { width: String(CGA_WIDTH), height: String(CGA_HEIGHT), 'aria-label': 'The dungeon view' });
+  delveCanvas.style.width = `${CGA_WIDTH * 2}px`;
+  delveCanvas.style.imageRendering = 'pixelated';
+  delveCanvas.hidden = true;
+  const delveContext = delveCanvas.getContext('2d');
+  if (!delveContext) throw new Error('The browser cannot draw on a canvas');
+
+  const paintDelve = () => {
+    const loop = delve?.loop;
+    delveCanvas.hidden = !loop;
+    if (!loop) return;
+    const image = delveContext.createImageData(CGA_WIDTH, CGA_HEIGHT);
+    image.data.set(cgaRgba(loop.pixels()));
+    delveContext.putImageData(image, 0, 0);
+  };
+
   const apply = () => {
     look = Math.min(look, looks[kind].length - 1);
     refresh();
     draw();
+    paintDelve();
   };
 
   kindSelect.addEventListener('change', () => {
@@ -306,10 +334,13 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     walkBox.checked = false;
     walker = undefined;
     const kept = newSession(start);
+    kept.dungeons = session?.dungeons ?? {};
     session = kept;
     source = 'dos';
     const lower = letter.toLowerCase();
-    const raw = exe.read(`dmap${lower}.src`).slice(0, GRID_SIZE * GRID_SIZE);
+    const files = withChanges(exe, kept.dungeons);
+    const raw = files.read(`dmap${lower}.src`).slice(0, GRID_SIZE * GRID_SIZE);
+    const startSettings = files.read(`ddat${lower}.src`).slice(0, settings.length);
     const fightHere = (monsters: number[], sizes: number[], fighting: DungeonMachine, positions: BattlePositions) => {
       if (tacticalBox.checked) {
         pendingBattle = { monsters, sizes, positions };
@@ -347,11 +378,11 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
         letter: index,
         map: raw,
         extras: exe.read(`hardata${lower}.src`),
-        settings: settings.slice(),
+        settings: startSettings.slice(),
         records: kept.records,
         header: start.header,
         random,
-        files: exe,
+        files,
         entry,
         battle: fightHere,
       });
@@ -365,7 +396,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
         letter: index,
         map: raw,
         extras: exe.read(`hardata${lower}.src`),
-        settings: settings.slice(),
+        settings: startSettings.slice(),
         records: kept.records,
         header: start.header,
         random,
@@ -375,7 +406,16 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
         },
         battle: fightHere,
       });
-    delve = { x: entry.columns[0], y: entry.rows[0], raw, settings: settings.slice(), machine, log: [], ...(loop ? { loop } : {}) };
+    delve = {
+      x: entry.columns[0],
+      y: entry.rows[0],
+      raw,
+      settings: startSettings.slice(),
+      machine,
+      log: [],
+      held: { dungeon: index, loading: false },
+      ...(loop ? { loop } : {}),
+    };
     delveLog.textContent = '';
     showParty();
     apply();
@@ -528,6 +568,11 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     return true;
   };
   const delveLog = element('pre');
+  const delvePanel = element('div');
+  delvePanel.style.display = 'flex';
+  delvePanel.style.gap = '1em';
+  delvePanel.style.alignItems = 'flex-start';
+  delvePanel.append(delveCanvas, delveLog);
   controls.append(delveLabel, tacticalLabel, field('Battle look', battleLookSelect));
 
   const encounterRules = Object.values(data.encounterRules)[0];
@@ -749,6 +794,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     }
     delve.raw = delve.machine.map();
     delve.settings = delve.machine.settings();
+    if (delve.machine.events.some((event) => event.kind === 'save')) keepDungeon(index, delve.machine);
     if (session) {
       const machine = delve.machine;
       session.records = session.records.map((_, k) => machine.record(k));
@@ -781,10 +827,17 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     return lines.join('\n');
   };
 
+  const keepDungeon = (dungeon: number, machine: DungeonMachine) => {
+    const file = images.dos?.read(`ddat${String.fromCharCode(97 + dungeon)}.src`);
+    if (!session || !file) return;
+    session.dungeons = keepChange(session.dungeons, dungeon, machine.map(), machine.settings(file.length));
+  };
+
   const afterLoop = (snapshot: LoopSnapshot) => {
     if (!delve?.loop) return;
     const loop = delve.loop;
     const machine = delve.machine;
+    delve.held = trackDungeon(delve.held, snapshot);
     delve.x = snapshot.column;
     delve.y = snapshot.row;
     delve.raw = machine.map();
@@ -817,8 +870,11 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
       machine.loadCounters(session.counters);
     }
     fightLines.length = 0;
+    const held = delve.held;
     delve.loop.press(code);
-    afterLoop(delve.loop.snapshot());
+    const snapshot = delve.loop.snapshot();
+    if (savesDungeon(held, snapshot.events)) keepDungeon(held.dungeon, machine);
+    afterLoop(snapshot);
   };
 
   const DIRECTIONS: Record<string, [number, number]> = {
@@ -1468,7 +1524,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   const battleControls = element('div', '', { class: 'controls' });
   battleControls.append(field('Group', battleSelect), battleButton);
 
-  root.append(heading, versions, controls, canvas, tacticalCanvas, info, delveLog, partyBox);
+  root.append(heading, versions, controls, canvas, tacticalCanvas, info, delvePanel, partyBox);
   root.append(rulesHeading, rulesControls, rulesTable);
   root.append(battleHeading, battleControls, commandBox, battleLog);
   if (hasFigures) root.append(sheetHeading, sheetControls, sheetCanvas);

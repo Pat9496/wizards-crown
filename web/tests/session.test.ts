@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fighter } from '../src/game/fight.ts';
 import type { StartParty } from '../src/game/model.ts';
+import { keepChange } from '../src/game/dungeonChanges.ts';
 import { applyBattle, load, characters, newSession, partyLost, save } from '../src/game/session.ts';
 
 function start(): StartParty {
@@ -73,6 +74,24 @@ describe('a game session', () => {
     const session = newSession({ header, characters: start().characters });
     expect(session.story[4]).toBe(7);
     expect(load(save(session), 162).story[4]).toBe(7);
+  });
+  it('keeps the changed dungeons through a save and loads a save made before they were kept', () => {
+    const session = newSession(start());
+    expect(session.dungeons).toEqual({});
+    session.dungeons = keepChange(session.dungeons, 4, Uint8Array.of(1, 2, 3), Uint8Array.of(9, 8));
+    const again = load(save(session), 162);
+    expect(again.dungeons).toEqual(session.dungeons);
+    expect([...again.dungeons.E.map]).toEqual([1, 2, 3]);
+    const old = JSON.parse(save(session)) as Record<string, unknown>;
+    delete old.dungeons;
+    expect(load(JSON.stringify(old), 162).dungeons).toEqual({});
+  });
+  it('refuses damaged dungeon data in a save', () => {
+    const session = newSession(start());
+    const saved = JSON.parse(save(session)) as Record<string, unknown>;
+    expect(() => load(JSON.stringify({ ...saved, dungeons: { M: { map: '00', settings: '00' } } }), 162)).toThrow();
+    expect(() => load(JSON.stringify({ ...saved, dungeons: { A: { map: 'zz', settings: '00' } } }), 162)).toThrow();
+    expect(() => load(JSON.stringify({ ...saved, dungeons: [] }), 162)).toThrow();
   });
   it('refuses damaged saves', () => {
     expect(() => load('not json', 162)).toThrow();

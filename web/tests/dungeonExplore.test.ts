@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Event } from '../src/game/dungeonMachine.ts';
-import { dungeonKey, facingName, foldLog, withPosition } from '../src/ui/dungeonExplore.ts';
+import { dungeonKey, facingName, foldLog, savesDungeon, trackDungeon, withPosition } from '../src/ui/dungeonExplore.ts';
 
 const text = (index: number) => `message ${index}`;
 
@@ -82,5 +82,23 @@ describe('foldLog', () => {
     const folded = foldLog([], many, text, 5);
     expect(folded).toHaveLength(5);
     expect(folded[4]).toBe('message 19');
+  });
+});
+
+describe('trackDungeon and savesDungeon', () => {
+  it('follows the dungeon the loop reports once it has finished loading', () => {
+    expect(trackDungeon({ dungeon: 4, loading: false }, { selector: 4, dungeon: 3 })).toEqual({ dungeon: 3, loading: false });
+  });
+
+  it('keeps the old dungeon while the selector says another one is loading, and when it is 0', () => {
+    expect(trackDungeon({ dungeon: 4, loading: false }, { selector: 0x84, dungeon: 3 })).toEqual({ dungeon: 4, loading: true });
+    expect(trackDungeon({ dungeon: 4, loading: false }, { selector: 0, dungeon: undefined })).toEqual({ dungeon: 4, loading: false });
+  });
+
+  it('counts a save event only when no dungeon was loading before the key', () => {
+    const events: Event[] = [{ kind: 'question', answer: true }, { kind: 'save' }];
+    expect(savesDungeon({ dungeon: 4, loading: false }, events)).toBe(true);
+    expect(savesDungeon({ dungeon: 4, loading: true }, events)).toBe(false);
+    expect(savesDungeon({ dungeon: 4, loading: false }, [{ kind: 'camp' }])).toBe(false);
   });
 });

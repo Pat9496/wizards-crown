@@ -356,6 +356,43 @@ describe.skipIf(!dos)('the original dungeon command loop run in the interpreter'
       expect(texts(arrived)).toContain('Type order (<,>,');
       const lower = String.fromCharCode(97 + target);
       expect(same(loop.machine.map(), files.read(`dmap${lower}.src`).slice(0, 900))).toBeGreaterThan(850);
+      const settings = loop.machine.settings();
+      expect(same(settings, files.read(`ddat${lower}.src`))).toBe(settings.length);
     }
+  }, 120000);
+
+  it('reads the settings of the new dungeon through the pointer the program loaded them to', () => {
+    const files = dos!;
+    const { loop } = at('E', 20, 10, 0);
+    const before = loop.machine.settings();
+    expect(same(before, files.read('ddate.src'))).toBeGreaterThan(before.length - 10);
+    press(loop, 0x38, 0x79, KEY_A);
+    const after = loop.machine.settings();
+    expect(same(after, files.read('ddatd.src'))).toBe(after.length);
+    expect(same(after, before)).toBeLessThan(after.length);
+    const edited = after.slice();
+    edited[0] ^= 0xff;
+    loop.machine.loadState(loop.machine.map(), edited);
+    expect(loop.machine.settings()[0]).toBe(edited[0]);
+  }, 120000);
+
+  it('goes up through the hole in dungeon C without rope, loads dungeon B and keeps its memory', () => {
+    const files = dos!;
+    const { loop } = at('C', 17, 9, 2);
+    const asked = press(loop, 0x36);
+    expect(clean(asked).some((text) => text.includes('You see a hole in the ceiling.'))).toBe(true);
+    expect([asked.column, asked.row]).toEqual([18, 9]);
+    const refused = press(loop, 0x79);
+    expect(clean(refused)).toContain('You will need 50 feet of rope.');
+    expect(refused.selector).toBe(0x82);
+    const arrived = press(loop, KEY_A);
+    expect(clean(arrived).filter((text) => /Disk error|Not enough memory|Alloc error/.test(text))).toEqual([]);
+    expect(loop.finished).toBe(false);
+    expect([arrived.column, arrived.row, arrived.facing, arrived.dungeon]).toEqual([19, 4, 4, 1]);
+    expect(clean(arrived)).toContain('Type order (<,>,');
+    expect(same(loop.machine.map(), files.read('dmapb.src').slice(0, 900))).toBeGreaterThan(850);
+    const settings = loop.machine.settings();
+    expect(same(settings, files.read('ddatb.src'))).toBe(settings.length);
+    expect(press(loop, KEY_RIGHT_TURN)).toMatchObject({ column: 19, row: 4, facing: 6 });
   }, 120000);
 });

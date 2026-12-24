@@ -283,7 +283,7 @@ export class DungeonMachine {
 
   loadState(map: Uint8Array, settings: Uint8Array): void {
     this.cpu.memory.set(map, this.cpu.physical(DS, MAP_AT));
-    this.cpu.memory.set(settings, this.cpu.physical(DS, SETTINGS_AT));
+    this.cpu.memory.set(settings, this.cpu.physical(DS, this.cpu.read16(DS, SETTINGS_POINTER)));
   }
 
   map(): Uint8Array {
@@ -291,9 +291,9 @@ export class DungeonMachine {
     return this.cpu.memory.slice(from, from + this.setup.map.length);
   }
 
-  settings(): Uint8Array {
-    const from = this.cpu.physical(DS, SETTINGS_AT);
-    return this.cpu.memory.slice(from, from + this.setup.settings.length);
+  settings(length = this.setup.settings.length): Uint8Array {
+    const from = this.cpu.physical(DS, this.cpu.read16(DS, SETTINGS_POINTER));
+    return this.cpu.memory.slice(from, from + length);
   }
 
   story(): Uint8Array {

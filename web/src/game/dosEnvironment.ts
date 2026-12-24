@@ -2,6 +2,7 @@ import type { Cpu } from './cpu86.ts';
 
 const DS = 0x2225;
 const DOS_INTERRUPT = 0x21;
+const CODE_SEGMENT = 1;
 const MALLOC = 0x21736;
 const FIRST_HANDLE = 5;
 const CARRY = 1;
@@ -43,13 +44,16 @@ export function installDosEnvironment(cpu: Cpu, files: FileSource, heap: Heap): 
     return out;
   };
 
+  const blocks = new Map<string, number>();
   cpu.hooks.set(MALLOC, (c) => {
     const size = (c.argument(0) + 1) & ~1;
+    const caller = `${c.s[CODE_SEGMENT]}:${c.ip}:${size}`;
     if (top + size > heap.end) {
-      c.r[0] = 0;
+      c.r[0] = blocks.get(caller) ?? 0;
       return;
     }
     c.r[0] = top;
+    blocks.set(caller, top);
     top += size;
   });
 

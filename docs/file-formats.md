@@ -42,6 +42,11 @@ Read from the DOS program (`wc.exe`, routine at image offset `0xF5C0`) and check
   records, the stream of the Atari ST has 12 readings, differing only at the record pairs 12 and 13, 93 and 94, and 103 and 104.
   The reader (`web/src/data/encounterRules.ts`) takes the reading that leaves out the entry whenever it can, which gives
   DOS's records.
+- **The C64 cartridge's stream is not the disks' stream:** its `INN` is 23,273 bytes against 23,302 on disk, the stream starts
+  at `0x4454` (`0x4458` on disk), and the record for zone 90 says 7 (eight entries) but holds only four, `167 182 194 202`
+  (DOS has `167 182 194 202 203 204 205 206`, as have the disks). The strict reading above fails on it; the reader then
+  allows exactly one record to hold fewer entries than its count says, trying the earliest record first, and gets all 105
+  zones, equal to DOS's except zone 90. Whether the cartridge really means zone 90 to be shorter is not known.
 - **`e000e104.dat` on the C64:** the C64's `INN` holds it as a packed stream of 596
   bytes that starts at file offset `0x4458` on disk (`0x4454` on the cartridge). Each record is its count byte, its fixed
   byte and its entries (count plus one of them), except that the entry is left out when the record has just one and it is

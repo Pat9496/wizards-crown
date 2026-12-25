@@ -4,7 +4,7 @@ The game is a web page (`web/`), so the desktop and mobile builds wrap the same 
 
 ## Release data
 
-`npm run build` bundles the extracted data of all three versions into the build (`web/public/bundle.bin`, which is never committed), so every look and rule option is available whichever copy the player supplies; the copy is only the proof of purchase. A desktop or mobile package built this way contains that data and must not be published in the public repository.
+`npm run build` bundles the extracted data of all three versions into the build (`web/public/bundle.bin`, which is never committed), so every look and rule option is available whichever copy the player supplies; the copy is only the proof of purchase. A complete bundle holds all three versions (DOS, Atari ST and C64); `npm run bundle` and `npm run build` warn when one is missing and say which. The four `goggame-*` store files of a GOG copy are left out. At start the player's own files and the bundled ones are merged file by file for DOS and disk by disk for the C64 and Atari ST, the player's own winning; if the merged set cannot be read, the bundled data alone is used and the page says so. A bundle built with fewer than three versions leaves the loops that need the missing ones unavailable. A desktop or mobile package built this way contains that data and must not be published in the public repository.
 
 ## Desktop (Tauri 2)
 

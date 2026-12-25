@@ -22,6 +22,13 @@ data came from. Where one version holds something another lacks, the engine fill
 it is given, or makes it itself; where you own several versions, it uses what each does best. None of the original
 data is shipped either way.
 
+In a release build the data of all three versions comes with the build (`npm run build`, see
+[docs/builds.md](docs/builds.md)), so a complete build plays the same whichever copy you supply: the copy only shows
+that you own the game, and your files win over the bundled ones file by file. Without a bundle (a plain `npm run dev`
+or a build on a machine holding fewer than three versions) the page lists the loops that your files cannot support:
+for example Dungeon Explore and the original tactical battles run the DOS program and need the DOS files, and Walk
+needs a starting party, which only the DOS and Atari ST versions are read for so far.
+
 ## What works today
 
 - **A map viewer in the browser** (`npm run dev` in `web/`). On the first visit it asks for your game files: the DOS

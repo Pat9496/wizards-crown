@@ -38,6 +38,16 @@ export interface Item {
   variants: Partial<Record<Version, Omit<Item, 'variants'>>>;
 }
 
+const RULE_VERSIONS: readonly Version[] = ['dos', 'atari-st', 'c64'];
+
+export function rulesVersions(data: Pick<GameData, 'itemEffects' | 'spellRules'>): Version[] {
+  return RULE_VERSIONS.filter((v) => data.itemEffects[v] && data.spellRules[v]);
+}
+
+export function defaultBattleRules(data: Pick<GameData, 'itemEffects' | 'spellRules'>): Version {
+  return rulesVersions(data)[0] ?? 'dos';
+}
+
 export function monsterStats(monster: Monster, rulesFrom?: Version): Uint8Array {
   return (rulesFrom && monster.variants[rulesFrom]) || monster.stats;
 }
@@ -123,4 +133,5 @@ export interface GameData {
   skills: Partial<Record<Version, { names: string[]; costs: number[] }>>;
   dungeonEntries: Partial<Record<Version, Record<string, DungeonEntry[]>>>;
   dungeons: Dungeon[];
+  missing: string[];
 }

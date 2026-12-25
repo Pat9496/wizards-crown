@@ -52,22 +52,27 @@ function plausible(value: number): boolean {
   return value === 0 || value <= MOST_EVENT || (value >= 0x80 && (value & 0x7f) < GROUPS);
 }
 
-function unpack(stream: number[], at: number, zones: EncounterZone[]): EncounterZone[] | undefined {
+function unpack(stream: number[], at: number, zones: EncounterZone[], short = -1): EncounterZone[] | undefined {
   if (zones.length === ENCOUNTER_ZONES) return zones;
   const count = stream[at];
   if (count === undefined) return undefined;
-  if (count === EMPTY_RECORD) return unpack(stream, at + 1, [...zones, { fixed: 0, entries: [0] }]);
+  if (count === EMPTY_RECORD) return unpack(stream, at + 1, [...zones, { fixed: 0, entries: [0] }], short);
   const fixed = stream[at + 1];
   if (count > MOST_ENTRIES || fixed === undefined || !plausible(fixed)) return undefined;
   if (count === 0) {
-    const short = unpack(stream, at + 2, [...zones, { fixed, entries: [0] }]);
-    if (short) return short;
+    const bare = unpack(stream, at + 2, [...zones, { fixed, entries: [0] }], short);
+    if (bare) return bare;
     const entry = stream[at + 2];
-    return entry !== undefined && plausible(entry) ? unpack(stream, at + 3, [...zones, { fixed, entries: [entry] }]) : undefined;
+    return entry !== undefined && plausible(entry) ? unpack(stream, at + 3, [...zones, { fixed, entries: [entry] }], short) : undefined;
   }
-  const entries = stream.slice(at + 2, at + 3 + count);
-  if (entries.length !== count + 1 || !entries.every(plausible)) return undefined;
-  return unpack(stream, at + 3 + count, [...zones, { fixed, entries }]);
+  const own = zones.length === short ? Array.from({ length: count }, (_, k) => count - 1 - k) : [count];
+  for (const length of own) {
+    const entries = stream.slice(at + 2, at + 3 + length);
+    if (entries.length !== length + 1 || !entries.every(plausible)) continue;
+    const rest = unpack(stream, at + 3 + length, [...zones, { fixed, entries }], short);
+    if (rest) return rest;
+  }
+  return undefined;
 }
 
 const PACKED_START = [0, 0, ...Array.from({ length: 12 }, (_, k) => [0, k + 1]).flat(), 0, 0, 0x80, 0x0b, 0, 0xae, 0xae];
@@ -75,8 +80,12 @@ const PACKED_LENGTH = 600;
 
 function packed(stream: number[]): EncounterZone[] {
   const zones = unpack(stream, 0, []);
-  if (!zones) throw new Error('The packed encounter entries cannot be read');
-  return zones;
+  if (zones) return zones;
+  for (let short = 0; short < ENCOUNTER_ZONES; short++) {
+    const lenient = unpack(stream, 0, [], short);
+    if (lenient) return lenient;
+  }
+  throw new Error('The packed encounter entries cannot be read');
 }
 
 export function c64EncounterZones(raw: Uint8Array): EncounterZone[] {

@@ -1,3 +1,4 @@
+import { unavailableLoops } from '../data/availability.ts';
 import { loadGameData } from '../data/load.ts';
 import type { GameImages, Version } from '../data/images.ts';
 import {
@@ -11,7 +12,16 @@ import {
 } from '../data/tilesets.ts';
 import type { FileSource } from '../game/dosEnvironment.ts';
 import { withChosenMonsters, withMonsterStats } from '../game/monsterFiles.ts';
-import { DUNGEON_COUNT, GRID_SIZE, itemRecord, MAP_COUNT, monsterStats, type MapData } from '../game/model.ts';
+import {
+  defaultBattleRules,
+  DUNGEON_COUNT,
+  GRID_SIZE,
+  itemRecord,
+  MAP_COUNT,
+  monsterStats,
+  rulesVersions,
+  type MapData,
+} from '../game/model.ts';
 import { outcome, roll, search, type Outcome } from '../game/encounter.ts';
 import { PRAYER_NAMES, TREAT_POISON_SKILL, curePoison, firstAid, leaveCamp, pray, skillValue } from '../game/camp.ts';
 import { CARAVAN_EVENT, caravan, type CaravanChoice } from '../game/caravan.ts';
@@ -631,9 +641,8 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   const encounterGroups = Object.values(data.encounterGroups)[0];
   let counters: Uint8Array = new Uint8Array(0);
   const random = (most: number) => Math.floor(Math.random() * (most + 1));
-  const RULE_VERSIONS: Version[] = ['dos', 'atari-st', 'c64'];
-  const rulesAvailable = RULE_VERSIONS.filter((v) => data.itemEffects[v] && data.spellRules[v]);
-  let battleRulesFrom: Version = rulesAvailable[0] ?? 'dos';
+  const rulesAvailable = rulesVersions(data);
+  let battleRulesFrom: Version = defaultBattleRules(data);
   let creatureRulesFrom: CreatureRules = 'default';
   const creatureVersion = (): Version | undefined => (creatureRulesFrom === 'default' ? undefined : creatureRulesFrom);
   const monstersNow = () => data.monsters.map((monster) => ({ name: monster.name, stats: monsterStats(monster, creatureVersion()) }));
@@ -1620,7 +1629,20 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   const battleControls = element('div', '', { class: 'controls' });
   battleControls.append(field('Group', battleSelect), battleButton);
 
-  root.append(heading, versions, controls, canvas, tacticalCanvas, info, delvePanel, partyBox);
+  const unavailable = unavailableLoops(data, images);
+  const unavailableList = element('ul', '', { role: 'status' });
+  for (const line of unavailable) unavailableList.append(element('li', line));
+  root.append(
+    heading,
+    ...(unavailable.length > 0 ? [unavailableList] : []),
+    versions,
+    controls,
+    canvas,
+    tacticalCanvas,
+    info,
+    delvePanel,
+    partyBox,
+  );
   root.append(rulesHeading, rulesControls, rulesTable);
   root.append(battleHeading, battleControls, commandBox, battleLog);
   if (hasFigures) root.append(sheetHeading, sheetControls, sheetCanvas);

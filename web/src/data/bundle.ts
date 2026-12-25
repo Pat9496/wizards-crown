@@ -1,5 +1,5 @@
 import { DosFiles } from './dosFiles.ts';
-import { emptyImages, type GameImages } from './images.ts';
+import { emptyImages, versions, type GameImages, type Version } from './images.ts';
 
 interface Header {
   dos?: [string, number][];
@@ -56,15 +56,34 @@ export function unpackImages(bytes: Uint8Array): GameImages {
   return images;
 }
 
+function mergedDos(own: DosFiles | undefined, bundled: DosFiles | undefined): DosFiles | undefined {
+  if (!own || !bundled) return own ?? bundled;
+  const names = new Set([...bundled.names(), ...own.names()]);
+  return new DosFiles([...names].map((name): [string, Uint8Array] => [name, own.exists(name) ? own.read(name) : bundled.read(name)]));
+}
+
 export function completeImages(own: GameImages, bundled: GameImages | undefined): GameImages {
   if (!bundled) return own;
-  const ownAtari = own.program !== undefined && own.data !== undefined;
-  const ownC64 = own.c64Disks.length > 0 || own.cartridge !== undefined;
+  const ownCartridgeOnly = own.c64Disks.length === 0 && own.cartridge !== undefined;
   return {
-    dos: own.dos ?? bundled.dos,
-    program: ownAtari ? own.program : bundled.program,
-    data: ownAtari ? own.data : bundled.data,
-    c64Disks: ownC64 ? own.c64Disks : bundled.c64Disks,
-    cartridge: ownC64 ? own.cartridge : bundled.cartridge,
+    dos: mergedDos(own.dos, bundled.dos),
+    program: own.program ?? bundled.program,
+    data: own.data ?? bundled.data,
+    c64Disks: ownCartridgeOnly ? [] : [...own.c64Disks, ...bundled.c64Disks],
+    cartridge: own.cartridge ?? bundled.cartridge,
   };
+}
+
+const STORE_FILES = /^goggame-/i;
+const ALL_VERSIONS: readonly Version[] = ['dos', 'atari-st', 'c64'];
+
+export function withoutStoreFiles(images: GameImages): GameImages {
+  if (!images.dos) return images;
+  const names = images.dos.names().filter((name) => !STORE_FILES.test(name));
+  return { ...images, dos: new DosFiles(names.map((name): [string, Uint8Array] => [name, images.dos!.read(name)])) };
+}
+
+export function missingVersions(images: GameImages): Version[] {
+  const present = versions(images);
+  return ALL_VERSIONS.filter((version) => !present.includes(version));
 }

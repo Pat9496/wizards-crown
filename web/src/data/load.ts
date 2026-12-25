@@ -117,6 +117,7 @@ export function loadGameData(images: GameImages): GameData {
     }
   }
   const differences: Difference[] = [];
+  const missing: string[] = [];
   const messages: Message[] = [];
   for (let m = 1; m <= MESSAGE_COUNT; m++) {
     const variants: Message['variants'] = {};
@@ -149,7 +150,13 @@ export function loadGameData(images: GameImages): GameData {
   const zones: GameData['encounterZones'] = {};
   if (images.dos) zones.dos = dosEncounterZones(images.dos.read('e000e104.dat'));
   if (atariProgram) zones['atari-st'] = atariEncounterZones(atariProgram);
-  if (c64?.exists('INN')) zones.c64 = c64EncounterZones(c64.read('INN'));
+  if (c64?.exists('INN')) {
+    try {
+      zones.c64 = c64EncounterZones(c64.read('INN'));
+    } catch {
+      missing.push('The C64 encounter zone entries cannot be unpacked from this copy (its INN file differs from the disks)');
+    }
+  }
   const groups: GameData['encounterGroups'] = {};
   if (images.dos) groups.dos = encounterGroups(images.dos.read('encount.dat'));
   if (st && found.includes('atari-st')) groups['atari-st'] = encounterGroups(st.read(`${ST_FOLDER}/MONSTBLS.DAT`));
@@ -242,5 +249,6 @@ export function loadGameData(images: GameImages): GameData {
     skills,
     dungeonEntries,
     dungeons,
+    missing,
   };
 }

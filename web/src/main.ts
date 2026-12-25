@@ -27,10 +27,20 @@ async function open(images: GameImages, remember: boolean): Promise<void> {
     }
   }
   window.onkeydown = null;
-  showViewer(app, completeImages(images, await bundledCopy()), () => {
+  const bundled = await bundledCopy();
+  const onChange = () => {
     clearImages().catch(() => undefined);
     showInstaller();
-  });
+  };
+  let note = '';
+  try {
+    showViewer(app, completeImages(images, bundled), onChange);
+  } catch (error) {
+    if (!bundled) throw error;
+    showViewer(app, bundled, onChange);
+    note = `Your files could not be used together with the bundled data (${error instanceof Error ? error.message : String(error)}), so the bundled data is used.`;
+  }
+  if (note) app.append(message(note));
   if (!kept) app.append(message('The browser would not keep the files, so they will be asked for again next time.'));
 }
 

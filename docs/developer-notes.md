@@ -28,7 +28,7 @@ npm run disasm86 -- /tmp/wc.txt 0 28000  # disassembles the DOS wc.exe (16-bit x
 `npm run dev` serves it at `http://localhost:5173/`. In development only, "Use the development copy" loads the files from
 `gamedata/wizardscrown/` and `src/` through the dev server's `/devdata/` route, which answers requests from the same
 machine only (the dev server listens on the network too). A production build has no such route and ships no game data.
-The page has been built and its modules served, but not yet run in a real browser here.
+The page has been built and its modules served here, and the desktop build (the Tauri AppImage) was tried by hand and looked good so far. No automated browser test exists.
 
 ## Controller
 

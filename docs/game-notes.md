@@ -14,8 +14,8 @@ Sources:
 ## The quest
 
 The ruined city south of Arghan holds Tarmon, who rules through the Wizard's Crown. Taking the crown and bringing it back
-north to the city ends the game; finishing faster gives a better ending reward. The ruins have three dungeons that the guides
-name: the Old Thieves' Guild (2 levels), Gozaroth's Mansion (3 levels) and the Palace (6 levels).
+north to the city ends the game; finishing faster gives a better ending reward. The ruins hold twelve dungeons (A to L, see docs/file-formats.md); the guides
+name three of them: the Old Thieves' Guild (2 levels), Gozaroth's Mansion (3 levels) and the Palace (6 levels).
 
 - The thieves' guild master reveals the Old Thieves' Guild, 14 squares east of the ruins entrance. Its second level holds the
   emerald key and the location of Gozaroth's Mansion (west-central, due south of the city gate; needs the key).

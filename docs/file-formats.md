@@ -966,7 +966,7 @@ The board is the map the fight stands on, shown through a window of 20 by 10 squ
 
 The battle screen is always the CGA picture the DOS program draws, so the other looks are made by repainting it (`web/src/ui/battleLook.ts`). Each 16 by 16 cell of the board (the first nine rows of the 320 by 200 picture) is compared pixel for pixel with every tile of the DOS `batshp.ds3`, `charshp.ds3` and `altshp.ds3` sets; a cell that matches a tile is redrawn with the same tile number from the chosen look's set and palette. A cell that matches no tile, such as the dithered ground, keeps its pixel pattern but is recoloured: each of the four DOS colours is replaced by the colour the chosen look uses for it in the tiles that did match (the most frequent pairing). Text and the status rows stay in the DOS colours.
 
-The "Battle colours" menu lists Atari ST (enhanced), Commodore 64 (enhanced), DOS (enhanced), Atari ST, Commodore 64 and DOS (the original picture). Atari ST (enhanced) is the default; the three originals are always offered.
+The "Battle look" menu lists Atari ST (enhanced), Commodore 64 (enhanced), DOS (enhanced), Atari ST, Commodore 64 and DOS (the original picture). Atari ST (enhanced) is the default; the three originals are always offered.
 
 The placement phase of an outdoor fight is left with `x` ("Xit placement phase") followed by `y` to the question "Do you wish to exit the placement phase"; the fight then begins. The other prompts of the phase are "Get character", the arrows `^>V<` and the digit keys that move the cursor.
 

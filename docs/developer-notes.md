@@ -75,11 +75,32 @@ it. DOS is the first to support well, being the most common copy.
 | `web/src/data/encounterRules.ts`, `web/src/data/encounterGroups.ts` | Read the five encounter tables (DOS program and C64 `INN`), the zone entries (DOS) and the 81 monster groups (all three versions). |
 | `web/src/game/encounter.ts` | The encounter roll and the choice of a zone's entry, as the DOS program does them. |
 | `web/src/game/world.ts` | The outdoor world: the six maps as one 60 by 90 grid, the walled city, and one step of the party with the passability rule found in the DOS program. |
+| `web/src/game/dungeon/doors.ts` | Doors and locks as plain engine code on the Common model, with no Interpreter: `beginOpen` (the `O` command on the square ahead) and `answerDoor` (the answers to the spell, pick and force questions). It returns events (text, question, the per-square routine to run, midnight) and does not change the map. Not yet wired into the viewer. |
+| `web/tests/harness/dungeonOracle.ts`, `web/tests/dungeonParity.test.ts` | The differential test: the same door, party, answers and random draws are run through the DOS program (`DungeonLoop`, the oracle) and through the engine, and the texts, random calls, spell points, clock and routine called are compared. |
 | `web/src/data/files.ts` | Node only (it uses `node:fs`): finds the player's copy in `gamedata/wizardscrown/` and `src/` (the tests and tools use it). The browser uses `images.ts` instead. |
 | `web/tests/` | The tests (vitest, in Node). `synthetic.test.ts` needs no game files; `disks.test.ts` reads yours. |
 | `web/tools/` | Command-line tools. |
 | `docs/file-formats.md` | What is known of the game's files. |
 | `gamedata/` | Your own copy of the game (git-ignored). |
+
+## Replacing the Interpreter
+
+The loops that run the DOS program's own code in the Interpreter (the dungeon command loop, the Tactical battle, road events) get their rules from the DOS files, so they work only when a DOS bundle is present. The plan is to move each of them onto the Common model as plain engine code, in eight milestones, each kept behind an option with the Interpreter path as the fallback until it matches:
+
+1. Doors and locks (`web/src/game/dungeon/doors.ts`; done, not yet wired in).
+2. Movement and turning, with the formation rules.
+3. Examine, search and character commands.
+4. Stairs, exits and `save`.
+5. The 231 per-square routines (extract their scripts, or port by hand).
+6. Camp inside dungeons.
+7. Fights, quick combat and robbery.
+8. The Tactical board, last and largest.
+
+The Interpreter stays only as the test oracle. The harness builds a `DungeonLoop` with a one-character party at a chosen square and facing, hooks every distinct per-square routine address so a call is recorded instead of run, scripts the random source (`scriptedRandom` returns the given draws, clamped to the most asked, then a seeded sequence and records the most of each call), presses the keys and reads the screen texts, spell points, clock and recorded routine calls. The engine is driven with the same party, answers and draws and the results must agree. Routines that share a handler address are reported under the lowest number, so the test maps the engine's routine through the same table.
+
+Run it with the player's DOS files in place: `npx vitest run tests/dungeonParity.test.ts` from `web/`. It covers all 141 door squares (981 cases: force, pick lit and dark, spell, each failing and opening), 18 edge cases at one locked door in each of the ten dungeons that have them, 180 runs (crowbar, strength 0, skill 0 and 1, Night Vision, Foxfire, the other eight light bytes, the fight chance in C lit and dark) and 423 seeded random parties. Without DOS files the test is skipped.
+
+Known limits: the opened door's tile is set by the per-square routine, not by the lock code, and the result depends on the routine and the dungeon (milestone 5). B's failure routine is the only part not run against the oracle (B has no doors).
 
 ## Reading the DOS program
 

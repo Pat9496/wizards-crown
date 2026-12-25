@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Event } from '../src/game/dungeonMachine.ts';
-import { dungeonKey, facingName, foldLog, savesDungeon, trackDungeon, withPosition } from '../src/ui/dungeonExplore.ts';
+import { dungeonKey, facingName, followDungeon, foldLog, savesDungeon, trackDungeon, withPosition } from '../src/ui/dungeonExplore.ts';
 
 const text = (index: number) => `message ${index}`;
 
@@ -100,5 +100,17 @@ describe('trackDungeon and savesDungeon', () => {
     expect(savesDungeon({ dungeon: 4, loading: false }, events)).toBe(true);
     expect(savesDungeon({ dungeon: 4, loading: true }, events)).toBe(false);
     expect(savesDungeon({ dungeon: 4, loading: false }, [{ kind: 'camp' }])).toBe(false);
+  });
+});
+
+describe('followDungeon', () => {
+  it('shows the dungeon the loop has loaded once it differs from the one shown', () => {
+    expect(followDungeon({ dungeon: 3, loading: false }, 4)).toBe(3);
+    expect(followDungeon({ dungeon: 3, loading: false }, 3)).toBe(3);
+  });
+
+  it('keeps the dungeon shown while another one is still loading', () => {
+    expect(followDungeon({ dungeon: 4, loading: true }, 4)).toBe(4);
+    expect(followDungeon({ dungeon: 3, loading: true }, 4)).toBe(4);
   });
 });

@@ -39,6 +39,35 @@ function build(letter = 'A', entry?: DungeonEntry): DungeonLoop {
   });
 }
 
+function alone(
+  letter: string,
+  column: number,
+  row: number,
+  facing: number,
+  strength: number,
+  random: (most: number) => number,
+): DungeonLoop {
+  const files = dos!;
+  const start = data!.startParty.dos!;
+  const lower = letter.toLowerCase();
+  return new DungeonLoop({
+    exe: files.read('wc.exe'),
+    letter: letter.charCodeAt(0) - 65,
+    map: files.read(`dmap${lower}.src`).slice(0, 900),
+    extras: files.read(`hardata${lower}.src`),
+    settings: files.read(`ddat${lower}.src`),
+    records: start.characters.slice(0, 1).map((c) => {
+      const record = c.record.slice();
+      record[21] = strength;
+      return record;
+    }),
+    header: start.header,
+    random,
+    files,
+    entry: { columns: [column], rows: [row], facing: [facing] },
+  });
+}
+
 function standing(letter: string, column: number, row: number, facing: number): DungeonLoop {
   const base = data!.dungeonEntries.dos![letter][0];
   return build(letter, {
@@ -81,6 +110,11 @@ function texts(snapshot: LoopSnapshot): string[] {
 function press(loop: DungeonLoop, ...keys: number[]): LoopSnapshot {
   for (const key of keys) loop.press(key);
   return loop.snapshot();
+}
+
+function entranceOf(letter: string): [number, number, number] {
+  const entry = data!.dungeonEntries.dos![letter][0];
+  return [entry.columns[0], entry.rows[0], entry.facing[0]];
 }
 
 function ready(): { loop: DungeonLoop; at: LoopSnapshot } {
@@ -356,7 +390,8 @@ describe.skipIf(!dos)('the original dungeon command loop run in the interpreter'
       expect(texts(arrived)).toContain('Type order (<,>,');
       const lower = String.fromCharCode(97 + target);
       expect(same(loop.machine.map(), files.read(`dmap${lower}.src`).slice(0, 900))).toBeGreaterThan(850);
-      const settings = loop.machine.settings();
+      const settings = loop.settings();
+      expect(settings.length).toBe(files.read(`ddat${lower}.src`).length);
       expect(same(settings, files.read(`ddat${lower}.src`))).toBe(settings.length);
     }
   }, 120000);
@@ -391,8 +426,138 @@ describe.skipIf(!dos)('the original dungeon command loop run in the interpreter'
     expect([arrived.column, arrived.row, arrived.facing, arrived.dungeon]).toEqual([19, 4, 4, 1]);
     expect(clean(arrived)).toContain('Type order (<,>,');
     expect(same(loop.machine.map(), files.read('dmapb.src').slice(0, 900))).toBeGreaterThan(850);
-    const settings = loop.machine.settings();
-    expect(same(settings, files.read('ddatb.src'))).toBe(settings.length);
+    const settings = loop.settings();
+    expect(settings.length).toBe(312);
+    expect(same(settings, files.read('ddatb.src'))).toBe(312);
     expect(press(loop, KEY_RIGHT_TURN)).toMatchObject({ column: 19, row: 4, facing: 6 });
   }, 120000);
+
+  it('reads the settings with the length of the current dungeon file after the hole in C leads to B', () => {
+    const { loop } = at('C', 17, 9, 2);
+    expect(loop.settings().length).toBe(289);
+    press(loop, 0x36, 0x79, KEY_A);
+    expect(loop.settings().length).toBe(312);
+    expect(loop.machine.settings().length).toBe(289);
+  }, 120000);
+
+  it('opens a locked door with O after a yes when the draw for the strength is 50 or more', () => {
+    for (const [draw, opened] of [
+      [49, false],
+      [50, true],
+    ] as const) {
+      const loop = alone('A', 23, 2, 4, 100, () => draw);
+      loop.start();
+      loop.snapshot();
+      press(loop, KEY_A);
+      press(loop, 0x6f);
+      const forced = press(loop, 0x79);
+      expect(clean(forced).includes('You fail to open it.')).toBe(!opened);
+      expect(loop.machine.map()[3 * 30 + 23] & 0x3f).toBe(opened ? 19 : 18);
+    }
+  });
+
+  it('draws the lock once with the strength of the active character as the most', () => {
+    const draws: number[] = [];
+    const loop = alone('A', 23, 2, 4, 77, (most) => {
+      draws.push(most);
+      return 0;
+    });
+    loop.start();
+    loop.snapshot();
+    press(loop, KEY_A, 0x6f, 0x79);
+    expect(draws).toEqual([77]);
+  });
+
+  it('refuses a move onto a square that another character of the party holds', () => {
+    const crowded = at('A', 5, 14, 2).loop;
+    const holders = Array.from({ length: 8 }, (_, k) => {
+      const record = crowded.machine.record(k);
+      return `${record[79]},${record[80]}`;
+    });
+    for (const square of ['5,13', '5,15', '4,14']) expect(holders).toContain(square);
+    expect(holders).not.toContain('6,14');
+    for (const [key, column, row] of [
+      [0x38, 5, 14],
+      [0x32, 5, 14],
+      [0x34, 5, 14],
+      [0x36, 6, 14],
+    ] as const) {
+      const { loop } = at('A', 5, 14, 2);
+      expect(press(loop, key)).toMatchObject({ column, row });
+    }
+    for (const [key, column, row] of [
+      [0x38, 5, 13],
+      [0x32, 5, 15],
+      [0x34, 4, 14],
+      [0x36, 6, 14],
+    ] as const) {
+      const loop = alone('A', 5, 14, 2, 16, () => 0);
+      loop.start();
+      loop.snapshot();
+      press(loop, KEY_A);
+      expect(press(loop, key)).toMatchObject({ column, row });
+    }
+  });
+
+  it('turns a dark dungeon good to see in with Foxfire and with Night Vision for one point each', () => {
+    for (const [spell, record48, flag] of [
+      [0x66, 0, 1],
+      [0x6e, 1, 0],
+    ] as const) {
+      const { loop, at: view } = at('C', ...entranceOf('C'), 'h');
+      expect(clean(view)).toEqual(expect.arrayContaining(['Visibility:', 'poor']));
+      const before = loop.machine.record(7);
+      press(loop, 0x73);
+      const cast = press(loop, spell);
+      expect(clean(cast)).toEqual(expect.arrayContaining(['Visibility:', 'good']));
+      const after = loop.machine.record(7);
+      expect(after[32]).toBe(before[32] - 1);
+      expect(after[48]).toBe(record48);
+      expect(loop.machine.cpu.read8(0x2225, 0x8bca)).toBe(flag);
+    }
+  });
+
+  it('asks before leaving the Rusty Nail by its west door and finishes the loop after a yes', () => {
+    for (const [row, from] of [
+      [13, 14],
+      [15, 16],
+    ] as const) {
+      const { loop } = at('A', 0, from, 0);
+      const asked = press(loop, 0x38);
+      expect([asked.column, asked.row]).toEqual([0, row]);
+      expect(clean(asked)).toEqual(expect.arrayContaining(['Are you leaving the Rusty Nail']));
+      expect(loop.finished).toBe(false);
+      press(loop, 0x79);
+      expect(loop.finished).toBe(true);
+      expect(loop.outcome).toBe(1);
+    }
+  });
+
+  it('goes by the stairs of H, J and K to the dungeon and the entrance the program picks', () => {
+    for (const [letter, column, row, facing, key, text, target, arrival] of [
+      ['H', 26, 15, 0, 0x38, 'Do you want to go downstairs', 6, [20, 14, 6]],
+      ['H', 15, 26, 2, 0x36, 'Do you want to go downstairs', 6, [15, 18, 4]],
+      ['J', 2, 3, 0, 0x38, 'Do you want to go upstairs', 8, [20, 27, 6]],
+      ['K', 1, 2, 0, 0x38, 'Do you want to go downstairs', 11, [25, 26, 4]],
+    ] as const) {
+      const { loop } = at(letter, column, row, facing);
+      expect(clean(press(loop, key))).toContain(text);
+      const gone = press(loop, 0x79);
+      expect(gone.dungeon).toBe(target);
+      const arrived = press(loop, KEY_A);
+      expect([arrived.column, arrived.row, arrived.facing, arrived.dungeon]).toEqual([...arrival, target]);
+    }
+  }, 120000);
+
+  it('prints a monster return error for the battle results that no routine of the dispatcher takes', () => {
+    for (const result of [1, 3, 4, 6, 7, 8]) {
+      const { loop } = at('A', 11, 4, 0);
+      const original = loop.machine.cpu.hooks.get(HOOK_ADDRESSES.battle)!;
+      loop.machine.cpu.hooks.set(HOOK_ADDRESSES.battle, (c) => {
+        original(c);
+        c.write8(0x2225, 0x82ca, result);
+      });
+      expect(clean(press(loop, 0x66))).toContain('monster return error');
+    }
+  });
 });

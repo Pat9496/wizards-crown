@@ -64,7 +64,7 @@ import { DungeonLoop, type LoopSnapshot } from '../game/dungeonLoop.ts';
 import { DungeonMachine, type BattlePositions } from '../game/dungeonMachine.ts';
 import { nearSquares } from '../game/formation.ts';
 import { SCREEN_HEIGHT, SCREEN_WIDTH, TacticalBattle } from '../game/tacticalBattle.ts';
-import { dungeonKey, facingName, foldLog, savesDungeon, trackDungeon, withPosition, type Held } from './dungeonExplore.ts';
+import { dungeonKey, facingName, followDungeon, foldLog, savesDungeon, trackDungeon, withPosition, type Held } from './dungeonExplore.ts';
 import { gameKey } from './keys.ts';
 import { battleLooks, renderBattle } from './battleLook.ts';
 import { enterSquare, squareRoutine } from '../game/dungeonSquares.ts';
@@ -838,10 +838,11 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     const loop = delve.loop;
     const machine = delve.machine;
     delve.held = trackDungeon(delve.held, snapshot);
+    index = followDungeon(delve.held, index);
     delve.x = snapshot.column;
     delve.y = snapshot.row;
     delve.raw = machine.map();
-    delve.settings = machine.settings();
+    delve.settings = loop.settings();
     if (session) {
       session.records = session.records.map((_, k) => machine.record(k));
       session.story = machine.story();

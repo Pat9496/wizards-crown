@@ -74,6 +74,10 @@ export function trackDungeon(held: Held, snapshot: { selector: number; dungeon: 
   return { dungeon: !loading && snapshot.dungeon !== undefined ? snapshot.dungeon : held.dungeon, loading };
 }
 
+export function followDungeon(held: Held, shown: number): number {
+  return held.loading ? shown : held.dungeon;
+}
+
 export function savesDungeon(held: Held, events: readonly Event[]): boolean {
   return !held.loading && events.some((event) => event.kind === 'save');
 }

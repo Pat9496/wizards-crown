@@ -3,6 +3,7 @@ import { installDosEnvironment, type FileSource } from './dosEnvironment.ts';
 import { DungeonMachine, HOOK_ADDRESSES, type DungeonSetup, type Event } from './dungeonMachine.ts';
 import type { DungeonEntry } from './model.ts';
 import { cgaPixels } from './cga.ts';
+import { dungeonLetter } from './dungeonChanges.ts';
 
 const DS = 0x2225;
 const STACK_TOP = 0xf800;
@@ -51,7 +52,10 @@ export class DungeonLoop {
   private seen = 0;
   private returned: number | undefined;
 
+  private readonly files: FileSource;
+
   constructor(setup: DungeonLoopSetup) {
+    this.files = setup.files;
     const records = setup.records.map((record, k) => {
       const copy = record.slice();
       copy[COLUMN_BYTE] = setup.entry.columns[k] ?? setup.entry.columns[0];
@@ -127,6 +131,17 @@ export class DungeonLoop {
         this.returned = cpu.r[0];
         this.stage = 'done';
       }
+    }
+  }
+
+  settings(): Uint8Array {
+    const number = this.machine.cpu.read8(DS, SELECTOR) & ~SELECTOR_CHANGING;
+    const letter = number === 0 ? undefined : dungeonLetter(number - 1);
+    if (!letter) return this.machine.settings();
+    try {
+      return this.machine.settings(this.files.read(`ddat${letter.toLowerCase()}.src`).length);
+    } catch {
+      return this.machine.settings();
     }
   }
 

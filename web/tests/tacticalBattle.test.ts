@@ -134,4 +134,97 @@ describe.skipIf(!dos)('the original tactical battle run in the interpreter', () 
     battle.press(0x79);
     expect(battle.phase).toBe('fight');
   });
+  describe('after a lost dungeon fight', () => {
+    const COINS = 0x25;
+    const ITEMS_AT = 82;
+    const ITEM_SLOTS = 10;
+    const ITEM_SIZE = 8;
+
+    function seeded(): (most: number) => number {
+      let state = 12345;
+      return (most) => {
+        state = (state * 1103515245 + 12345) & 0x7fffffff;
+        return Math.floor(state / 65536) % (most + 1);
+      };
+    }
+
+    function carried(record: Uint8Array): number {
+      let count = 0;
+      for (let k = 0; k < ITEM_SLOTS; k++) if ((record[ITEMS_AT + k * ITEM_SIZE] & 0x80) === 0) count++;
+      return count;
+    }
+
+    function lose(defeat: number | undefined): { before: Uint8Array[]; after: Uint8Array[]; robbed: boolean; finished: boolean } {
+      const files = dos!;
+      const data = loadGameData(images);
+      const before = data.startParty.dos!.characters.map((c, i) => {
+        const record = c.record.slice();
+        record[24] = 1;
+        record[25] = 1;
+        record[COINS] = 7;
+        record[COINS + 1] = 9;
+        record[79] = 11 + (i % 2);
+        record[80] = 4 + ((i >> 1) % 3);
+        record[81] = 2;
+        return record;
+      });
+      const battle = new TacticalBattle({
+        exe: files.read('wc.exe'),
+        letter: 0,
+        map: files.read('dmapa.src'),
+        extras: files.read('hardataa.src'),
+        settings: files.read('ddata.src'),
+        records: before.map((record) => record.slice()),
+        header: data.startParty.dos!.header,
+        random: seeded(),
+        files,
+        group: { monsters: [12], sizes: [8] },
+        positions: {
+          x: Array.from({ length: 24 }, (_, i) => 18 + (i % 2)),
+          y: Array.from({ length: 24 }, (_, i) => 3 + ((i >> 1) % 3)),
+        },
+        terrain: files.read('batterr.dst'),
+        column: 11,
+        row: 4,
+        ...(defeat === undefined ? {} : { defeat }),
+      });
+      battle.start();
+      battle.press(0x79);
+      for (let k = 0; k < 40 && battle.phase !== 'camp' && !battle.finished; k++) battle.press(0x0d);
+      for (let k = 0; k < 6 && !battle.finished; k++) {
+        battle.press(0x78);
+        battle.press(0x79);
+      }
+      return { before, after: battle.result().records, robbed: battle.robbed, finished: battle.finished };
+    }
+
+    it('robs the party of its coins and most of its items when the loss flag is 1', () => {
+      const { before, after, robbed, finished } = lose(1);
+      expect(finished).toBe(true);
+      expect(robbed).toBe(true);
+      expect(after.map((record) => record[COINS])).toEqual(Array(8).fill(0));
+      expect(after.map((record) => record[COINS + 1])).toEqual(Array(8).fill(0));
+      const had = before.reduce((sum, record) => sum + carried(record), 0);
+      const kept = after.reduce((sum, record) => sum + carried(record), 0);
+      expect(had).toBeGreaterThan(0);
+      expect(kept).toBeLessThan(had);
+    });
+
+    it('lets the party wake up with its goods when the loss flag is 0', () => {
+      const robbedParty = lose(1);
+      const { after, robbed, finished } = lose(0);
+      expect(finished).toBe(true);
+      expect(robbed).toBe(false);
+      expect(after.map((record) => record[COINS])).toEqual(Array(8).fill(7));
+      const kept = after.reduce((sum, record) => sum + carried(record), 0);
+      expect(kept).toBeGreaterThan(robbedParty.after.reduce((sum, record) => sum + carried(record), 0));
+      expect(kept).toBe(lose(undefined).after.reduce((sum, record) => sum + carried(record), 0));
+    });
+
+    it('does not rob the party when no loss flag is given', () => {
+      const { after, robbed } = lose(undefined);
+      expect(robbed).toBe(false);
+      expect(after.map((record) => record[COINS])).toEqual(Array(8).fill(7));
+    });
+  });
 });

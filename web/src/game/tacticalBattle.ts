@@ -18,6 +18,7 @@ const MAP_NUMBER = 0x6de8;
 const COLUMN_BYTE = 0x6de6;
 const ROW_BYTE = 0x6de7;
 const GROUP_BYTE = 0x6df1;
+const DEFEAT_FLAG = 0x6df3;
 const MAP_LOADER_SEGMENT = 0x0ef1;
 const MAP_LOADER_OFFSET = 0x01d9;
 const ENTRY_BASE = 0x7c58;
@@ -32,6 +33,7 @@ const VIDEO_ROW = 80;
 const STEP_LIMIT = 50_000_000;
 const KEY_Y = 0x79;
 const KEY_N = 0x6e;
+const ROBBED_TEXT = 'The characters are robbed.';
 
 export const SCREEN_WIDTH = 320;
 export const SCREEN_HEIGHT = 200;
@@ -49,6 +51,7 @@ export interface TacticalSetup extends Omit<DungeonSetup, 'ask' | 'key' | 'battl
   column: number;
   row: number;
   outdoor?: { map: number; group: number };
+  defeat?: number;
 }
 
 export interface Fighter {
@@ -101,6 +104,14 @@ export class TacticalBattle {
 
   get finished(): boolean {
     return this.stage === 'done';
+  }
+
+  get robbed(): boolean {
+    const shown = this.machine.events.flatMap((event) => (event.kind === 'text' ? [event.text] : [])).join('');
+    return [...shown]
+      .filter((c) => c.charCodeAt(0) > 2)
+      .join('')
+      .includes(ROBBED_TEXT);
   }
 
   private nextKey(): number {
@@ -174,6 +185,7 @@ export class TacticalBattle {
 
   private prepare(): void {
     const cpu = this.machine.cpu;
+    if (this.setup.defeat !== undefined && !this.setup.outdoor) cpu.write8(DS, DEFEAT_FLAG, this.setup.defeat);
     for (let k = 0; k < GROUP_SLOTS; k++) {
       const monster = this.setup.group.monsters[k];
       cpu.write8(DS, GROUP_AT + GROUP_SLOTS - 1 - k, monster ?? 0x80);

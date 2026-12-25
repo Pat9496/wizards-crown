@@ -23,12 +23,13 @@ export type CreatureRules = Version | 'default';
 export interface Rules {
   creatures: CreatureRules;
   battle: Version;
+  robbed: boolean;
 }
 
 const RULE_VERSIONS: readonly string[] = ['dos', 'atari-st', 'c64'];
 
 export function defaultRules(): Rules {
-  return { creatures: 'default', battle: 'dos' };
+  return { creatures: 'default', battle: 'dos', robbed: true };
 }
 
 export interface Session {
@@ -123,11 +124,12 @@ function readDungeons(raw: unknown): DungeonChanges {
 function readRules(raw: unknown): Rules {
   if (raw === undefined) return defaultRules();
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new Error('A saved game holds damaged rules');
-  const { creatures, battle } = raw as Record<string, unknown>;
+  const { creatures, battle, robbed } = raw as Record<string, unknown>;
   if (typeof creatures !== 'string' || (creatures !== 'default' && !RULE_VERSIONS.includes(creatures)))
     throw new Error('A saved game holds damaged rules');
   if (typeof battle !== 'string' || !RULE_VERSIONS.includes(battle)) throw new Error('A saved game holds damaged rules');
-  return { creatures: creatures as CreatureRules, battle: battle as Version };
+  if (robbed !== undefined && typeof robbed !== 'boolean') throw new Error('A saved game holds damaged rules');
+  return { creatures: creatures as CreatureRules, battle: battle as Version, robbed: robbed ?? true };
 }
 
 function readClock(raw: unknown, legacyDay: unknown): Clock {

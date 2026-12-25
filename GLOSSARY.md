@@ -14,6 +14,10 @@ The player's own game files, which are never shipped with the project.
 The Version whose numbers a rule reads when versions differ; defaults to DOS. Monsters and items follow one choice, weapons, armour, spells, skills and spell prices follow another, and both are kept with the Session.
 _Avoid_: Ruleset
 
+**Robbery**:
+The outcome of a lost dungeon fight in which the Party loses its coins and most of its items and leaves the Dungeon; it can be turned off.
+_Avoid_: Looting
+
 **Common model**:
 The version-neutral data that the rules and screens are written against, so nothing depends on the source Version.
 

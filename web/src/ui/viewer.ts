@@ -438,6 +438,10 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   tacticalBox.checked = images.dos !== undefined;
   const tacticalLabel = element('label');
   tacticalLabel.append(tacticalBox, ' Original tactical battles');
+  const robbedBox = element('input', '', { type: 'checkbox' });
+  robbedBox.checked = true;
+  const robbedLabel = element('label');
+  robbedLabel.append(robbedBox, ' Lost fights rob the party');
   const battleLookSelect = element('select', '', { 'aria-label': 'Battle look' });
   const battle = battleLooks(images);
   battle.looks.forEach((entry, n) => battleLookSelect.append(new Option(entry.label, String(n))));
@@ -458,6 +462,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   const endTactical = () => {
     if (!tactical || !session) return;
     const battle = tactical;
+    const robbed = battle.robbed;
     const result = battle.result();
     session.records = session.records.map((_, k) => result.records[k] ?? session!.records[k]);
     session.story = battle.machine.story();
@@ -472,6 +477,15 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     tactical = undefined;
     tacticalCanvas.hidden = true;
     showParty();
+    if (robbed && delve) {
+      delve.log.push('The characters are robbed and leave the dungeon.');
+      delveLog.textContent = delve.log.join('\n');
+      delve = undefined;
+      delveBox.checked = false;
+      apply();
+      info.textContent = 'The characters are robbed and leave the dungeon.';
+      return;
+    }
     info.textContent = 'The battle is over.';
   };
   const startTactical = () => {
@@ -523,6 +537,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
       terrain: exe.read('batterr.dst'),
       column: delve.x,
       row: delve.y,
+      defeat: robbedBox.checked ? 1 : 0,
     });
     battle.machine.loadStory(session.story);
     battle.machine.loadCounters(session.counters);
@@ -576,7 +591,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   delvePanel.style.gap = '1em';
   delvePanel.style.alignItems = 'flex-start';
   delvePanel.append(delveCanvas, delveLog);
-  controls.append(delveLabel, tacticalLabel, field('Battle look', battleLookSelect));
+  controls.append(delveLabel, tacticalLabel, robbedLabel, field('Battle look', battleLookSelect));
 
   const encounterRules = Object.values(data.encounterRules)[0];
   const encounterZones = Object.values(data.encounterZones)[0];
@@ -1212,7 +1227,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   const loadButton = element('button', 'Load game', { type: 'button' });
   saveButton.addEventListener('click', () => {
     if (!session) return;
-    session.rules = { creatures: creatureRulesFrom, battle: battleRulesFrom };
+    session.rules = { creatures: creatureRulesFrom, battle: battleRulesFrom, robbed: robbedBox.checked };
     localStorage.setItem('wizards-crown-save', save(session));
     info.textContent = 'Game saved.';
   });
@@ -1233,6 +1248,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
       session.rules.creatures === 'default' || data.versions.includes(session.rules.creatures) ? session.rules.creatures : 'default';
     if (rulesAvailable.includes(session.rules.battle)) battleRulesFrom = session.rules.battle;
     rulesSelect.value = creatureRulesFrom;
+    robbedBox.checked = session.rules.robbed;
     battleRulesSelect.value = battleRulesFrom;
     itemTable = buildItemTable();
     drawRules();

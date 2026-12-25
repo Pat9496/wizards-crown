@@ -1268,7 +1268,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   const loadButton = element('button', 'Load game', { type: 'button' });
   saveButton.addEventListener('click', () => {
     if (!session) return;
-    session.rules = { creatures: creatureRulesFrom, battle: battleRulesFrom, robbed: robbedBox.checked };
+    session.rules = { creatures: creatureRulesFrom, battle: battleRulesFrom, robbed: robbedBox.checked, inline: inlineBox.checked };
     localStorage.setItem('wizards-crown-save', save(session));
     info.textContent = 'Game saved.';
   });
@@ -1290,6 +1290,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     if (rulesAvailable.includes(session.rules.battle)) battleRulesFrom = session.rules.battle;
     rulesSelect.value = creatureRulesFrom;
     robbedBox.checked = session.rules.robbed;
+    inlineBox.checked = session.rules.inline && images.dos !== undefined;
     battleRulesSelect.value = battleRulesFrom;
     itemTable = buildItemTable();
     drawRules();

@@ -95,15 +95,18 @@ describe('a game session', () => {
   });
   it('keeps both rules choices through a save and loads a save made before they were kept', () => {
     const session = newSession(start());
-    expect(session.rules).toEqual({ creatures: 'default', battle: 'dos', robbed: true });
-    session.rules = { creatures: 'atari-st', battle: 'c64', robbed: false };
-    expect(load(save(session), 162).rules).toEqual({ creatures: 'atari-st', battle: 'c64', robbed: false });
+    expect(session.rules).toEqual({ creatures: 'default', battle: 'dos', robbed: true, inline: true });
+    session.rules = { creatures: 'atari-st', battle: 'c64', robbed: false, inline: false };
+    expect(load(save(session), 162).rules).toEqual({ creatures: 'atari-st', battle: 'c64', robbed: false, inline: false });
     const old = JSON.parse(save(session)) as Record<string, unknown>;
     delete old.rules;
-    expect(load(JSON.stringify(old), 162).rules).toEqual({ creatures: 'default', battle: 'dos', robbed: true });
+    expect(load(JSON.stringify(old), 162).rules).toEqual({ creatures: 'default', battle: 'dos', robbed: true, inline: true });
     const before = JSON.parse(save(session)) as { rules: Record<string, unknown> };
     delete before.rules.robbed;
-    expect(load(JSON.stringify(before), 162).rules).toEqual({ creatures: 'atari-st', battle: 'c64', robbed: true });
+    expect(load(JSON.stringify(before), 162).rules).toEqual({ creatures: 'atari-st', battle: 'c64', robbed: true, inline: false });
+    const withoutInline = JSON.parse(save(session)) as { rules: Record<string, unknown> };
+    delete withoutInline.rules.inline;
+    expect(load(JSON.stringify(withoutInline), 162).rules).toEqual({ creatures: 'atari-st', battle: 'c64', robbed: false, inline: true });
   });
   it('refuses damaged rules in a save', () => {
     const saved = JSON.parse(save(newSession(start()))) as Record<string, unknown>;
@@ -118,6 +121,9 @@ describe('a game session', () => {
       { creatures: 'dos', battle: 'dos', robbed: 'yes' },
       { creatures: 'dos', battle: 'dos', robbed: 1 },
       { creatures: 'dos', battle: 'dos', robbed: null },
+      { creatures: 'dos', battle: 'dos', inline: 'yes' },
+      { creatures: 'dos', battle: 'dos', inline: 0 },
+      { creatures: 'dos', battle: 'dos', inline: null },
     ])
       expect(() => load(JSON.stringify({ ...saved, rules }), 162)).toThrow();
   });

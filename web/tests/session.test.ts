@@ -6,7 +6,7 @@ import { applyBattle, load, characters, newSession, partyLost, save } from '../s
 
 function start(): StartParty {
   const header = new Uint8Array(544);
-  header[3] = 9;
+  header[4] = 9;
   header.fill(170, 60, 165);
   const make = (flag: number, life: number) => {
     const record = new Uint8Array(162);

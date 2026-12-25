@@ -9,7 +9,7 @@ export const MINUTES_PER_HOUR = 60;
 export const HOURS_PER_DAY = 24;
 export const DAYS_PER_EPOCH = 200;
 export const NIGHT_FROM = 16;
-export const CLOCK_START = 1;
+export const CLOCK_START = 2;
 
 export function clockFrom(header: Uint8Array): Clock {
   return {

@@ -947,7 +947,7 @@ The C64 skill costs (31 bytes, with the extra SENSE SPIRIT entry) are found in t
 
 ### Event 13: the old man in the park
 
-Routine `0x11865` (`web/src/game/oldMan.ts`). The story is picked by the day counter (`DS:0x6DE4`, header byte 3; the clock is minutes `0x6DE2`, hours `0x6DE3`, days `0x6DE4` counting to 200, then `0x6DE5`) masked with 7 and compared with story byte 9 (`DS:0x7310`). When they are equal the routine only prints "Nothing is found." (`DS:0x37DB`); otherwise the picked number is stored in story byte 9 and the old man asks "Stay or Leave". Staying prints four opening lines (pointer words 3 to 6 of the table at `DS:0x4358`), the four lines of the picked story (words 7 + 4 x pick to 10 + 4 x pick, eight stories about "Two Sword" Bealar and his friend Deld) and four closing lines (words 39 to 42). One story names the temple's guard word `shalpa`, another the emerald key and the last the orcs outside. Earlier notes that called story byte 9 temple-related were wrong: it records which tale was last heard.
+Routine `0x11865` (`web/src/game/oldMan.ts`). The story is picked by the day counter (`DS:0x6DE4`, header byte 4; the clock is minutes `0x6DE2`, hours `0x6DE3`, days `0x6DE4` counting to 200, then `0x6DE5`) masked with 7 and compared with story byte 9 (`DS:0x7310`). When they are equal the routine only prints "Nothing is found." (`DS:0x37DB`); otherwise the picked number is stored in story byte 9 and the old man asks "Stay or Leave". Staying prints four opening lines (pointer words 3 to 6 of the table at `DS:0x4358`), the four lines of the picked story (words 7 + 4 x pick to 10 + 4 x pick, eight stories about "Two Sword" Bealar and his friend Deld) and four closing lines (words 39 to 42). One story names the temple's guard word `shalpa`, another the emerald key and the last the orcs outside. Earlier notes that called story byte 9 temple-related were wrong: it records which tale was last heard.
 
 ### Enhanced pictures
 
@@ -955,7 +955,7 @@ The engine can draw the Atari ST tiles and the title picture in an enhanced look
 
 ### The clock
 
-The clock is the bytes `DS:0x6DE2` (minutes, 0 to 59), `0x6DE3` (hours, 0 to 23), `0x6DE4` (days, 0 to 199) and `0x6DE5` (counts each 200 days), which are header bytes 1 to 4. The routine `0x03A8:0x018F` adds to one of them, selected by the letter in its first argument: `M` (77) minutes, `H` (72) hours, `D` (68) days, carrying up to the next byte. The tavern lets hours pass one at a time until the hour is 0 or at least 16, the temple rest adds one hour and the Wizard's Shop a day. The engine keeps the clock in `web/src/game/clock.ts` and in saved games (older saves hold only the day).
+The clock is the bytes `DS:0x6DE2` (minutes, 0 to 59), `0x6DE3` (hours, 0 to 23), `0x6DE4` (days, 0 to 199) and `0x6DE5` (counts each 200 days), which are header bytes 2 to 5 (the setup copies the header to `DS:0x6DE0`; the DOS start file holds 0, 0, 0 and 10, so a new game starts at the epoch 10). The routine `0x03A8:0x018F` adds to one of them, selected by the letter in its first argument: `M` (77) minutes, `H` (72) hours, `D` (68) days, carrying up to the next byte. The tavern lets hours pass one at a time until the hour is 0 or at least 16, the temple rest adds one hour and the Wizard's Shop a day. The engine keeps the clock in `web/src/game/clock.ts` and in saved games (older saves hold only the day).
 
 ### The original tactical battle run in the interpreter
 

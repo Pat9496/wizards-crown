@@ -4,8 +4,8 @@ import { addDays, addHours, addMinutes, clockFrom, restUntilMorningOrNight } fro
 const at = (minutes: number, hours: number, day: number, epoch = 0) => ({ minutes, hours, day, epoch });
 
 describe('the clock', () => {
-  it('reads minutes, hours, day and epoch from header bytes 1 to 4', () => {
-    expect(clockFrom(Uint8Array.of(8, 5, 6, 7, 8))).toEqual(at(5, 6, 7, 8));
+  it('reads minutes, hours, day and epoch from header bytes 2 to 5', () => {
+    expect(clockFrom(Uint8Array.of(8, 0, 5, 6, 7, 8))).toEqual(at(5, 6, 7, 8));
   });
   it('carries minutes into hours, hours into days and days into the next epoch', () => {
     const clock = at(59, 23, 199);

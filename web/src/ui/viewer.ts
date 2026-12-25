@@ -10,7 +10,7 @@ import {
   type MapTiles,
 } from '../data/tilesets.ts';
 import type { FileSource } from '../game/dosEnvironment.ts';
-import { withMonsterStats } from '../game/monsterFiles.ts';
+import { withChosenMonsters, withMonsterStats } from '../game/monsterFiles.ts';
 import { DUNGEON_COUNT, GRID_SIZE, itemRecord, MAP_COUNT, monsterStats, type MapData } from '../game/model.ts';
 import { outcome, roll, search, type Outcome } from '../game/encounter.ts';
 import { PRAYER_NAMES, TREAT_POISON_SKILL, curePoison, firstAid, leaveCamp, pray, skillValue } from '../game/camp.ts';
@@ -67,7 +67,18 @@ import { DungeonLoop, type LoopSnapshot } from '../game/dungeonLoop.ts';
 import { DungeonMachine, type BattlePositions } from '../game/dungeonMachine.ts';
 import { nearSquares } from '../game/formation.ts';
 import { SCREEN_HEIGHT, SCREEN_WIDTH, TacticalBattle } from '../game/tacticalBattle.ts';
-import { dungeonKey, facingName, followDungeon, foldLog, savesDungeon, trackDungeon, withPosition, type Held } from './dungeonExplore.ts';
+import {
+  boardShown,
+  facingName,
+  followDungeon,
+  foldLog,
+  loopKey,
+  robbedIn,
+  savesDungeon,
+  trackDungeon,
+  withPosition,
+  type Held,
+} from './dungeonExplore.ts';
 import { gameContext, lastPromptLine } from './gamepad.ts';
 import { setGameContext } from './gamepadView.ts';
 import { gameKey } from './keys.ts';
@@ -125,6 +136,8 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
         loop?: DungeonLoop;
         log: string[];
         held: Held;
+        board: boolean;
+        robbed: boolean;
       }
     | undefined;
 
@@ -215,7 +228,8 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     delveCanvas.hidden = !loop;
     if (!loop) return;
     const image = delveContext.createImageData(CGA_WIDTH, CGA_HEIGHT);
-    image.data.set(cgaRgba(loop.pixels()));
+    const board = delve?.board ? battle.looks[Number(battleLookSelect.value)] : undefined;
+    image.data.set(board && battle.original ? renderBattle(loop.pixels(), battle.original, board) : cgaRgba(loop.pixels()));
     delveContext.putImageData(image, 0, 0);
   };
 
@@ -387,8 +401,10 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
         records: kept.records,
         header: start.header,
         random,
-        files,
+        files: withChosenMonsters(files, chosenMonsterStats),
         entry,
+        inline: inlineBox.checked,
+        robbery: robbedBox.checked,
         battle: fightHere,
       });
     } catch {
@@ -419,6 +435,8 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
       machine,
       log: [],
       held: { dungeon: index, loading: false },
+      board: false,
+      robbed: false,
       ...(loop ? { loop } : {}),
     };
     delveLog.textContent = '';
@@ -440,6 +458,12 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   tacticalBox.checked = images.dos !== undefined;
   const tacticalLabel = element('label');
   tacticalLabel.append(tacticalBox, ' Original tactical battles');
+  tacticalLabel.title = 'Dungeon fights use this only when the fights inside the dungeon loop are off';
+  const inlineBox = element('input', '', { type: 'checkbox' });
+  inlineBox.checked = images.dos !== undefined;
+  const inlineLabel = element('label');
+  inlineLabel.append(inlineBox, ' Fights inside the dungeon loop');
+  inlineLabel.title = 'Read when Explore is switched on';
   const robbedBox = element('input', '', { type: 'checkbox' });
   robbedBox.checked = true;
   const robbedLabel = element('label');
@@ -447,7 +471,10 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   const battleLookSelect = element('select', '', { 'aria-label': 'Battle look' });
   const battle = battleLooks(images);
   battle.looks.forEach((entry, n) => battleLookSelect.append(new Option(entry.label, String(n))));
-  battleLookSelect.addEventListener('change', () => drawTactical());
+  battleLookSelect.addEventListener('change', () => {
+    drawTactical();
+    paintDelve();
+  });
   const tacticalCanvas = element('canvas', '', { width: String(SCREEN_WIDTH), height: String(SCREEN_HEIGHT), 'aria-label': 'The battle' });
   tacticalCanvas.style.width = `${SCREEN_WIDTH * 3}px`;
   tacticalCanvas.style.imageRendering = 'pixelated';
@@ -593,7 +620,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   delvePanel.style.gap = '1em';
   delvePanel.style.alignItems = 'flex-start';
   delvePanel.append(delveCanvas, delveLog);
-  controls.append(delveLabel, tacticalLabel, robbedLabel, field('Battle look', battleLookSelect));
+  controls.append(delveLabel, inlineLabel, tacticalLabel, robbedLabel, field('Battle look', battleLookSelect));
 
   const encounterRules = Object.values(data.encounterRules)[0];
   const encounterZones = Object.values(data.encounterZones)[0];
@@ -610,14 +637,13 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     const item = data.items[k];
     return item ? itemRecord(item, creatureVersion()) : undefined;
   };
-  const tacticalFiles = (exe: FileSource): FileSource => {
+  const chosenMonsterStats = (): Uint8Array[] | undefined => {
     const version = creatureVersion();
-    return version === undefined || version === 'dos'
-      ? exe
-      : withMonsterStats(
-          exe,
-          data.monsters.map((monster) => monsterStats(monster, version)),
-        );
+    return version === undefined || version === 'dos' ? undefined : data.monsters.map((monster) => monsterStats(monster, version));
+  };
+  const tacticalFiles = (exe: FileSource): FileSource => {
+    const stats = chosenMonsterStats();
+    return stats ? withMonsterStats(exe, stats) : exe;
   };
   const itemEffects = () => data.itemEffects[battleRulesFrom];
   const spellRulesNow = () => data.spellRules[battleRulesFrom] ?? [];
@@ -884,6 +910,8 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
       session.story = machine.story();
       session.counters = machine.counters();
     }
+    delve.board = boardShown(delve.board, snapshot.events);
+    if (robbedIn(snapshot.events)) delve.robbed = true;
     delve.log = foldLog(delve.log, snapshot.events, dungeonText);
     delve.log.push(...fightLines);
     fightLines.length = 0;
@@ -891,11 +919,14 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     info.textContent = `${name()}, column ${snapshot.column + 1}, row ${snapshot.row + 1}, facing ${facingName(snapshot.facing)}.`;
     showParty();
     if (pendingBattle) startTactical();
-    if (loop.finished || snapshot.events.some((event) => event.kind === 'leave' || event.kind === 'ending')) {
+    const robbed = delve.robbed;
+    const left = loop.finished || snapshot.events.some((event) => event.kind === 'leave' || event.kind === 'ending');
+    if (left) {
       delve = undefined;
       delveBox.checked = false;
     }
     apply();
+    if (left && robbed) info.textContent = 'The characters are robbed and leave the dungeon.';
   };
   const pressLoop = (code: number) => {
     if (!delve?.loop) return;
@@ -908,6 +939,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     }
     fightLines.length = 0;
     const held = delve.held;
+    delve.loop.robbery = robbedBox.checked;
     delve.loop.press(code);
     const snapshot = delve.loop.snapshot();
     if (savesDungeon(held, snapshot.events)) keepDungeon(held.dungeon, machine);
@@ -915,7 +947,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   };
 
   setGameContext(() => {
-    if (tactical) return gameContext({ kind: 'tactical' });
+    if (tactical || delve?.board) return gameContext({ kind: 'tactical' });
     if (delve?.loop && kind === 'dungeon' && !activeFight) return gameContext({ kind: 'dungeon', prompt: lastPromptLine(delve.log) });
     if (walker && !activeFight) return gameContext({ kind: 'walk' });
     return gameContext({ kind: 'idle' });
@@ -946,7 +978,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
       return;
     }
     if (delve?.loop && kind === 'dungeon' && !activeFight && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      const code = dungeonKey(event.key);
+      const code = loopKey(event.key, delve.board);
       if (code === undefined) return;
       event.preventDefault();
       try {

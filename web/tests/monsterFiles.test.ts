@@ -3,7 +3,7 @@ import { findImages } from '../src/data/files.ts';
 import { loadGameData } from '../src/data/load.ts';
 import type { Version } from '../src/data/images.ts';
 import { monsterStats } from '../src/game/model.ts';
-import { withMonsterStats } from '../src/game/monsterFiles.ts';
+import { withChosenMonsters, withMonsterStats } from '../src/game/monsterFiles.ts';
 import { TacticalBattle } from '../src/game/tacticalBattle.ts';
 
 const RECORD = 56;
@@ -42,6 +42,28 @@ describe('replacing the stats in the DOS monster file', () => {
     expect(() => withMonsterStats(base, stats.slice(1))).toThrow();
     expect(() => withMonsterStats(base, [...stats.slice(1), new Uint8Array(34)])).toThrow();
     expect(() => withMonsterStats({ read: () => new Uint8Array(10) }, stats).read('monsrec.dat')).toThrow();
+  });
+});
+
+describe('choosing the monster stats when the file is read', () => {
+  const stats = Array.from({ length: 76 }, (_, k) => new Uint8Array(35).fill(k + 1));
+  const base = { read: (name: string) => (name.toLowerCase() === 'monsrec.dat' ? fakeFile() : Uint8Array.of(7, 7)) };
+
+  it('swaps the stats whenever a choice is made and gives the file as it is when none is', () => {
+    let chosen: Uint8Array[] | undefined;
+    const files = withChosenMonsters(base, () => chosen);
+    expect(files.read('monsrec.dat')[NAME]).toBe(200);
+    chosen = stats;
+    expect(files.read('monsrec.dat')[NAME]).toBe(1);
+    expect(files.read('MONSREC.DAT')[RECORD + NAME]).toBe(2);
+    chosen = undefined;
+    expect(files.read('monsrec.dat')[NAME]).toBe(200);
+  });
+  it('does not ask for a choice for the other files', () => {
+    let asked = 0;
+    const files = withChosenMonsters(base, () => (asked++, stats));
+    expect([...files.read('wc.exe')]).toEqual([7, 7]);
+    expect(asked).toBe(0);
   });
 });
 

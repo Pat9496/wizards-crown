@@ -20,3 +20,13 @@ export function withMonsterStats(files: FileSource, stats: readonly Uint8Array[]
     },
   };
 }
+
+export function withChosenMonsters(files: FileSource, chosen: () => readonly Uint8Array[] | undefined): FileSource {
+  return {
+    read(name: string): Uint8Array {
+      if (name.toLowerCase() !== MONSTER_FILE) return files.read(name);
+      const stats = chosen();
+      return (stats ? withMonsterStats(files, stats) : files).read(name);
+    },
+  };
+}

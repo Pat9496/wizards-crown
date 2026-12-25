@@ -4,6 +4,10 @@ import { loadGameData } from '../src/data/load.ts';
 import { DungeonLoop, type LoopSnapshot } from '../src/game/dungeonLoop.ts';
 import { HOOK_ADDRESSES, type Event } from '../src/game/dungeonMachine.ts';
 import type { DungeonEntry } from '../src/game/model.ts';
+import { monsterStats } from '../src/game/model.ts';
+import { withChosenMonsters } from '../src/game/monsterFiles.ts';
+import type { FileSource } from '../src/game/dosEnvironment.ts';
+import { boardShown, robbedIn } from '../src/ui/dungeonExplore.ts';
 
 const images = findImages();
 const dos = images.dos;
@@ -803,5 +807,179 @@ describe.skipIf(!dos)('the original dungeon command loop run in the interpreter'
     expect(down.dungeon).toBe(8);
     const arrived = press(stairs, KEY_A);
     expect([arrived.column, arrived.row, arrived.facing, arrived.dungeon]).toEqual([7, 1, 2, 8]);
+  });
+});
+
+const MONSTER_BUFFER = 0x7c56;
+const MONSTER_RECORD = 56;
+const MONSTER_NAME = 21;
+const STRONG_LIFE = [0xff, 0x7f];
+
+function strongParty(record: Uint8Array): void {
+  record[24] = STRONG_LIFE[0];
+  record[25] = STRONG_LIFE[1];
+}
+
+function strongWithCoins(record: Uint8Array): void {
+  strongParty(record);
+  record[COIN_BYTE] = 7;
+  record[COIN_BYTE + 1] = 9;
+}
+
+function fighting(options: {
+  edit?: (record: Uint8Array, k: number) => void;
+  inline?: boolean;
+  robbery?: boolean;
+  files?: FileSource;
+}): DungeonLoop {
+  const files = options.files ?? dos!;
+  const start = data!.startParty.dos!;
+  const characters = start.characters;
+  const loop = new DungeonLoop({
+    exe: files.read('wc.exe'),
+    letter: 0,
+    map: files.read('dmapa.src').slice(0, 900),
+    extras: files.read('hardataa.src'),
+    settings: files.read('ddata.src'),
+    records: characters.map((c, k) => {
+      const record = c.record.slice();
+      options.edit?.(record, k);
+      return record;
+    }),
+    header: start.header,
+    random: seeded(),
+    files,
+    entry: { columns: characters.map(() => 11), rows: characters.map(() => 4), facing: characters.map(() => 0) },
+    ...(options.inline === undefined ? {} : { inline: options.inline }),
+    ...(options.robbery === undefined ? {} : { robbery: options.robbery }),
+  });
+  loop.start();
+  loop.snapshot();
+  press(loop, KEY_A);
+  return loop;
+}
+
+describe.skipIf(!dos)('dungeon fights inside the loop', () => {
+  it('runs the fight of the program by itself when the loop is built inline, with no battle or camp events', () => {
+    const loop = fighting({ inline: true });
+    const asked = press(loop, 0x66);
+    expect(clean(asked)).toContain('Use quick combat (y/n) ?');
+    expect(kinds(asked)).not.toContain('battle');
+    expect(byte(loop, RESULT_BYTE)).toBe(255);
+    const fought = press(loop, 0x79);
+    expect(kinds(fought)).not.toContain('camp');
+    expect(byte(loop, RESULT_BYTE)).toBe(5);
+  });
+
+  it('still hands the fight to the battle hook when the loop is not built inline', () => {
+    const loop = fighting({});
+    const fought = press(loop, 0x66);
+    expect(kinds(fought)).toContain('battle');
+    expect(clean(fought)).not.toContain('Use quick combat (y/n) ?');
+  });
+
+  it('shows the battle board only while the board is up, going by the texts the program prints', () => {
+    const loop = fighting({ inline: true, edit: strongParty });
+    let board = false;
+    const seen = (snapshot: LoopSnapshot): boolean => (board = boardShown(board, snapshot.events));
+    expect(seen(press(loop, 0x66))).toBe(false);
+    expect(seen(press(loop, KEY_N))).toBe(true);
+    expect(seen(press(loop, 0x3f))).toBe(true);
+    expect(seen(press(loop, KEY_ESCAPE))).toBe(true);
+    const quick = fighting({ inline: true, edit: strongParty });
+    let shown = false;
+    const watch = (snapshot: LoopSnapshot): boolean => (shown = boardShown(shown, snapshot.events));
+    expect(watch(press(quick, 0x66))).toBe(false);
+    expect(watch(press(quick, 0x79))).toBe(false);
+    expect(watch(press(quick, 0x0d))).toBe(false);
+  });
+
+  it('shows the robbery text to the viewer once and only for a party that is robbed', () => {
+    const robbed = fighting({ inline: true, edit: weakParty });
+    press(robbed, 0x66, 0x79);
+    expect(robbedIn(press(robbed, 0x0d).events)).toBe(true);
+    const woken = fighting({ inline: true, robbery: false, edit: weakParty });
+    press(woken, 0x66, 0x79);
+    expect(robbedIn(press(woken, 0x0d).events)).toBe(false);
+  });
+
+  it('robs a party that loses and leaves the dungeon by default', () => {
+    const loop = fighting({ inline: true, edit: weakParty });
+    press(loop, 0x66, 0x79);
+    const lost = press(loop, 0x0d);
+    expect(clean(lost)).toContain('The characters are robbed.');
+    expect(byte(loop, DEFEAT_FLAG)).toBe(1);
+    expect(Array.from({ length: 8 }, (_, k) => byte(loop, PARTY_RECORDS + k * RECORD_SIZE + COIN_BYTE))).toEqual(Array(8).fill(0));
+    untilCamp(loop);
+    press(loop, 0x78, 0x79);
+    press(loop, 0x79);
+    press(loop, KEY_A);
+    press(loop, 0x32);
+    expect(loop.finished).toBe(true);
+    expect(loop.outcome).toBe(0);
+  });
+
+  it('lets a party that loses wake up with its coins when robbery is off', () => {
+    const loop = fighting({ inline: true, robbery: false, edit: weakParty });
+    press(loop, 0x66);
+    expect(byte(loop, DEFEAT_FLAG)).toBe(1);
+    press(loop, 0x79);
+    const lost = press(loop, 0x0d);
+    expect(clean(lost)).toContain('You wake up and find your enemies gone.');
+    expect(clean(lost)).not.toContain('The characters are robbed.');
+    expect(byte(loop, PARTY_RECORDS + COIN_BYTE)).toBe(7);
+    expect(loop.finished).toBe(false);
+  });
+
+  it('takes the robbery option from the loop even when it is changed after the loop was built', () => {
+    const loop = fighting({ inline: true, edit: weakParty });
+    expect(loop.robbery).toBe(true);
+    loop.robbery = false;
+    press(loop, 0x66, 0x79);
+    expect(clean(press(loop, 0x0d))).toContain('You wake up and find your enemies gone.');
+    expect(byte(loop, PARTY_RECORDS + COIN_BYTE)).toBe(7);
+  });
+
+  it('goes on to the camp after a won fight, keeps the coins and sets the flag back to 0', () => {
+    const loop = fighting({ inline: true, edit: strongWithCoins });
+    press(loop, 0x66);
+    expect(byte(loop, DEFEAT_FLAG)).toBe(1);
+    const won = press(loop, 0x79);
+    expect(clean(won)).not.toContain('The characters are robbed.');
+    const camp = clean(press(loop, 0x0d));
+    expect(camp).toContain('eXit Camp');
+    expect(byte(loop, DEFEAT_FLAG)).toBe(0);
+    expect(byte(loop, PARTY_RECORDS + COIN_BYTE)).toBeGreaterThanOrEqual(7);
+    expect(loop.finished).toBe(false);
+  });
+
+  it('loads the monster stats of the chosen files for the fight inside the loop', () => {
+    const changed = data!.monsters.map((monster) => {
+      const stats = monsterStats(monster, 'dos').slice();
+      stats[18] = (stats[18] + 1) & 0xff;
+      return stats;
+    });
+    const group = [3, 2, 0];
+    const loop = fighting({ inline: true, files: withChosenMonsters(dos!, () => changed) });
+    press(loop, 0x66);
+    const cpu = loop.machine.cpu;
+    const base = cpu.read16(SEGMENT, MONSTER_BUFFER);
+    group.forEach((monster, slot) => {
+      const stats = Array.from({ length: 35 }, (_, k) => cpu.read8(SEGMENT, base + slot * MONSTER_RECORD + MONSTER_NAME + k));
+      expect(stats).toEqual([...changed[monster]]);
+      expect(stats).not.toEqual([...monsterStats(data!.monsters[monster], 'dos')]);
+    });
+  });
+
+  it('loads the DOS stats byte for byte when no other version is chosen', () => {
+    const loop = fighting({ inline: true, files: withChosenMonsters(dos!, () => undefined) });
+    press(loop, 0x66);
+    const cpu = loop.machine.cpu;
+    const base = cpu.read16(SEGMENT, MONSTER_BUFFER);
+    const file = dos!.read('monsrec.dat');
+    [3, 2, 0].forEach((monster, slot) => {
+      const loaded = Array.from({ length: MONSTER_RECORD }, (_, k) => cpu.read8(SEGMENT, base + slot * MONSTER_RECORD + k));
+      expect(loaded).toEqual([...file.subarray(monster * MONSTER_RECORD, (monster + 1) * MONSTER_RECORD)]);
+    });
   });
 });

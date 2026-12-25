@@ -24,10 +24,14 @@ const VIDEO_LENGTH = 0x4000;
 const SELECTOR_CHANGING = 0x80;
 const KEY_Y = 0x79;
 const KEY_N = 0x6e;
+const DEFEAT_FLAG = 0x6df3;
+const ROBBERY = 1;
 
 export interface DungeonLoopSetup extends Omit<DungeonSetup, 'ask' | 'key'> {
   files: FileSource;
   entry: DungeonEntry;
+  inline?: boolean;
+  robbery?: boolean;
 }
 
 export interface LoopSnapshot {
@@ -53,9 +57,11 @@ export class DungeonLoop {
   private returned: number | undefined;
 
   private readonly files: FileSource;
+  robbery: boolean;
 
   constructor(setup: DungeonLoopSetup) {
     this.files = setup.files;
+    this.robbery = setup.robbery ?? true;
     const records = setup.records.map((record, k) => {
       const copy = record.slice();
       copy[COLUMN_BYTE] = setup.entry.columns[k] ?? setup.entry.columns[0];
@@ -72,6 +78,10 @@ export class DungeonLoop {
     const cpu = this.machine.cpu;
     cpu.hooks.delete(HOOK_ADDRESSES.loadFile);
     cpu.hooks.delete(HOOK_ADDRESSES.loadShape);
+    if (setup.inline) {
+      cpu.hooks.delete(HOOK_ADDRESSES.battle);
+      cpu.hooks.delete(HOOK_ADDRESSES.afterBattle);
+    }
     this.machine.place(setup.entry.columns[0], setup.entry.rows[0], 0);
     cpu.s[2] = DS;
     cpu.r[4] = STACK_TOP;
@@ -114,6 +124,8 @@ export class DungeonLoop {
   }
 
   press(key: number): void {
+    const cpu = this.machine.cpu;
+    if (!this.robbery && cpu.read8(DS, DEFEAT_FLAG) === ROBBERY) cpu.write8(DS, DEFEAT_FLAG, 0);
     this.keys.push(key);
     this.advance();
   }

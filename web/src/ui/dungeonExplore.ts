@@ -81,3 +81,25 @@ export function followDungeon(held: Held, shown: number): number {
 export function savesDungeon(held: Held, events: readonly Event[]): boolean {
   return !held.loading && events.some((event) => event.kind === 'save');
 }
+
+const BOARD_PROMPT = '=Help)';
+const SCREEN_CHANGES = ['? for help', 'Use quick combat', 'Press any key', 'eXit Camp', 'Which character will be on point'];
+const ROBBED_TEXT = 'The characters are robbed.';
+
+export function boardShown(shown: boolean, events: readonly Event[]): boolean {
+  let now = shown;
+  for (const event of events) {
+    if (event.kind !== 'text') continue;
+    if (event.text.includes(BOARD_PROMPT)) now = true;
+    else if (SCREEN_CHANGES.some((change) => event.text.includes(change))) now = false;
+  }
+  return now;
+}
+
+export function robbedIn(events: readonly Event[]): boolean {
+  return events.some((event) => event.kind === 'text' && event.text.includes(ROBBED_TEXT));
+}
+
+export function loopKey(key: string, board: boolean): number | undefined {
+  return board ? gameKey(key) : dungeonKey(key);
+}

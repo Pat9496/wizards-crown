@@ -35,8 +35,8 @@ data is shipped either way.
   With the DOS version, "Explore" on a dungeon runs the program's own dungeon command loop from the first entrance in a
   small built-in 8086 interpreter: the arrow keys move, `<` and `>` turn, and the other command keys (`?` shows them) go
   to the program, whose messages from your copy's text are shown as they come; each square event runs its own routine
-  (the bartender of the Rusty Nail, for example), fights start from the events that call for them (a party that loses a dungeon fight is robbed of its coins and most of
-  its items and leaves the dungeon, as in the original; the "Lost fights rob the party" box turns that off), and `M` opens the camp
+  (the bartender of the Rusty Nail, for example), fights start from the events that call for them and, with the "Fights inside the dungeon loop" box on (the default), are played by the program itself inside the loop: its quick combat question and battle board take the keys, the Battle look and the Rules from monster numbers apply, and the camp is the program's own (a party that loses a dungeon fight is robbed of its coins and
+  most of its items and leaves the dungeon, as in the original; the "Lost fights rob the party" box turns that off). With the box off a fight is played in a separate Tactical battle or by the Ported battle, and `M` opens the camp
   controls. The program's own picture of the view is drawn beside the messages, and when you leave a dungeon or take its
   stairs, its changed map is kept (in a saved game too) and found again when you enter it; after the stairs the page shows
   the new dungeon's map and messages. The moves, `<`, `>`, `A`, `C`,

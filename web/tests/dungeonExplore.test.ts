@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import type { Event } from '../src/game/dungeonMachine.ts';
-import { dungeonKey, facingName, followDungeon, foldLog, savesDungeon, trackDungeon, withPosition } from '../src/ui/dungeonExplore.ts';
+import {
+  boardShown,
+  dungeonKey,
+  facingName,
+  followDungeon,
+  foldLog,
+  loopKey,
+  robbedIn,
+  savesDungeon,
+  trackDungeon,
+  withPosition,
+} from '../src/ui/dungeonExplore.ts';
 
 const text = (index: number) => `message ${index}`;
 
@@ -112,5 +123,51 @@ describe('followDungeon', () => {
   it('keeps the dungeon shown while another one is still loading', () => {
     expect(followDungeon({ dungeon: 4, loading: true }, 4)).toBe(4);
     expect(followDungeon({ dungeon: 3, loading: true }, 4)).toBe(4);
+  });
+});
+
+const said = (...lines: string[]): Event[] => lines.map((line) => ({ kind: 'text', text: line }));
+
+describe('boardShown', () => {
+  it('turns on at the prompt of the battle board and stays on while the fight goes on', () => {
+    expect(boardShown(false, said('Type order (', '<,>,', '?=Help)'))).toBe(true);
+    expect(boardShown(true, said('"BATTLEAXE" HAROLD', 'Injury:'))).toBe(true);
+    expect(boardShown(true, [])).toBe(true);
+  });
+
+  it('turns off for the prompts that are not the board: the dungeon, the quick combat question, the camp and the end of a fight', () => {
+    expect(boardShown(true, said('Type order (', '<,>,', '? for help)'))).toBe(false);
+    expect(boardShown(true, said('Use quick combat (y/n) ?'))).toBe(false);
+    expect(boardShown(true, said('Press any key to continue.'))).toBe(false);
+    expect(boardShown(true, said('Move money around', 'eXit Camp'))).toBe(false);
+    expect(boardShown(true, said('Which character will be on point ?'))).toBe(false);
+  });
+
+  it('follows the last prompt when one snapshot holds several, and ignores events that are not text', () => {
+    expect(boardShown(false, [...said('?=Help)'), { kind: 'clear' }, ...said('Press any key to continue.')])).toBe(false);
+    expect(boardShown(false, [...said('Press any key to continue.'), ...said('?=Help)')])).toBe(true);
+    expect(boardShown(true, [{ kind: 'clear' }, { kind: 'save' }])).toBe(true);
+  });
+});
+
+describe('robbedIn', () => {
+  it('sees the line the program prints when the party is robbed', () => {
+    expect(robbedIn(said('The characters are robbed.', 'Press any key to continue.'))).toBe(true);
+    expect(robbedIn(said('You wake up and find your enemies gone.'))).toBe(false);
+    expect(robbedIn([{ kind: 'clear' }])).toBe(false);
+  });
+});
+
+describe('loopKey', () => {
+  it('maps the arrow keys to the digits that move the party in the dungeon', () => {
+    expect(loopKey('ArrowUp', false)).toBe(0x38);
+    expect(loopKey('ArrowLeft', false)).toBe(0x34);
+  });
+
+  it('sends the arrow keys as the extended codes of the keyboard while the battle board is shown', () => {
+    expect(loopKey('ArrowUp', true)).toBe(0xc8);
+    expect(loopKey('ArrowRight', true)).toBe(0xcd);
+    expect(loopKey('y', true)).toBe(0x79);
+    expect(loopKey('Enter', true)).toBe(0x0d);
   });
 });

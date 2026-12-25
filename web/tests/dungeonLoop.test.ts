@@ -983,3 +983,297 @@ describe.skipIf(!dos)('dungeon fights inside the loop', () => {
     });
   });
 });
+
+describe.skipIf(!dos)('the locks of the dungeon doors', () => {
+  const FORCE = 0x79;
+  const NO = 0x6e;
+
+  function alonePlaced(
+    letter: string,
+    column: number,
+    row: number,
+    facing: number,
+    random: (most: number) => number,
+    edit: (record: Uint8Array) => void = () => undefined,
+  ): DungeonLoop {
+    const loop = custom(
+      letter,
+      column,
+      row,
+      facing,
+      random,
+      (record) => {
+        record[21] = 255;
+        record[0x20] = 0;
+        edit(record);
+      },
+      1,
+    );
+    loop.start();
+    loop.snapshot();
+    press(loop, KEY_A);
+    return loop;
+  }
+
+  function answerLock(loop: DungeonLoop, first: LoopSnapshot, kindsSeen: Event['kind'][] = []): string[] {
+    let shown = clean(first);
+    kindsSeen.push(...kinds(first));
+    const all = [...shown];
+    for (let k = 0; k < 6; k++) {
+      const last = shown.join(' ');
+      const key = last.includes('cast unlock') || last.includes('pick the lock') ? NO : last.includes('force the lock') ? FORCE : 0;
+      if (!key) break;
+      const next = press(loop, key);
+      kindsSeen.push(...kinds(next));
+      shown = clean(next);
+      all.push(...shown);
+    }
+    return all;
+  }
+
+  function cell(loop: DungeonLoop, column: number, row: number): number {
+    return loop.machine.map()[row * 30 + column];
+  }
+
+  it('asks about casting unlock of a character with spell points and opens the door when the draw plus one reaches the difficulty', () => {
+    for (const [draw, opened] of [
+      [48, false],
+      [49, true],
+    ] as const) {
+      const asked: number[] = [];
+      const loop = custom(
+        'A',
+        23,
+        2,
+        4,
+        (most) => (asked.push(most), Math.min(draw, most)),
+        (record, k) => {
+          if (k !== 4) return;
+          record[0x20] = 3;
+          record[0x4c] = 60;
+        },
+      );
+      loop.start();
+      loop.snapshot();
+      press(loop, KEY_E);
+      expect(clean(press(loop, 0x6f))).toEqual(['It is locked.', 'Do you wish to cast unlock (y/n)?']);
+      const cast = clean(press(loop, FORCE));
+      expect(asked).toEqual([60]);
+      expect(loop.machine.record(4)[0x20]).toBe(2);
+      expect(cell(loop, 23, 3) & 0x3f).toBe(opened ? 19 : 18);
+      if (opened) expect(cast).not.toContain('The spell fails.');
+      else expect(cast).toEqual(['The spell fails.', 'It is locked.', 'Do you wish to cast unlock (y/n)?']);
+    }
+  });
+
+  it('halves the picklock draw only when nothing lights the dungeon, and neither the force nor the spell draw', () => {
+    const run = (route: 'pick' | 'force' | 'spell', setup: (loop: DungeonLoop) => void): number[] => {
+      const asked: number[] = [];
+      const loop = custom(
+        'A',
+        23,
+        2,
+        4,
+        (most) => (asked.push(most), 0),
+        (record, k) => {
+          if (k !== 4) return;
+          record[21] = 40;
+          if (route === 'pick') {
+            record.set([9, 0xff, 0xff, 0xff, 0xff, 0xff, 1, 128], 0x52 + 8 * 4);
+            record[0x43] = 60;
+          }
+          if (route === 'spell') {
+            record[0x20] = 3;
+            record[0x4c] = 60;
+          }
+        },
+      );
+      loop.start();
+      loop.snapshot();
+      press(loop, KEY_E);
+      setup(loop);
+      press(loop, 0x6f);
+      if (route === 'force') press(loop, NO, FORCE);
+      else press(loop, FORCE);
+      return asked;
+    };
+    const cpu = (loop: DungeonLoop) => loop.machine.cpu;
+    const dark = (loop: DungeonLoop) => {
+      cpu(loop).write16(SEGMENT, 0x8bcc, 0);
+      for (let k = 0; k < 8; k++) cpu(loop).write8(SEGMENT, PARTY_RECORDS + k * RECORD_SIZE + 0x30, 0);
+    };
+    expect(run('pick', () => undefined)).toEqual([60]);
+    expect(run('pick', dark)).toEqual([30]);
+    expect(
+      run('pick', (loop) => {
+        dark(loop);
+        cpu(loop).write16(SEGMENT, 0x8bca, 1);
+      }),
+    ).toEqual([60]);
+    expect(
+      run('pick', (loop) => {
+        dark(loop);
+        cpu(loop).write8(SEGMENT, PARTY_RECORDS + 4 * RECORD_SIZE + 0x30, 1);
+      }),
+    ).toEqual([60]);
+    expect(
+      run('pick', (loop) => {
+        dark(loop);
+        cpu(loop).write8(SEGMENT, PARTY_RECORDS + 0 * RECORD_SIZE + 0x30, 1);
+      }),
+    ).toEqual([30]);
+    expect(
+      run('pick', (loop) => {
+        dark(loop);
+        cpu(loop).write8(SEGMENT, 0x8c56, 1);
+      }),
+    ).toEqual([60]);
+    expect(run('force', dark)).toEqual([40]);
+    expect(run('spell', dark)).toEqual([60]);
+  }, 120000);
+
+  it('takes the difficulty of a door from the settings block at 0x20 plus the square type', () => {
+    const doors: [string, number, number, number, number, number][] = [
+      ['A', 23, 3, 23, 2, 50],
+      ['A', 14, 5, 13, 5, 20],
+      ['A', 14, 16, 14, 15, 40],
+      ['D', 6, 5, 6, 4, 10],
+      ['D', 21, 22, 21, 21, 5],
+      ['E', 7, 9, 7, 8, 40],
+      ['E', 12, 9, 12, 8, 50],
+      ['F', 1, 3, 1, 2, 20],
+      ['G', 1, 2, 1, 1, 10],
+      ['H', 26, 3, 26, 2, 40],
+      ['L', 3, 1, 3, 0, 20],
+    ];
+    for (const [letter, column, row, x, y, difficulty] of doors) {
+      const dungeon = data!.dungeons[letter.charCodeAt(0) - 65];
+      const type = dungeon.extras.dos!.layers[0][row * 30 + column];
+      expect(dungeon.settings.dos![0x20 + type]).toBe(difficulty);
+      const facing = y < row ? 4 : y > row ? 0 : x < column ? 2 : 6;
+      for (const draw of [difficulty - 1, difficulty]) {
+        const loop = alonePlaced(letter, x, y, facing, (most) => Math.min(draw, most));
+        const before = cell(loop, column, row);
+        answerLock(loop, press(loop, 0x6f));
+        expect(cell(loop, column, row) !== before).toBe(draw === difficulty);
+      }
+    }
+  }, 240000);
+
+  it('opens a door at once when its difficulty is 0', () => {
+    for (const [letter, column, row, x, y, facing] of [
+      ['A', 23, 5, 23, 4, 4],
+      ['E', 12, 3, 12, 2, 4],
+    ] as const) {
+      const dungeon = data!.dungeons[letter.charCodeAt(0) - 65];
+      const type = dungeon.extras.dos!.layers[0][row * 30 + column];
+      expect(dungeon.settings.dos![0x20 + type]).toBe(0);
+      const loop = alonePlaced(letter, x, y, facing, () => 0);
+      const before = cell(loop, column, row);
+      const opened = clean(press(loop, 0x6f));
+      expect(opened).not.toContain('It is locked.');
+      expect(cell(loop, column, row)).not.toBe(before);
+    }
+  }, 120000);
+
+  it('lets a failed force take five minutes of the clock and nothing else in A', () => {
+    const loop = alonePlaced('A', 23, 2, 4, () => 0);
+    const minutes = byte(loop, 0x6de2);
+    const seen: Event['kind'][] = [];
+    const shown = answerLock(loop, press(loop, 0x6f), seen);
+    expect(shown).toContain('You fail to open it.');
+    expect(byte(loop, 0x6de2)).toBe(minutes + 5);
+    expect(byte(loop, 0x6de3)).toBe(0);
+    expect(seen).not.toContain('battle');
+    expect(cell(loop, 23, 3) & 0x3f).toBe(18);
+  });
+
+  it('starts a fight after a failed force in C when the draw stays under the settings byte, halved in the dark', () => {
+    expect(data!.dungeons[2].settings.dos![0x28]).toBe(10);
+    for (const [lit, second, fight] of [
+      [true, 9, true],
+      [true, 10, false],
+      [false, 19, true],
+      [false, 20, false],
+    ] as const) {
+      let calls = 0;
+      const loop = alonePlaced('C', 10, 21, 4, (most) => {
+        calls++;
+        return calls === 1 ? 0 : calls === 2 ? second : Math.min(most, 0);
+      });
+      loop.machine.cpu.write16(SEGMENT, 0x8bcc, lit ? 1 : 0);
+      const seen: Event['kind'][] = [];
+      answerLock(loop, press(loop, 0x6f), seen);
+      expect(seen.includes('battle')).toBe(fight);
+      expect(byte(loop, 0x6de2)).toBe(5);
+    }
+  }, 120000);
+
+  it('finds a readied crowbar only at the item slots at the start of the data group, not in the character', () => {
+    const run = (mode: 'none' | 'character' | 'data'): number[] => {
+      const asked: number[] = [];
+      const loop = custom(
+        'A',
+        23,
+        2,
+        4,
+        (most) => (asked.push(most), 0),
+        (record, k) => {
+          if (k !== 4) return;
+          record[21] = 40;
+          if (mode === 'character') record.set([11, 0xff, 0xff, 0xff, 0xff, 0xff, 1, 128], 0x52 + 8 * 4);
+        },
+      );
+      loop.start();
+      loop.snapshot();
+      press(loop, KEY_E);
+      if (mode === 'data') {
+        for (let slot = 0; slot < 10; slot++)
+          [11, 0xff, 0xff, 0xff, 0xff, 0xff, 1, 128].forEach((value, k) => loop.machine.cpu.write8(SEGMENT, 0x52 + 8 * slot + k, value));
+      }
+      press(loop, 0x6f, NO, FORCE);
+      return asked;
+    };
+    expect(run('none')).toEqual([40]);
+    expect(run('character')).toEqual([40]);
+    expect(run('data')).toEqual([160]);
+  }, 120000);
+
+  it('opens the J doors at 7,3 and 13,27 onto a fight', () => {
+    for (const [column, row, draw] of [
+      [7, 3, 8],
+      [13, 27, 70],
+    ] as const) {
+      const random = seeded();
+      let calls = 0;
+      const loop = alonePlaced('J', column, row + 1, 0, (most) => (++calls === 1 ? Math.min(draw, most) : random(most)));
+      const shown = answerLock(loop, press(loop, 0x6f));
+      expect(shown).toContain('Which character will be on point ?');
+      expect(cell(loop, column, row) & 0x3f).not.toBe(row === 3 ? 7 : 6);
+    }
+  }, 120000);
+
+  it('offers the unlock spell to Soul Wind, the only character with spell points, when she stands at the door', () => {
+    const asked: number[] = [];
+    const soulWind = data!.startParty.dos!.characters[7].record;
+    expect(soulWind[0x20]).toBe(5);
+    expect(soulWind[0x4c]).toBe(49);
+    const loop = custom(
+      'A',
+      23,
+      2,
+      4,
+      (most) => (asked.push(most), most),
+      (record) => record.set(soulWind),
+      1,
+    );
+    loop.start();
+    loop.snapshot();
+    press(loop, KEY_A);
+    expect(clean(press(loop, 0x6f))).toEqual(['It is locked.', 'Do you wish to cast unlock (y/n)?']);
+    press(loop, FORCE);
+    expect(asked).toEqual([49]);
+    expect(loop.machine.record(0)[0x20]).toBe(4);
+    expect(cell(loop, 23, 3) & 0x3f).toBe(19);
+  });
+});

@@ -461,6 +461,10 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   tacticalLabel.title = 'Dungeon fights use this only when the fights inside the dungeon loop are off';
   const inlineBox = element('input', '', { type: 'checkbox' });
   inlineBox.checked = images.dos !== undefined;
+  let inlineWanted = true;
+  inlineBox.addEventListener('change', () => {
+    inlineWanted = inlineBox.checked;
+  });
   const inlineLabel = element('label');
   inlineLabel.append(inlineBox, ' Fights inside the dungeon loop');
   inlineLabel.title = 'Read when Explore is switched on';
@@ -1268,7 +1272,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   const loadButton = element('button', 'Load game', { type: 'button' });
   saveButton.addEventListener('click', () => {
     if (!session) return;
-    session.rules = { creatures: creatureRulesFrom, battle: battleRulesFrom, robbed: robbedBox.checked, inline: inlineBox.checked };
+    session.rules = { creatures: creatureRulesFrom, battle: battleRulesFrom, robbed: robbedBox.checked, inline: inlineWanted };
     localStorage.setItem('wizards-crown-save', save(session));
     info.textContent = 'Game saved.';
   });
@@ -1290,7 +1294,8 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     if (rulesAvailable.includes(session.rules.battle)) battleRulesFrom = session.rules.battle;
     rulesSelect.value = creatureRulesFrom;
     robbedBox.checked = session.rules.robbed;
-    inlineBox.checked = session.rules.inline && images.dos !== undefined;
+    inlineWanted = session.rules.inline;
+    inlineBox.checked = inlineWanted && images.dos !== undefined;
     battleRulesSelect.value = battleRulesFrom;
     itemTable = buildItemTable();
     drawRules();

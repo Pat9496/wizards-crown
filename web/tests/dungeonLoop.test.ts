@@ -124,6 +124,78 @@ function ready(): { loop: DungeonLoop; at: LoopSnapshot } {
   return { loop, at: press(loop, KEY_A) };
 }
 
+const SEGMENT = 0x2225;
+const RESULT_BYTE = 0x82ca;
+const DEFEAT_FLAG = 0x6df3;
+const DEFEAT_TABLE = 0x4c60;
+const PARTY_RECORDS = 0x6df7;
+const RECORD_SIZE = 162;
+const COIN_BYTE = 0x25;
+
+function seeded(): (most: number) => number {
+  let state = 12345;
+  return (most) => {
+    state = (state * 1103515245 + 12345) & 0x7fffffff;
+    return Math.floor(state / 65536) % (most + 1);
+  };
+}
+
+function custom(
+  letter: string,
+  column: number,
+  row: number,
+  facing: number,
+  random: (most: number) => number,
+  edit: (record: Uint8Array, k: number) => void = () => undefined,
+  members = 8,
+): DungeonLoop {
+  const files = dos!;
+  const start = data!.startParty.dos!;
+  const index = letter.charCodeAt(0) - 65;
+  const lower = letter.toLowerCase();
+  const characters = start.characters.slice(0, members);
+  return new DungeonLoop({
+    exe: files.read('wc.exe'),
+    letter: index,
+    map: files.read(`dmap${lower}.src`).slice(0, 900),
+    extras: files.read(`hardata${lower}.src`),
+    settings: files.read(index === 0 ? 'ddata.src' : `ddat${lower}.src`),
+    records: characters.map((c, k) => {
+      const record = c.record.slice();
+      edit(record, k);
+      return record;
+    }),
+    header: start.header,
+    random,
+    files,
+    entry: { columns: characters.map(() => column), rows: characters.map(() => row), facing: characters.map(() => facing) },
+  });
+}
+
+function inline(loop: DungeonLoop, ...hooks: (keyof typeof HOOK_ADDRESSES)[]): LoopSnapshot {
+  for (const hook of hooks) loop.machine.cpu.hooks.delete(HOOK_ADDRESSES[hook]);
+  loop.start();
+  loop.snapshot();
+  return press(loop, KEY_A);
+}
+
+function byte(loop: DungeonLoop, address: number): number {
+  return loop.machine.cpu.read8(SEGMENT, address);
+}
+
+function weakParty(record: Uint8Array): void {
+  record[24] = 1;
+  record[25] = 1;
+  record[COIN_BYTE] = 7;
+  record[COIN_BYTE + 1] = 9;
+}
+
+function untilCamp(loop: DungeonLoop): LoopSnapshot {
+  let last = press(loop, 0x0d);
+  for (let k = 0; k < 8 && !clean(last).includes('eXit Camp'); k++) last = press(loop, 0x0d);
+  return last;
+}
+
 describe.skipIf(!dos)('the original dungeon command loop run in the interpreter', () => {
   it('lists the party and waits for the choice of the active character', () => {
     const loop = build();
@@ -559,5 +631,177 @@ describe.skipIf(!dos)('the original dungeon command loop run in the interpreter'
       });
       expect(clean(press(loop, 0x66))).toContain('monster return error');
     }
+  });
+
+  it('runs the fight of the program inside the loop when the battle hook is taken out', () => {
+    const loop = custom('A', 11, 4, 0, seeded());
+    inline(loop, 'battle', 'afterBattle');
+    const asked = press(loop, 0x66);
+    expect(clean(asked)).toContain('Use quick combat (y/n) ?');
+    expect(clean(asked)).toContain('ASSASSIN');
+    expect(byte(loop, RESULT_BYTE)).toBe(255);
+    const answered = press(loop, 0x79);
+    expect(byte(loop, RESULT_BYTE)).toBe(5);
+    expect(clean(answered)).toContain('Pause, or Magic');
+    const board = custom('A', 11, 4, 0, seeded());
+    inline(board, 'battle', 'afterBattle');
+    press(board, 0x66);
+    const fought = press(board, KEY_N);
+    expect(byte(board, RESULT_BYTE)).toBe(2);
+    expect(clean(fought)).toContain('Type order (');
+    expect(board.finished).toBe(false);
+    expect(board.waiting).toBe(true);
+  });
+
+  it('keeps what happens to a lost party in a table by group and in the flag the dungeon sets', () => {
+    const loop = custom('A', 11, 4, 0, seeded());
+    inline(loop, 'battle', 'afterBattle');
+    const counts = new Map<number, number>();
+    const quiet: number[] = [];
+    for (let group = 0; group < 81; group++) {
+      const value = byte(loop, DEFEAT_TABLE + group);
+      counts.set(value, (counts.get(value) ?? 0) + 1);
+      if (value === 0) quiet.push(group);
+    }
+    expect(Object.fromEntries(counts)).toEqual({ 0: 3, 1: 28, 255: 50 });
+    expect(quiet).toEqual([0, 38, 55]);
+    expect(byte(loop, DEFEAT_FLAG)).toBe(0);
+    press(loop, 0x66);
+    expect(byte(loop, DEFEAT_FLAG)).toBe(1);
+  });
+
+  it('robs a party that loses a dungeon fight, empties its coins and leaves the dungeon', () => {
+    const loop = custom('A', 11, 4, 0, seeded(), weakParty);
+    inline(loop, 'battle', 'afterBattle');
+    press(loop, 0x66, 0x79);
+    const lost = press(loop, 0x0d);
+    expect(clean(lost)).toContain('The characters are robbed.');
+    expect(Array.from({ length: 8 }, (_, k) => byte(loop, PARTY_RECORDS + k * RECORD_SIZE + COIN_BYTE))).toEqual(Array(8).fill(0));
+    const camp = clean(untilCamp(loop));
+    expect(camp).toContain('eXit Camp');
+    press(loop, 0x78, 0x79);
+    const left = press(loop, 0x79);
+    expect(left.selector).toBe(0);
+    expect(clean(left)).toContain('Which character will be on point ?');
+    expect(clean(press(loop, KEY_A))).toContain('Pointman lead ( 1 = none, or 2 - 9)');
+    press(loop, 0x32);
+    expect(loop.finished).toBe(true);
+    expect(loop.outcome).toBe(0);
+  });
+
+  it('lets the party wake up unrobbed after a lost fight when the flag is 0 and stops for good when it is 255', () => {
+    const woken = custom('A', 11, 4, 0, seeded(), weakParty);
+    inline(woken, 'battle', 'afterBattle');
+    press(woken, 0x66);
+    woken.machine.cpu.write8(SEGMENT, DEFEAT_FLAG, 0);
+    press(woken, 0x79);
+    expect(clean(press(woken, 0x0d))).toContain('You wake up and find your enemies gone.');
+    expect(byte(woken, PARTY_RECORDS + COIN_BYTE)).toBe(7);
+    const killed = custom('A', 11, 4, 0, seeded(), weakParty);
+    inline(killed, 'battle', 'afterBattle');
+    press(killed, 0x66);
+    killed.machine.cpu.write8(SEGMENT, DEFEAT_FLAG, 0xff);
+    press(killed, 0x79);
+    const over = clean(press(killed, 0x0d));
+    expect(over).toContain('Everyone is killed, the adventure is');
+    expect(over).toContain('over for these brave warriors.');
+    expect(killed.finished).toBe(false);
+    expect(killed.waiting).toBe(false);
+    expect(press(killed, 0x0d).events).toEqual([]);
+  });
+
+  it('prints nothing after a lost fight for the other flag values and goes on to the camp', () => {
+    for (const flag of [2, 0x80, 0x81]) {
+      const loop = custom('A', 11, 4, 0, seeded(), weakParty);
+      inline(loop, 'battle', 'afterBattle');
+      press(loop, 0x66);
+      loop.machine.cpu.write8(SEGMENT, DEFEAT_FLAG, flag);
+      press(loop, 0x79);
+      const shown = clean(press(loop, 0x0d));
+      expect(shown).not.toContain('The characters are robbed.');
+      expect(shown).not.toContain('You wake up and find your enemies gone.');
+      expect(shown).toContain('eXit Camp');
+    }
+  });
+
+  it('asks about the lockpicks before the lock is forced and wants them readied', () => {
+    const { loop } = at('A', 23, 2, 4, 'e');
+    const locked = press(loop, 0x6f);
+    expect(clean(locked)).toContain('It is locked.');
+    expect(clean(locked)).toContain('Do you wish to pick the lock (y/n)?');
+    const without = clean(press(loop, 0x79));
+    expect(without).toContain('To pick the lock you must ready your    lockpicks.');
+    expect(without).toContain('Do you want to force the lock (y/n)?');
+  });
+
+  it('picks a lock when the draw reaches its difficulty, using the picklock skill of a character with readied lockpicks', () => {
+    const picks = (record: Uint8Array, k: number): void => {
+      if (k !== 4) return;
+      record.set([9, 0xff, 0xff, 0xff, 0xff, 0xff, 1, 128], 0x52 + 8 * 4);
+      record[0x43] = 60;
+    };
+    const attempt = (draw: number): { texts: string[]; door: number; asked: number[] } => {
+      const asked: number[] = [];
+      const loop = custom('A', 23, 2, 4, (most) => (asked.push(most), Math.min(draw, most)), picks);
+      loop.start();
+      loop.snapshot();
+      press(loop, KEY_E);
+      press(loop, 0x6f);
+      const result = clean(press(loop, 0x79));
+      return { texts: result, door: loop.machine.map()[3 * 30 + 23] & 0x3f, asked };
+    };
+    const failed = attempt(49);
+    expect(failed.texts).toContain('You fail to open it.');
+    expect(failed.door).toBe(18);
+    expect(failed.asked).toEqual([60]);
+    const opened = attempt(50);
+    expect(opened.texts).not.toContain('You fail to open it.');
+    expect(opened.door).toBe(19);
+  });
+
+  it('forces a lock with the strength of the character and shows no gain from a readied crowbar', () => {
+    const edit = (crowbar: boolean) => (record: Uint8Array, k: number) => {
+      if (k !== 4) return;
+      record[0x15] = 13;
+      if (crowbar) record.set([11, 0xff, 0xff, 0xff, 0xff, 0xff, 1, 128], 0x52 + 8 * 4);
+    };
+    for (const crowbar of [false, true]) {
+      const asked: number[] = [];
+      const loop = custom('A', 23, 2, 4, (most) => (asked.push(most), Math.min(255, most)), edit(crowbar));
+      loop.start();
+      loop.snapshot();
+      press(loop, KEY_E, 0x6f, KEY_N);
+      expect(clean(press(loop, 0x79))).toContain('You fail to open it.');
+      expect(asked).toEqual([13]);
+    }
+  });
+
+  it('can enter the squares next to the west and east exits of A and the third staircase of H with a single character', () => {
+    for (const [letter, column, row, from] of [
+      ['A', 0, 14, 13],
+      ['A', 28, 2, 1],
+    ] as const) {
+      const loop = custom(letter, column === 0 ? 0 : 28, from, 0, seeded(), undefined, 1);
+      loop.start();
+      loop.snapshot();
+      press(loop, KEY_A);
+      const entered = press(loop, 0x32);
+      expect([entered.column, entered.row]).toEqual([column, row]);
+      expect(clean(entered)).toContain('Are you leaving the Rusty Nail');
+      press(loop, 0x79);
+      expect(loop.finished).toBe(true);
+      expect(loop.outcome).toBe(1);
+    }
+    const stairs = custom('H', 9, 7, 0, seeded(), undefined, 1);
+    stairs.start();
+    stairs.snapshot();
+    press(stairs, KEY_A);
+    const entered = press(stairs, 0x32);
+    expect([entered.column, entered.row]).toEqual([9, 8]);
+    expect(clean(entered)).toContain('Do you want to go downstairs');
+    const down = press(stairs, 0x79);
+    expect(down.dungeon).toBe(8);
+    const arrived = press(stairs, KEY_A);
+    expect([arrived.column, arrived.row, arrived.facing, arrived.dungeon]).toEqual([7, 1, 2, 8]);
   });
 });

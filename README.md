@@ -72,7 +72,7 @@ original game, played the way a modern player expects, without giving up what ma
 - **One game, whichever copy.** The versions are read into one common model, so the rules and the screens never know
   which one they came from.
 - **Keep the original one setting away.** Changes to the rules are options, with the original as a choice.
-- **A controller is enough.** Every choice can be made with a d-pad and two buttons.
+- **A controller is enough.** Every choice can be made with a d-pad and two buttons. The page reads a gamepad (D-pad or left stick, A and B) and shows a key menu for the letter commands; it has been tested with fake pad input only, not with a real controller yet. See [developer notes](docs/developer-notes.md#controller).
 - **Measure before changing.** The rules are worked out from the game's own code and data, and tested against them.
 
 ## Your copy of the game

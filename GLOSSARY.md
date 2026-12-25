@@ -18,6 +18,10 @@ _Avoid_: Ruleset
 The outcome of a lost dungeon fight in which the Party loses its coins and most of its items and leaves the Dungeon; it can be turned off.
 _Avoid_: Looting
 
+**Key menu**:
+The on-screen list a controller opens to send the keys the game is waiting for, beside a letter picker and the page controls.
+_Avoid_: Command wheel
+
 **Common model**:
 The version-neutral data that the rules and screens are written against, so nothing depends on the source Version.
 

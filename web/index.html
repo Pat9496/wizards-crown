@@ -66,6 +66,37 @@
         display: inline;
         margin: 0;
       }
+      .pad {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        max-height: 40vh;
+        overflow: auto;
+        padding: 0.5rem 1rem;
+        background: #2b231d;
+        border-top: 2px solid #f0c75e;
+      }
+      .pad p {
+        margin: 0 0 0.25rem;
+      }
+      .pad ul {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.25rem 0.75rem;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .pad li {
+        padding: 0.1rem 0.5rem;
+        border: 1px solid #7a6a55;
+        border-radius: 0.25rem;
+      }
+      .pad li.pad-current {
+        background: #7a5c2e;
+        outline: 2px solid #f0c75e;
+      }
       table.rules {
         border-collapse: collapse;
         font-size: 0.85rem;

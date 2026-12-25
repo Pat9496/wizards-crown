@@ -1,6 +1,7 @@
 import { completeImages } from './data/bundle.ts';
 import { versions, type FileEntry, type GameImages } from './data/images.ts';
 import { bundledCopy, developmentCopy, imagesFrom, readFiles } from './ui/installer.ts';
+import { setGameContext, startGamepad } from './ui/gamepadView.ts';
 import { chooseGameFolder, insideTauri } from './ui/nativeFolder.ts';
 import { clearImages, loadImages, saveImages } from './ui/store.ts';
 import { showViewer } from './ui/viewer.ts';
@@ -35,12 +36,16 @@ async function open(images: GameImages, remember: boolean): Promise<void> {
 
 function showInstaller(note = ''): void {
   window.onkeydown = null;
+  setGameContext(undefined);
   app.replaceChildren();
   const heading = document.createElement('h1');
   heading.textContent = "Wizard's Crown";
   const intro = document.createElement('p');
   intro.textContent =
     'This plays your own copy of the game. Choose its files: the DOS game folder, the Atari ST disk images (.st), the Commodore 64 disk images (.d64 or .g64) or the cartridge (.crt), or a .zip of them. They stay on this device.';
+  const padNote = document.createElement('p');
+  padNote.textContent =
+    'With a controller, move between the controls with the D-pad and press A on one to open it; a file or folder dialog itself then needs the mouse or keyboard.';
   const files = document.createElement('input');
   files.type = 'file';
   files.multiple = true;
@@ -83,7 +88,7 @@ function showInstaller(note = ''): void {
     void take(event.dataTransfer?.files ?? null);
   });
 
-  app.append(heading, intro, labelFiles, insideTauri() ? chooseFolder : labelFolder);
+  app.append(heading, intro, padNote, labelFiles, insideTauri() ? chooseFolder : labelFolder);
   if (note) app.append(message(note));
   if (import.meta.env.DEV) {
     const dev = document.createElement('button');
@@ -110,4 +115,5 @@ async function start(): Promise<void> {
   showInstaller();
 }
 
+startGamepad();
 void start();

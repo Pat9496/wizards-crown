@@ -68,6 +68,8 @@ import { DungeonMachine, type BattlePositions } from '../game/dungeonMachine.ts'
 import { nearSquares } from '../game/formation.ts';
 import { SCREEN_HEIGHT, SCREEN_WIDTH, TacticalBattle } from '../game/tacticalBattle.ts';
 import { dungeonKey, facingName, followDungeon, foldLog, savesDungeon, trackDungeon, withPosition, type Held } from './dungeonExplore.ts';
+import { gameContext, lastPromptLine } from './gamepad.ts';
+import { setGameContext } from './gamepadView.ts';
 import { gameKey } from './keys.ts';
 import { battleLooks, renderBattle } from './battleLook.ts';
 import { enterSquare, squareRoutine } from '../game/dungeonSquares.ts';
@@ -911,6 +913,13 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     if (savesDungeon(held, snapshot.events)) keepDungeon(held.dungeon, machine);
     afterLoop(snapshot);
   };
+
+  setGameContext(() => {
+    if (tactical) return gameContext({ kind: 'tactical' });
+    if (delve?.loop && kind === 'dungeon' && !activeFight) return gameContext({ kind: 'dungeon', prompt: lastPromptLine(delve.log) });
+    if (walker && !activeFight) return gameContext({ kind: 'walk' });
+    return gameContext({ kind: 'idle' });
+  });
 
   const DIRECTIONS: Record<string, [number, number]> = {
     ArrowUp: [0, -1],

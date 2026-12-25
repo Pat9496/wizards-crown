@@ -52,7 +52,7 @@ data is shipped either way.
 - Reading the 90 items from DOS, the Atari ST and the C64 cartridge (`web/src/data/items.ts`); the Atari ST's and the
   C64's are identical, and DOS's differ in one spelling.
 - Reading the 76 monster records from every version (`web/src/data/monsters.ts`): the creatures are the same, a few
-  stat bytes differ. DOS's numbers are the default, and a "Rules from" choice of version is planned.
+  stat bytes differ. DOS's numbers are the default, and the "Rules from" choice in the viewer picks the version whose monster and item numbers the fights use (a separate "Battle rules from" choice does the same for weapons, armour and spells); both are kept in a saved game.
 - Reading the 16 by 16 tile pictures from the DOS and Atari ST shape files (`web/src/data/shapes.ts`) and the outdoor
   terrain table that links the maps' tile numbers to them (`web/src/data/terrain.ts`). With them, `npm run map` draws
   the seven maps in their real tiles.

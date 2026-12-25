@@ -10,6 +10,10 @@ One of the three original releases of the game: DOS, Atari ST or C64.
 **Player's copy**:
 The player's own game files, which are never shipped with the project.
 
+**Rules from**:
+The Version whose numbers a rule reads when versions differ; defaults to DOS. Monsters and items follow one choice, weapons, armour, spells, skills and spell prices follow another, and both are kept with the Session.
+_Avoid_: Ruleset
+
 **Common model**:
 The version-neutral data that the rules and screens are written against, so nothing depends on the source Version.
 

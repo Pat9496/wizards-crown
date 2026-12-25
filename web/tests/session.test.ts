@@ -93,6 +93,28 @@ describe('a game session', () => {
     expect(() => load(JSON.stringify({ ...saved, dungeons: { A: { map: 'zz', settings: '00' } } }), 162)).toThrow();
     expect(() => load(JSON.stringify({ ...saved, dungeons: [] }), 162)).toThrow();
   });
+  it('keeps both rules choices through a save and loads a save made before they were kept', () => {
+    const session = newSession(start());
+    expect(session.rules).toEqual({ creatures: 'default', battle: 'dos' });
+    session.rules = { creatures: 'atari-st', battle: 'c64' };
+    expect(load(save(session), 162).rules).toEqual({ creatures: 'atari-st', battle: 'c64' });
+    const old = JSON.parse(save(session)) as Record<string, unknown>;
+    delete old.rules;
+    expect(load(JSON.stringify(old), 162).rules).toEqual({ creatures: 'default', battle: 'dos' });
+  });
+  it('refuses damaged rules in a save', () => {
+    const saved = JSON.parse(save(newSession(start()))) as Record<string, unknown>;
+    for (const rules of [
+      [],
+      null,
+      'dos',
+      { creatures: 'amiga', battle: 'dos' },
+      { creatures: 'dos', battle: 'default' },
+      { creatures: 'dos' },
+      { battle: 'dos' },
+    ])
+      expect(() => load(JSON.stringify({ ...saved, rules }), 162)).toThrow();
+  });
   it('refuses damaged saves', () => {
     expect(() => load('not json', 162)).toThrow();
     expect(() => load('{}', 162)).toThrow();

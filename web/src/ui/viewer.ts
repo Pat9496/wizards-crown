@@ -9,6 +9,8 @@ import {
   type FigureTiles,
   type MapTiles,
 } from '../data/tilesets.ts';
+import type { FileSource } from '../game/dosEnvironment.ts';
+import { withMonsterStats } from '../game/monsterFiles.ts';
 import { DUNGEON_COUNT, GRID_SIZE, itemRecord, MAP_COUNT, monsterStats, type MapData } from '../game/model.ts';
 import { outcome, roll, search, type Outcome } from '../game/encounter.ts';
 import { PRAYER_NAMES, TREAT_POISON_SKILL, curePoison, firstAid, leaveCamp, pray, skillValue } from '../game/camp.ts';
@@ -43,6 +45,7 @@ import {
   newSession,
   partyLost,
   save,
+  type CreatureRules,
   type Session,
 } from '../game/session.ts';
 import {
@@ -357,7 +360,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
         live.map((k) => all[k]),
         live.map((k) => partyNames[k] ?? `character ${k}`),
         { monsters, sizes },
-        data.monsters,
+        monstersNow(),
         itemTable,
         random,
         true,
@@ -514,7 +517,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
       records,
       header: start.header,
       random,
-      files: exe,
+      files: tacticalFiles(exe),
       group: { monsters: pending.monsters, sizes: pending.sizes },
       positions: around,
       terrain: exe.read('batterr.dst'),
@@ -547,7 +550,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
       records: session.records.map((record) => record.slice()),
       header: start.header,
       random,
-      files: exe,
+      files: tacticalFiles(exe),
       group: { monsters: [], sizes: [] },
       positions: { x: [], y: [] },
       terrain: exe.read('batterr.dst'),
@@ -582,13 +585,29 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   const random = (most: number) => Math.floor(Math.random() * (most + 1));
   const RULE_VERSIONS: Version[] = ['dos', 'atari-st', 'c64'];
   const rulesAvailable = RULE_VERSIONS.filter((v) => data.itemEffects[v] && data.spellRules[v]);
-  let rulesFrom: Version = rulesAvailable[0] ?? 'dos';
-  const itemEffects = () => data.itemEffects[rulesFrom];
-  const spellRulesNow = () => data.spellRules[rulesFrom] ?? [];
-  const spellNamesNow = () => data.spellNames[rulesFrom] ?? data.spellNames.dos ?? Object.values(data.spellNames)[0];
+  let battleRulesFrom: Version = rulesAvailable[0] ?? 'dos';
+  let creatureRulesFrom: CreatureRules = 'default';
+  const creatureVersion = (): Version | undefined => (creatureRulesFrom === 'default' ? undefined : creatureRulesFrom);
+  const monstersNow = () => data.monsters.map((monster) => ({ name: monster.name, stats: monsterStats(monster, creatureVersion()) }));
+  const itemAt = (k: number) => {
+    const item = data.items[k];
+    return item ? itemRecord(item, creatureVersion()) : undefined;
+  };
+  const tacticalFiles = (exe: FileSource): FileSource => {
+    const version = creatureVersion();
+    return version === undefined || version === 'dos'
+      ? exe
+      : withMonsterStats(
+          exe,
+          data.monsters.map((monster) => monsterStats(monster, version)),
+        );
+  };
+  const itemEffects = () => data.itemEffects[battleRulesFrom];
+  const spellRulesNow = () => data.spellRules[battleRulesFrom] ?? [];
+  const spellNamesNow = () => data.spellNames[battleRulesFrom] ?? data.spellNames.dos ?? Object.values(data.spellNames)[0];
   const buildItemTable = (): FighterItem[] =>
-    data.items.map((item, k) => ({
-      category: item.category,
+    data.items.map((_, k) => ({
+      category: itemAt(k)?.category ?? 0,
       damage: 0,
       kind: 0,
       protection: [0, 0, 0, 0, 0],
@@ -597,12 +616,12 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   let itemTable = buildItemTable();
   const giveRewards = (records: Uint8Array[], defeated: Uint8Array[]): string[] => {
     const found = collectRewards(defeated, records, random);
-    const left = applyRewards(records, found, (item) => data.items[item]?.hands ?? 0);
+    const left = applyRewards(records, found, (item) => itemAt(item)?.hands ?? 0);
     const lines = found.coins.map(
       (gift) => `${partyNames[gift.character] ?? `character ${gift.character}`} finds ${gift.count} ${COIN_NAMES[gift.kind]} coins.`,
     );
     const taken = found.items.filter((item) => !left.includes(item));
-    if (taken.length > 0) lines.push(`Loot: ${taken.map((item) => data.items[item]?.name ?? `item ${item}`).join(', ')}.`);
+    if (taken.length > 0) lines.push(`Loot: ${taken.map((item) => itemAt(item)?.name ?? `item ${item}`).join(', ')}.`);
     if (left.length > 0) lines.push('The party cannot carry everything.');
     return lines;
   };
@@ -614,7 +633,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     partyBox.textContent = records
       ? characterIndexes(records)
           .map((k) => {
-            return characterSheet(records[k], partyNames[k] ?? `character ${k}`, (item) => data.items[item]?.name ?? `item ${item}`);
+            return characterSheet(records[k], partyNames[k] ?? `character ${k}`, (item) => itemAt(item)?.name ?? `item ${item}`);
           })
           .join('\n')
       : '';
@@ -711,7 +730,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
         shop = { goods, at: { ...walker } };
         goodsSelect.replaceChildren(
           ...goods.map(
-            (item) => new Option(`${data.items[item]?.name ?? `item ${item}`} (${data.items[item]?.value ?? '?'} copper)`, String(item)),
+            (item) => new Option(`${itemAt(item)?.name ?? `item ${item}`} (${itemAt(item)?.value ?? '?'} copper)`, String(item)),
           ),
         );
         return `${base} A shop is open: pick the goods and press Buy.`;
@@ -1064,7 +1083,12 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
       }),
     );
   };
-  rulesSelect.addEventListener('change', drawRules);
+  rulesSelect.addEventListener('change', () => {
+    creatureRulesFrom = rulesSelect.value as CreatureRules;
+    itemTable = buildItemTable();
+    drawRules();
+    info.textContent = `Monster and item numbers now follow ${creatureRulesFrom === 'default' ? 'the default' : `the ${VERSION_NAMES[creatureRulesFrom]} version`}.`;
+  });
   drawRules();
 
   const battleHeading = element('h2', 'Battle');
@@ -1120,7 +1144,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
       live.map((k) => session!.records[k]),
       live.map((k) => partyNames[k] ?? `character ${k}`),
       group,
-      data.monsters,
+      monstersNow(),
       itemTable,
       random,
       false,
@@ -1175,7 +1199,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
       startCharacters.map((character) => character.record),
       startCharacters.map((character) => character.name),
       group,
-      data.monsters,
+      monstersNow(),
       itemTable,
       random,
     );
@@ -1188,6 +1212,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   const loadButton = element('button', 'Load game', { type: 'button' });
   saveButton.addEventListener('click', () => {
     if (!session) return;
+    session.rules = { creatures: creatureRulesFrom, battle: battleRulesFrom };
     localStorage.setItem('wizards-crown-save', save(session));
     info.textContent = 'Game saved.';
   });
@@ -1204,6 +1229,13 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
       info.textContent = error instanceof Error ? error.message : 'The saved game could not be read.';
       return;
     }
+    creatureRulesFrom =
+      session.rules.creatures === 'default' || data.versions.includes(session.rules.creatures) ? session.rules.creatures : 'default';
+    if (rulesAvailable.includes(session.rules.battle)) battleRulesFrom = session.rules.battle;
+    rulesSelect.value = creatureRulesFrom;
+    battleRulesSelect.value = battleRulesFrom;
+    itemTable = buildItemTable();
+    drawRules();
     walkBox.checked = true;
     kind = 'outdoor';
     source = 'default';
@@ -1230,7 +1262,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     const healer = session.records[Number(healerSelect.value)];
     const patient = session.records[Number(patientSelect.value)];
     if (!healer || !patient) return;
-    const result = firstAid(healer, patient, (item) => data.items[item]?.category ?? 0, random);
+    const result = firstAid(healer, patient, (item) => itemAt(item)?.category ?? 0, random);
     showParty();
     info.textContent =
       result.kind === 'noSkill'
@@ -1275,7 +1307,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     }
     const buyer = session.records[Number(patientSelect.value)];
     const item = Number(goodsSelect.value);
-    const goods = data.items[item];
+    const goods = itemAt(item);
     if (!buyer || !goods) return;
     info.textContent = buy(buyer, item, goods.hands, goods.value)
       ? `${partyNames[Number(patientSelect.value)] ?? 'The buyer'} buys ${goods.name} for ${goods.value} copper.`
@@ -1294,7 +1326,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     showParty();
   });
   const slotSelect = element('select', '', { 'aria-label': 'Item to sell' });
-  const itemLabel = (item: number) => data.items[item]?.name ?? `item ${item}`;
+  const itemLabel = (item: number) => itemAt(item)?.name ?? `item ${item}`;
   const refreshSlots = () => {
     const record = session?.records[Number(patientSelect.value)];
     slotSelect.replaceChildren(
@@ -1303,13 +1335,13 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   };
   patientSelect.addEventListener('change', refreshSlots);
   const merchant = (): { prices: Prices; seller: number; slot: number } | undefined => {
-    const spells = data.spellPrices[rulesFrom] ?? data.spellPrices.dos;
+    const spells = data.spellPrices[battleRulesFrom] ?? data.spellPrices.dos;
     if (!session || !walker || !shop?.market || shop.at.map !== walker.map || shop.at.x !== walker.x || shop.at.y !== walker.y || !spells) {
       info.textContent = 'There is no merchant here, or the DOS program is missing.';
       return undefined;
     }
     return {
-      prices: { items: data.items.map((item) => item.value), spells },
+      prices: { items: data.items.map((_, k) => itemAt(k)?.value ?? 0), spells },
       seller: Number(patientSelect.value),
       slot: Number(slotSelect.value),
     };
@@ -1356,7 +1388,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   });
   const skillSelect = element('select', '', { 'aria-label': 'Skill to train' });
   const refreshSkills = () => {
-    const skills = data.skills[rulesFrom] ?? data.skills.dos;
+    const skills = data.skills[battleRulesFrom] ?? data.skills.dos;
     const record = session?.records[Number(patientSelect.value)];
     skillSelect.replaceChildren(
       ...(skills && record
@@ -1371,7 +1403,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   patientSelect.addEventListener('change', refreshSkills);
   const trainButton = element('button', 'Train', { type: 'button' });
   trainButton.addEventListener('click', () => {
-    const skills = data.skills[rulesFrom] ?? data.skills.dos;
+    const skills = data.skills[battleRulesFrom] ?? data.skills.dos;
     if (
       !session ||
       !walker ||
@@ -1501,9 +1533,9 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   const battleRulesSelect = element('select', '', { 'aria-label': 'Battle rules from' });
   rulesAvailable.forEach((version) => battleRulesSelect.append(new Option(VERSION_NAMES[version], version)));
   battleRulesSelect.addEventListener('change', () => {
-    rulesFrom = battleRulesSelect.value as Version;
+    battleRulesFrom = battleRulesSelect.value as Version;
     itemTable = buildItemTable();
-    info.textContent = `Weapon, armour and spell rules now follow the ${VERSION_NAMES[rulesFrom]} version.`;
+    info.textContent = `Weapon, armour and spell rules now follow the ${VERSION_NAMES[battleRulesFrom]} version.`;
   });
   if (rulesAvailable.length > 1) controls.append(field('Battle rules from', battleRulesSelect));
   controls.append(

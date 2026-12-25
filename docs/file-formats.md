@@ -192,8 +192,14 @@ carry the same messages in different clothes, which `web/src/data/screens.ts` un
   C64 in 5): byte 18 in 16 monsters, and one monster each in bytes 3, 10 and 27. What a stat byte means is not known
   yet; the first records, `THIEF` for one, begin `08 0F 32 00 01 06`. Notes on the C64 program suggest the first three
   bytes are strength, dexterity and life (`THIEF` would be 8, 15 and 50, which looks right); that is not confirmed.
-- **The engine keeps every version's stats** and defaults to DOS's. A "Rules from" setting (DOS, Atari ST or C64) is meant
-  to let a player have any one version's numbers (`monsterStats` in `web/src/game/model.ts`).
+- **The engine keeps every version's stats** and defaults to DOS's. The viewer's "Rules from" setting (Default, DOS, Atari ST
+  or C64) chooses the version whose monster stats and item records the engine reads (`monsterStats` and `itemRecord` in
+  `web/src/game/model.ts`). Fights in the engine's own rules (the ported battle) and their rewards read the chosen stats. For
+  the original tactical battle, the engine hands the DOS program a copy of `monsrec.dat` (4,256 bytes, 76 records of 56 bytes: a
+  21-byte name and the 35 stat bytes) in which every stat block is replaced by the chosen version's (`web/src/game/monsterFiles.ts`);
+  the program loads the four group slots' records from that file into its buffer at the pointer `DS:0x7C56`, and tests read that
+  buffer back to see the chosen bytes (proven for the Atari ST and the C64 in `tests/monsterFiles.test.ts`). Item records are not
+  replaced in the interpreter: the versions differ in one item name only, and the program's fight rules read other tables.
 
 ## Item table (DOS and Atari ST)
 
@@ -926,7 +932,7 @@ The spell numbers differ between the versions in four places, and all other spel
 
 Where the tables are: in the C64 program `W` the 24 costs start at offset 82 (after the load address) and the 24 difficulties follow them directly; the 24 target flags are a separate run (offset 12,600). In the ST program `WIZAR.PRG` the tables are built by program code: every value is the immediate of an instruction `move.b #n,(a1)+` (bytes `12 FC 00 nn`), so the values sit four bytes apart. The 24 costs are followed by one other instruction (four bytes) and then the 24 difficulties; the target flags are a separate run. Many more tables are made this way in the ST program, among them the hit location table. Spell names are plain text in `TEXTAND.STR` (ST) and screen codes in the C64 `MONSTER` program; both list the third spell as WARDS. `web/src/data/spells.ts` finds the tables by their first values.
 
-In the viewer the "Battle rules from" selection chooses which version's weapon, armour and spell numbers fights and magic use.
+In the viewer the "Battle rules from" selection chooses which version's weapon, armour and spell numbers fights and magic use. It is separate from "Rules from", which covers monsters and items (see the monster tables). A saved game keeps both choices; a save made before they were kept loads with the default monsters and items and the DOS battle rules. The monsters-and-items choice has not been run in a real browser, and the original tactical battle only reads the monster stats from it.
 
 The skill costs and the spell prices were looked for in the same way. In the ST program the 24 low bytes of the spell prices are an exact run (four bytes apart, from file offset 45,529) and equal the DOS prices. The ST skill costs are a run too (from file offset 33,407) and match DOS up to skill 21, but the ST list has one more entry after that (cost 3 at position 22), so the skill numbers after 21 are shifted by one between DOS and ST. Skill numbering therefore differs between versions and has to be settled before any rule that names a skill (haggling, training, casting) can be shared. This has not been done yet.
 

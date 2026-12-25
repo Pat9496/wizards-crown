@@ -5,6 +5,7 @@ import { CITY_MAP } from './world.ts';
 import { IN_USE_OFFSET } from './town.ts';
 import { clockFrom, type Clock } from './clock.ts';
 import type { DungeonChanges } from './dungeonChanges.ts';
+import type { Version } from '../data/images.ts';
 
 export const LIFE_OFFSET = 25;
 export const SERIOUS_OFFSET = 29;
@@ -17,6 +18,19 @@ export const STORY_START = 316;
 export const STORY_COUNT = 18;
 export const START_POSITION: Position = { map: CITY_MAP, x: 15, y: 28 };
 
+export type CreatureRules = Version | 'default';
+
+export interface Rules {
+  creatures: CreatureRules;
+  battle: Version;
+}
+
+const RULE_VERSIONS: readonly string[] = ['dos', 'atari-st', 'c64'];
+
+export function defaultRules(): Rules {
+  return { creatures: 'default', battle: 'dos' };
+}
+
 export interface Session {
   records: Uint8Array[];
   position: Position;
@@ -25,6 +39,7 @@ export interface Session {
   poison: Poison[];
   story: Uint8Array;
   dungeons: DungeonChanges;
+  rules: Rules;
 }
 
 export function newSession(start: StartParty): Session {
@@ -40,6 +55,7 @@ export function newSession(start: StartParty): Session {
     poison: start.characters.map(() => noPoison()),
     story: start.header.slice(STORY_START, STORY_START + STORY_COUNT),
     dungeons: {},
+    rules: defaultRules(),
   };
 }
 
@@ -104,6 +120,16 @@ function readDungeons(raw: unknown): DungeonChanges {
   return out;
 }
 
+function readRules(raw: unknown): Rules {
+  if (raw === undefined) return defaultRules();
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new Error('A saved game holds damaged rules');
+  const { creatures, battle } = raw as Record<string, unknown>;
+  if (typeof creatures !== 'string' || (creatures !== 'default' && !RULE_VERSIONS.includes(creatures)))
+    throw new Error('A saved game holds damaged rules');
+  if (typeof battle !== 'string' || !RULE_VERSIONS.includes(battle)) throw new Error('A saved game holds damaged rules');
+  return { creatures: creatures as CreatureRules, battle: battle as Version };
+}
+
 function readClock(raw: unknown, legacyDay: unknown): Clock {
   if (raw === undefined && Number.isInteger(legacyDay)) return { minutes: 0, hours: 0, day: legacyDay as number, epoch: 0 };
   const value = raw as Record<string, unknown> | null;
@@ -124,13 +150,14 @@ export function save(session: Session): string {
     dungeons: Object.fromEntries(
       Object.entries(session.dungeons).map(([letter, change]) => [letter, { map: hex(change.map), settings: hex(change.settings) }]),
     ),
+    rules: session.rules,
   });
 }
 
 export function load(text: string, recordSize: number): Session {
   const raw: unknown = JSON.parse(text);
   if (typeof raw !== 'object' || raw === null) throw new Error('A saved game is not a record');
-  const { records, position, counters, hour, clock, poison, story, dungeons } = raw as Record<string, unknown>;
+  const { records, position, counters, hour, clock, poison, story, dungeons, rules } = raw as Record<string, unknown>;
   const where = position as Record<string, unknown> | null;
   if (!Array.isArray(records) || records.length === 0 || !where) throw new Error('A saved game is incomplete');
   const { map, x, y } = where;
@@ -143,5 +170,6 @@ export function load(text: string, recordSize: number): Session {
     poison: readPoison(poison, records.length),
     story: story === undefined ? new Uint8Array(STORY_COUNT) : unhex(story, STORY_COUNT),
     dungeons: readDungeons(dungeons),
+    rules: readRules(rules),
   };
 }

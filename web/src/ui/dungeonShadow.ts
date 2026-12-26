@@ -22,16 +22,21 @@ const LIGHT_WORD_AT = 0x8bcc;
 const FOXFIRE_AT = 0x8bca;
 const LIGHT_BYTES_AT = 0x8c54;
 const LIGHT_BYTES = 8;
+const LEAD_AT = 0x8b36;
 const OCCUPIED = 0x80;
 const AREA_BYTES = 160;
 const CHANGING = 0x80;
 const ORDER_END = '? for help)';
 const ESCAPE = 27;
+const RETURN = 13;
+const HELP_END = 'for more help.';
+const HELP_KEYS = new Set([0x3f, 0x2f]);
+const OTHER_RECORD_BYTES = [0x20, 0x30];
 const SHOWN = 20;
 const FAILURES = 3;
 const TURN_KEYS = new Set([0x3c, 0x2c, 0x3e, 0x2e]);
-const COMMAND_KEYS = new Set(['w', 'n', 'a']);
-const STOPS = new Set(['battle', 'camp', 'leave', 'ending', 'save', 'question']);
+const COMMAND_KEYS = new Set(['w', 'n', 'a', 'e', 'o', 's', 't', 'f', 'c']);
+const STOPS = new Set(['battle', 'camp', 'leave', 'ending', 'save']);
 
 export interface Frame {
   active: number;
@@ -41,6 +46,7 @@ export interface Frame {
   records: Uint8Array[];
   trail: Uint8Array;
   light: { word: number; foxfire: boolean; unknown: number[] };
+  lead: number;
 }
 
 export interface Draw {
@@ -75,23 +81,35 @@ export function frameOf(loop: DungeonLoop, party: number): Frame {
       foxfire: cpu.read16(SEGMENT, FOXFIRE_AT) !== 0,
       unknown: Array.from({ length: LIGHT_BYTES }, (_, k) => cpu.read8(SEGMENT, LIGHT_BYTES_AT + k)),
     },
+    lead: cpu.read8(SEGMENT, LEAD_AT),
   };
 }
 
-export function stateOf(frame: Frame, dungeon: number, extras: DungeonExtras, dialog: AlterDialog | undefined): MovementState {
+export function stateOf(
+  frame: Frame,
+  dungeon: number,
+  extras: DungeonExtras,
+  dialog: AlterDialog | undefined,
+  help?: number,
+): MovementState {
   return {
     world: { dungeon, tiles: frame.tiles.slice(), extras, settings: frame.settings.slice() },
     records: frame.records.map((record) => record.slice()),
     active: frame.active,
     trail: frame.trail.slice(),
     light: { word: frame.light.word, foxfire: frame.light.foxfire, unknown: [...frame.light.unknown] },
+    clock: { minutes: frame.clock[0], hours: frame.clock[1], day: frame.clock[2], epoch: frame.clock[3] },
+    help,
     dialog,
+    passageLead: frame.lead,
   };
 }
 
-export function covers(key: number, atOrder: boolean, dialog: AlterDialog | undefined): boolean {
+export function covers(key: number, atOrder: boolean, dialog: AlterDialog | undefined, helpKnown = true): boolean {
   if (dialog) return key !== ESCAPE;
   if (!atOrder) return false;
+  if (key === RETURN) return helpKnown;
+  if (HELP_KEYS.has(key)) return true;
   return keyDirection(key) !== undefined || TURN_KEYS.has(key) || COMMAND_KEYS.has(String.fromCharCode(key).toLowerCase());
 }
 
@@ -138,7 +156,15 @@ function differ(a: ArrayLike<number>, b: ArrayLike<number>): boolean {
 }
 
 function fields(record: Uint8Array): number[] {
-  return [record[COLUMN_BYTE], record[ROW_BYTE], record[FACING_BYTE], record[LIFE_BYTE], record[STATUS_BYTE], record[IN_USE_BYTE]];
+  return [
+    record[COLUMN_BYTE],
+    record[ROW_BYTE],
+    record[FACING_BYTE],
+    record[LIFE_BYTE],
+    record[STATUS_BYTE],
+    record[IN_USE_BYTE],
+    ...OTHER_RECORD_BYTES.map((byte) => record[byte]),
+  ];
 }
 
 export function compare(key: number, engine: MovementState, before: Frame, after: Frame): Difference[] {
@@ -148,7 +174,8 @@ export function compare(key: number, engine: MovementState, before: Frame, after
   engine.records.forEach((record, k) => {
     const mine = fields(record);
     const theirs = fields(after.records[k]);
-    if (differ(mine, theirs)) add(`character ${k + 1} (column, row, facing, life, status, in use)`, list(mine), list(theirs));
+    if (differ(mine, theirs))
+      add(`character ${k + 1} (column, row, facing, life, status, in use, bytes 0x20 and 0x30)`, list(mine), list(theirs));
   });
   const tile = engine.world.tiles.findIndex((value, cell) => value !== after.tiles[cell]);
   if (tile >= 0)
@@ -162,7 +189,12 @@ export function compare(key: number, engine: MovementState, before: Frame, after
   if (byte >= 0) add(`area byte ${byte}`, String(engine.world.settings[byte]), String(area[byte]));
   const step = after.trail.findIndex((value, k) => value !== engine.trail[k]);
   if (step >= 0) add(`follower buffer at ${step}`, String(engine.trail[step]), String(after.trail[step]));
-  if (differ(before.clock, after.clock)) add('clock changed', list(before.clock), list(after.clock));
+  const clock = engine.clock ? [engine.clock.minutes, engine.clock.hours, engine.clock.day, engine.clock.epoch] : before.clock;
+  if (differ(clock, after.clock)) add('clock', list(clock), list(after.clock));
+  if (engine.light && engine.light.word !== after.light.word) add('light', String(engine.light.word), String(after.light.word));
+  if (engine.light && engine.light.foxfire !== after.light.foxfire)
+    add('foxfire', String(engine.light.foxfire), String(after.light.foxfire));
+  if ((engine.passageLead ?? 0) !== after.lead) add('passage lead byte', String(engine.passageLead ?? 0), String(after.lead));
   return found;
 }
 
@@ -186,9 +218,13 @@ export class Shadow {
   differences = 0;
   skipped = 0;
   errors = 0;
+  reasons: Record<string, number> = {};
   found: Difference[] = [];
   private drawn: Draw[] = [];
   private dialog: AlterDialog | undefined;
+  private help: number | undefined;
+  private helpKnown = true;
+  private reason = '';
   private atOrder = false;
   private before: Frame | undefined;
   private key = 0;
@@ -205,6 +241,8 @@ export class Shadow {
 
   resume(): void {
     this.dialog = undefined;
+    this.help = undefined;
+    this.helpKnown = false;
     this.atOrder = false;
     this.before = undefined;
   }
@@ -219,7 +257,9 @@ export class Shadow {
     this.key = key;
     try {
       this.before = this.setup.capture();
-      this.covered = this.primed && covers(key, this.atOrder, this.dialog) && this.setup.extras(this.dungeon) !== undefined;
+      const known = this.setup.extras(this.dungeon) !== undefined;
+      this.covered = this.primed && known && covers(key, this.atOrder, this.dialog, this.helpKnown);
+      this.reason = !this.primed ? 'first key' : 'uncovered key';
     } catch (error) {
       this.fail(error);
     }
@@ -235,14 +275,23 @@ export class Shadow {
       const changing = (snapshot.selector & CHANGING) !== 0;
       const switched = changing || (snapshot.dungeon !== undefined && snapshot.dungeon !== this.dungeon);
       const stopped = snapshot.events.some((event) => STOPS.has(event.kind));
+      const asked = snapshot.events.some((event) => event.kind === 'question');
       const extras = this.setup.extras(this.dungeon);
       let next: AlterDialog | undefined;
+      let nextHelp: number | undefined;
+      let known = false;
       let done = false;
+      let reason = this.reason;
+      if (this.covered && (switched || stopped)) reason = 'fight, camp or stairs';
       if (this.covered && !switched && !stopped && extras) {
         const after = this.setup.capture();
         const replayed = replay(this.drawn);
-        const step = press(stateOf(before, this.dungeon, extras, this.dialog), this.key, replayed.random);
-        if (!step.events.some((event) => event.kind === 'routine')) {
+        const step = press(stateOf(before, this.dungeon, extras, this.dialog, this.help), this.key, replayed.random);
+        const door = step.state.dialog?.step === 'door' || step.state.dialog?.step === 'trap';
+        if (asked && !door) reason = 'fight, camp or stairs';
+        else if (step.events.some((event) => event.kind === 'routine')) reason = 'routine event';
+        else if (step.events.some((event) => event.kind === 'handover')) reason = 'handover';
+        else {
           const found = compare(this.key, step.state, before, after).concat(
             this.sameTexts(step.events, shown),
             this.sameDraws(replayed.asked),
@@ -251,12 +300,22 @@ export class Shadow {
           this.differences += found.length;
           for (const difference of found) if (this.found.length < SHOWN) this.found.push(difference);
           next = step.state.dialog;
+          nextHelp = step.state.help;
+          known = nextHelp !== undefined || !step.events.every((event) => event.kind === 'ignored' || event.kind === 'refused');
           done = true;
         }
       }
-      if (!done) this.skipped++;
+      if (!done) {
+        this.skipped++;
+        this.reasons[reason] = (this.reasons[reason] ?? 0) + 1;
+        this.helpKnown = false;
+      } else if (known) this.helpKnown = true;
       this.dialog = done ? next : undefined;
-      if (shown.length > 0) this.atOrder = shown[shown.length - 1].endsWith(ORDER_END);
+      this.help = done ? nextHelp : undefined;
+      if (shown.length > 0) {
+        const last = shown[shown.length - 1];
+        this.atOrder = last.endsWith(ORDER_END) || last.endsWith(HELP_END);
+      }
       if (!changing && snapshot.dungeon !== undefined) this.dungeon = snapshot.dungeon;
     } catch (error) {
       this.fail(error);
@@ -266,6 +325,11 @@ export class Shadow {
   summary(): string {
     const note = this.enabled ? '' : ' (stopped after errors)';
     return `Engine check: ${this.compared} keys compared, ${this.differences} differences${note}`;
+  }
+
+  skips(): string {
+    const parts = Object.entries(this.reasons).map(([reason, count]) => `${reason} ${count}`);
+    return parts.length === 0 ? '' : `Skipped: ${parts.join(', ')}`;
   }
 
   lines(): string[] {
@@ -290,6 +354,8 @@ export class Shadow {
     this.errors++;
     this.differences++;
     this.dialog = undefined;
+    this.help = undefined;
+    this.helpKnown = false;
     this.atOrder = false;
     if (this.found.length < SHOWN)
       this.found.push({ key: this.key, what: 'shadow error', engine: '', program: error instanceof Error ? error.message : String(error) });

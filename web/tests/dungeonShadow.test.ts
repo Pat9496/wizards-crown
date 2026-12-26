@@ -41,6 +41,7 @@ function frame(): Frame {
     records: [record(3, 4, 0)],
     trail: new Uint8Array(900).fill(8),
     light: { word: 0, foxfire: false, unknown: [0, 0, 0, 0, 0, 0, 0, 0] },
+    lead: 0,
   };
 }
 
@@ -61,8 +62,9 @@ function snapshot(texts: string[], extra: Partial<LoopSnapshot> = {}): LoopSnaps
 describe('the engine check helpers', () => {
   it('covers the keys the engine knows and nothing else', () => {
     for (const key of ['8', '2', '<', '>', ',', '.', 'w', 'N', 'a']) expect(covers(key.charCodeAt(0), true, undefined)).toBe(true);
-    for (const key of ['e', 'c', 's', 'f', 't', 'o', 'm', '?', '\u001b', 'b'])
-      expect(covers(key.charCodeAt(0), true, undefined)).toBe(false);
+    for (const key of ['e', 'c', 's', 'f', 't', 'o', '?', '/', '\r']) expect(covers(key.charCodeAt(0), true, undefined)).toBe(true);
+    for (const key of ['m', '\u001b', 'b', 'x', 'i']) expect(covers(key.charCodeAt(0), true, undefined)).toBe(false);
+    expect(covers(13, true, undefined, false)).toBe(false);
     expect(covers('8'.charCodeAt(0), false, undefined)).toBe(false);
   });
 
@@ -99,13 +101,19 @@ describe('the engine check helpers', () => {
     state.world.tiles[31] = 5;
     state.trail[7] = 1;
     after.clock = [1, 2, 3, 5];
+    after.light.foxfire = true;
+    after.light.word = 4;
+    after.lead = 10;
     const found = compare(0x38, state, before, after).map((d) => d.what);
     expect(found).toEqual([
       'active character',
-      'character 1 (column, row, facing, life, status, in use)',
+      'character 1 (column, row, facing, life, status, in use, bytes 0x20 and 0x30)',
       'map flags at column 1, row 1',
       'follower buffer at 7',
-      'clock changed',
+      'clock',
+      'light',
+      'foxfire',
+      'passage lead byte',
     ]);
     expect(line({ key: 0x38, what: 'x', engine: '1', program: '2' })).toBe('8: x: engine 1, program 2');
   });
@@ -148,7 +156,7 @@ describe('the engine check helpers', () => {
   });
 });
 
-function build(party: number, seed: number, watch: (most: number, value: number) => void): DungeonLoop {
+function build(party: number, seed: number, watch: (most: number, value: number) => void, entry?: Entry, casting = false): DungeonLoop {
   const files = dos!;
   const start = data!.startParty.dos!;
   let state = seed;
@@ -158,7 +166,14 @@ function build(party: number, seed: number, watch: (most: number, value: number)
     map: files.read('dmapa.src').slice(0, 900),
     extras: files.read('hardataa.src'),
     settings: files.read('ddata.src'),
-    records: start.characters.slice(0, party).map((c) => c.record.slice()),
+    records: start.characters.slice(0, party).map((c) => {
+      const bytes = c.record.slice();
+      if (casting) {
+        bytes[0x20] = 9;
+        bytes[0x4c] = 80;
+      }
+      return bytes;
+    }),
     header: start.header,
     random: (most) => {
       state = (state * 1103515245 + 12345) & 0x7fffffff;
@@ -167,21 +182,23 @@ function build(party: number, seed: number, watch: (most: number, value: number)
       return value;
     },
     files,
-    entry: data!.dungeonEntries.dos!.A[0],
+    entry: entry ?? data!.dungeonEntries.dos!.A[0],
   });
 }
 
-function drive(party: number, keys: string, corrupt = false): Shadow {
+type Entry = { columns: number[]; rows: number[]; facing: number[] };
+
+function drive(party: number, keys: string, tamper?: (taken: Frame) => void, entry?: Entry, casting = false): Shadow {
   const loops: { loop?: DungeonLoop } = {};
   const shadow: { value?: Shadow } = {};
-  const loop = build(party, 7, (most, value) => shadow.value?.record(most, value));
+  const loop = build(party, 7, (most, value) => shadow.value?.record(most, value), entry, casting);
   loops.loop = loop;
   let calls = 0;
   shadow.value = new Shadow({
     capture: () => {
       const taken = frameOf(loop, party);
       calls++;
-      if (corrupt && calls % 2 === 1 && calls > 2) taken.records[0][FACING_BYTE] = (taken.records[0][FACING_BYTE] + 2) & 7;
+      if (tamper && calls % 2 === 1 && calls > 2) tamper(taken);
       return taken;
     },
     extras: (dungeon) => data!.dungeons[dungeon].extras.dos,
@@ -211,6 +228,57 @@ describe.skipIf(!dos)('the engine check against the DOS program', () => {
     });
   }
 
+  const DOOR: Entry = { columns: [13], rows: [16], facing: [2] };
+  const TALK: Entry = { columns: [11], rows: [4], facing: [0] };
+  const SEQUENCES: [string, string, Entry | undefined, boolean?][] = [
+    ['search, help pages and Return', 'a8e<e>e?\r\r\r8e/\r', undefined],
+    ['party list and leaving it', 'acxcax', undefined],
+    ['spell dialog', 'asxsfsnsxsfsnsx', undefined, true],
+    ['talking where nobody answers', 'a8t<t>t', undefined],
+    ['talking in front of a talk square', 'atat', TALK],
+    ['opening a door with answers', 'aoyoyonoyoy', DOOR],
+    ['opening a door, ordering in between', 'aoy8o<oynoy', DOOR],
+  ];
+  for (const party of [1, 3, 8]) {
+    for (const [name, keys, entry, casting] of SEQUENCES) {
+      it(`finds no difference for ${name} with ${party} character${party === 1 ? '' : 's'}`, () => {
+        const shadow = drive(party, keys, undefined, entry, casting);
+        expect(shadow.found).toEqual([]);
+        expect(shadow.differences).toBe(0);
+        expect(shadow.errors).toBe(0);
+        expect(shadow.compared).toBeGreaterThan(1);
+      });
+    }
+  }
+
+  it('counts what it skips by reason', () => {
+    const shadow = drive(3, 'atat', undefined, { columns: [11], rows: [4], facing: [0] });
+    expect(shadow.reasons['first key']).toBe(1);
+    expect(shadow.reasons['routine event']).toBeGreaterThan(0);
+    expect(shadow.skips()).toContain('routine event');
+    const sheet = drive(3, 'acx');
+    expect(sheet.reasons['handover']).toBeUndefined();
+    const hand = drive(3, 'aca');
+    expect(hand.reasons['handover']).toBe(1);
+    expect(hand.skipped).toBe(Object.values(hand.reasons).reduce((sum, count) => sum + count, 0));
+  });
+
+  const KINDS: [string, string, Entry | undefined, (taken: Frame) => void, string, string][] = [
+    ['search', 'ae8e', undefined, (taken) => (taken.lead = 7), 'passage lead byte', 'e'],
+    ['help', 'a?\r', undefined, (taken) => (taken.lead = 7), 'passage lead byte', '\r'],
+    ['party list', 'acx', undefined, (taken) => (taken.records[0][0x20] ^= 1), 'bytes 0x20 and 0x30', 'x'],
+    ['spell', 'asfs', undefined, (taken) => (taken.light.foxfire = !taken.light.foxfire), 'foxfire', 'f'],
+    ['talk', 'at', { columns: [3], rows: [3], facing: [0] }, (taken) => (taken.clock[0] ^= 1), 'clock', 't'],
+    ['door', 'aon', { columns: [13], rows: [16], facing: [2] }, (taken) => (taken.light.word ^= 1), 'light', 'o'],
+  ];
+  for (const [name, keys, entry, tamper, what, last] of KINDS) {
+    it(`reports a corrupted engine state in a ${name} command`, () => {
+      expect(drive(3, keys, undefined, entry, true).differences).toBe(0);
+      const bad = drive(3, keys, tamper, entry, true);
+      expect(bad.found.some((d) => d.key === last.charCodeAt(0) && d.what.includes(what))).toBe(true);
+    });
+  }
+
   it('walks through the keys it does not cover and carries on comparing', () => {
     const shadow = drive(3, 'a88e\u001b8?8o\u001b82<');
     expect(shadow.differences).toBe(0);
@@ -221,7 +289,7 @@ describe.skipIf(!dos)('the engine check against the DOS program', () => {
   it('reports a corrupted engine state as a difference', () => {
     const shadow = drive(1, 'a<<>><>8');
     expect(shadow.differences).toBe(0);
-    const bad = drive(1, 'a<<>><>8', true);
+    const bad = drive(1, 'a<<>><>8', (taken) => (taken.records[0][FACING_BYTE] = (taken.records[0][FACING_BYTE] + 2) & 7));
     expect(bad.differences).toBeGreaterThan(0);
     expect(bad.found[0].what).toContain('character 1');
     expect(bad.summary()).toMatch(/Engine check: \d+ keys compared, \d+ differences/);

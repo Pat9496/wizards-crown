@@ -663,7 +663,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   shadowView.append(shadowStatus, shadowLog);
   const showShadow = () => {
     shadowView.hidden = !shadowBox.checked || !shadow;
-    shadowStatus.textContent = shadow?.summary() ?? '';
+    shadowStatus.textContent = shadow ? [shadow.summary(), shadow.skips()].filter((part) => part !== '').join('. ') : '';
     shadowLog.textContent = shadow?.lines().join('\n') ?? '';
   };
   shadowBox.addEventListener('change', () => {

@@ -35,6 +35,7 @@ export interface Item {
   value: number;
   category: number;
   power: number;
+  size?: number;
   variants: Partial<Record<Version, Omit<Item, 'variants'>>>;
 }
 

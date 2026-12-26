@@ -1,5 +1,6 @@
 import type { FileSource } from '../../src/game/dosEnvironment.ts';
 import { DungeonLoop, type LoopSnapshot } from '../../src/game/dungeonLoop.ts';
+import { HOOK_ADDRESSES } from '../../src/game/dungeonMachine.ts';
 import type { GameData } from '../../src/game/model.ts';
 import { GRID_SIZE } from '../../src/game/model.ts';
 
@@ -295,6 +296,7 @@ export interface WalkOracle {
   canon: number[];
   frame(): WalkFrame;
   press(key: number, draws?: number[]): WalkFrame;
+  characters(on: boolean): void;
   restorer(): () => void;
 }
 
@@ -323,6 +325,118 @@ interface MachineInside {
   events: unknown[];
   clock: number;
   keyCount: number;
+}
+
+const CASE_BIT = 0x20;
+const CHARACTER_PRINT = 0x612f;
+const CODE_SEGMENT = 1;
+const STACK_SEGMENT = 2;
+const STACK_POINTER_REGISTER = 4;
+const GLYPH_DRAW = 0x1276;
+const GLYPH_ARGUMENT = 8;
+
+const VIDEO_BASE = 0xb8000;
+const VIDEO_BANK = 0x2000;
+const VIDEO_LINE = 80;
+const VIDEO_LINES = 200;
+const VIDEO_BYTES = 0x4000;
+const GLYPH_LINES = 8;
+const GLYPH_BYTES = 2;
+const BIOS_VIDEO = 0x10;
+const BIOS_MODE = 0;
+const BIOS_SCROLL_UP = 6;
+
+export function emulateVideo(loop: DungeonLoop): void {
+  const cpu = loop.machine.cpu;
+  const original = cpu.hooks.get(HOOK_ADDRESSES.interrupt);
+  if (!original) return;
+  const lineAt = (y: number): number => VIDEO_BASE + (y & 1) * VIDEO_BANK + (y >> 1) * VIDEO_LINE;
+  cpu.hooks.set(HOOK_ADDRESSES.interrupt, (c) => {
+    if ((c.argument(0) & 0xff) === BIOS_VIDEO) {
+      const at = c.argument(1);
+      const [ax, bx, cx, dx] = [0, 1, 2, 3].map((k) => c.read16(SEGMENT, at + 2 * k));
+      const service = ax >> 8;
+      if (service === BIOS_MODE) cpu.memory.fill(0, VIDEO_BASE, VIDEO_BASE + VIDEO_BYTES);
+      else if (service === BIOS_SCROLL_UP) {
+        const lines = ax & 0xff;
+        const top = (cx >> 8) * GLYPH_LINES;
+        const left = (cx & 0xff) * GLYPH_BYTES;
+        const bottom = Math.min(VIDEO_LINES, ((dx >> 8) + 1) * GLYPH_LINES);
+        const width = ((dx & 0xff) - (cx & 0xff) + 1) * GLYPH_BYTES;
+        const shift = lines === 0 ? bottom - top : lines * GLYPH_LINES;
+        const fill = bx >> 8;
+        for (let y = top; y < bottom; y++) {
+          const to = lineAt(y) + left;
+          if (y + shift < bottom) cpu.memory.copyWithin(to, lineAt(y + shift) + left, lineAt(y + shift) + left + width);
+          else cpu.memory.fill(lines === 0 ? 0 : fill, to, to + width);
+        }
+      }
+    }
+    original(c);
+  });
+}
+
+export function answerChoices(loop: DungeonLoop): void {
+  const cpu = loop.machine.cpu;
+  const original = cpu.hooks.get(HOOK_ADDRESSES.yesNo);
+  if (!original) return;
+  const queue = loop as unknown as LoopInside;
+  const matches = (key: number, wanted: number): boolean => key === wanted || key === (wanted & ~CASE_BIT);
+  cpu.hooks.set(HOOK_ADDRESSES.yesNo, (c) => {
+    const yes = c.argument(0);
+    const no = c.argument(1);
+    if (yes === KEY_Y && no === KEY_N) {
+      original(c);
+      return;
+    }
+    const key = queue.keys.shift();
+    if (key !== undefined && matches(key, yes)) c.r[0] = 1;
+    else if (key !== undefined && matches(key, no)) c.r[0] = 0;
+    else {
+      c.retryInstruction();
+      c.r[0] = 0;
+    }
+  });
+}
+
+const TEXT_ROUTINES = [0x61fe, 0x62bf, 0x6331, 0x6377];
+const TEXT_FIRST = 0x61fe;
+const TEXT_LAST = 0x63dd;
+
+export function observeCharacters(loop: DungeonLoop): (on: boolean) => void {
+  const cpu = loop.machine.cpu;
+  const machine = loop.machine as unknown as MachineInside;
+  const step = cpu.step.bind(cpu);
+  const stringHook = cpu.hooks.get(HOOK_ADDRESSES.printString);
+  let open: { kind: string; text: string } | undefined;
+  let enabled = false;
+  cpu.step = () => {
+    if (enabled) {
+      const at = cpu.physical(cpu.s[CODE_SEGMENT], cpu.ip);
+      if (TEXT_ROUTINES.includes(at)) open = undefined;
+      else if (at === CHARACTER_PRINT) {
+        const sp = cpu.r[STACK_POINTER_REGISTER];
+        const stack = cpu.s[STACK_SEGMENT];
+        const caller = cpu.read16(stack, sp + 2) * 16 + cpu.read16(stack, sp);
+        if (caller < TEXT_FIRST || caller >= TEXT_LAST) open = undefined;
+      } else if (at === GLYPH_DRAW) {
+        const character = cpu.read16(cpu.s[STACK_SEGMENT], cpu.r[STACK_POINTER_REGISTER] + GLYPH_ARGUMENT) & 0x7f;
+        const last = machine.events[machine.events.length - 1];
+        if (open && last === open) open.text += String.fromCharCode(character);
+        else {
+          open = { kind: 'text', text: String.fromCharCode(character) };
+          machine.events.push(open);
+        }
+      }
+    }
+    step();
+  };
+  return (on) => {
+    enabled = on;
+    if (!stringHook) return;
+    if (on) cpu.hooks.delete(HOOK_ADDRESSES.printString);
+    else cpu.hooks.set(HOOK_ADDRESSES.printString, stringHook);
+  };
 }
 
 export function captureLoop(loop: DungeonLoop): () => void {
@@ -379,6 +493,9 @@ export function buildWalk(data: GameData, files: FileSource, setup: WalkSetup): 
     entry: { columns: [setup.column], rows: [setup.row], facing: [setup.facing] },
   });
   const cpu = loop.machine.cpu;
+  const characters = observeCharacters(loop);
+  answerChoices(loop);
+  emulateVideo(loop);
   loop.start();
   loop.press(KEY_A);
   loop.snapshot();
@@ -442,6 +559,7 @@ export function buildWalk(data: GameData, files: FileSource, setup: WalkSetup): 
       loop.press(key);
       return frame(clean(loop.snapshot()));
     },
+    characters,
     restorer: () => captureLoop(loop),
   };
 }

@@ -22,7 +22,7 @@ describe('item tables', () => {
     names.forEach((n, k) => exe.set(new TextEncoder().encode(n), 50 + k * 26));
     exe.set([2, 0x10, 0x27, 3, 4], 50 + 21);
     expect(dosItemTable(exe)).toBe(50);
-    expect(dosItems(exe)[0]).toEqual({ name: 'KEY', hands: 2, value: 10000, category: 3, power: 4 });
+    expect(dosItems(exe)[0]).toMatchObject({ name: 'KEY', hands: 2, value: 10000, category: 3, power: 4 });
   });
   it('read the five protection values, the damage and the damage kind of a DOS record', () => {
     const exe = new Uint8Array(26 * ITEM_COUNT + 100);
@@ -43,7 +43,8 @@ describe('loaded items', () => {
     expect(data.items[0].name).toBe('KEY');
     expect(data.items[26]).toMatchObject({ name: 'DAGGER', value: 50, power: 5 });
     if (!data.items[0].variants.dos || !data.items[0].variants['atari-st']) return;
-    const differing = data.items.filter((i) => JSON.stringify(i.variants.dos) !== JSON.stringify(i.variants['atari-st']));
+    const bare = (v: object | undefined): string => JSON.stringify({ ...v, size: undefined });
+    const differing = data.items.filter((i) => bare(i.variants.dos) !== bare(i.variants['atari-st']));
     expect(differing.map((i) => i.variants.dos!.name + '/' + i.variants['atari-st']!.name)).toEqual(['BRIGANDINE/BRIGANTINE']);
   });
 });

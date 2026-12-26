@@ -14,6 +14,7 @@ import {
   type DoorWorld,
   type Light,
 } from './doors.ts';
+import { pressSheet, startSheet, type SheetContext, type SheetData, type SheetDialog, type SheetInn } from './sheet.ts';
 import { answerTrap, beginSearch, FIRST_PLAIN_KIND, NO_TRAP_KIND, type SearchStep, type SearchSubject } from './search.ts';
 
 export const COLUMN_BYTE = 79;
@@ -131,6 +132,8 @@ const KEY_FIRST = 0x61;
 const LETTERS = 8;
 const KEY_WAIT = 0x77;
 const LOWER = 0x20;
+const INN_BYTES = 144;
+const EMPTY_ITEM = 0xff;
 
 export type MovementWorld = DoorWorld;
 
@@ -141,7 +144,7 @@ export type AlterDialog =
   | { step: 'trap'; routine: number; tile: number }
   | { step: 'door'; door: DoorState }
   | { step: 'check' }
-  | { step: 'sheet'; character: number }
+  | SheetDialog
   | { step: 'spell' };
 
 export interface MovementState {
@@ -154,6 +157,8 @@ export interface MovementState {
   help?: number | undefined;
   dialog?: AlterDialog | undefined;
   passageLead?: number | undefined;
+  sheet?: SheetData | undefined;
+  inn?: SheetInn | undefined;
 }
 
 export function freshTrail(): Uint8Array {
@@ -205,6 +210,7 @@ function copy(state: MovementState): MovementState {
     trail: state.trail.slice(),
     light: state.light ? { ...state.light, unknown: [...state.light.unknown] } : undefined,
     clock: state.clock ? { ...state.clock } : undefined,
+    inn: state.inn ? { items: state.inn.items.slice(), count: state.inn.count } : undefined,
   };
 }
 
@@ -360,10 +366,12 @@ function nameOf(record: Uint8Array): string {
   return name.trim();
 }
 
-function roster(state: MovementState): MovementEvent[] {
+function roster(state: MovementState, letters = false, excluded?: number): MovementEvent[] {
   const events: MovementEvent[] = ALTER_TEXTS.header.map((text) => ({ kind: 'text', text }));
   for (const k of present(state.records)) {
+    if (k === excluded) continue;
     const record = state.records[k];
+    if (letters) events.push({ kind: 'text', text: String.fromCharCode(KEY_FIRST + k) });
     events.push(
       { kind: 'text', text: ALTER_TEXTS.marker },
       { kind: 'text', text: nameOf(record) },
@@ -522,14 +530,51 @@ function help(previous: MovementState, key: number): MovementStep {
   return { state, events: helpPage(state, key === KEY_RETURN ? (previous.help ?? 0) : 0) };
 }
 
-function check(previous: MovementState, key: number): MovementStep {
+function sheetContext(state: MovementState, data: SheetData): SheetContext {
+  const light = state.light ?? { word: 1, foxfire: false, unknown: [] };
+  const torches = [...light.unknown];
+  while (torches.length < state.records.length) torches.push(0);
+  state.inn ??= { items: new Uint8Array(INN_BYTES).fill(EMPTY_ITEM), count: 0 };
+  return {
+    data,
+    records: state.records,
+    torches,
+    inn: state.inn,
+    roster: (excluded) => roster(state, true, excluded).flatMap((event) => (event.kind === 'text' ? [event.text] : [])),
+    member: (key) => member(state, key),
+  };
+}
+
+function sheetStep(previous: MovementState, dialog: SheetDialog, key: number, random: (most: number) => number): MovementStep {
+  const state = copy(previous);
+  const context = sheetContext(state, previous.sheet!);
+  const step = pressSheet(context, dialog, key, random);
+  const base = state.light ?? { word: 1, foxfire: false, unknown: [] };
+  if (!same(context.torches, base.unknown)) state.light = { ...base, unknown: context.torches };
+  const events: MovementEvent[] = step.texts.map((text) => ({ kind: 'text', text }));
+  if (step.dialog) state.dialog = step.dialog;
+  else {
+    state.dialog = { step: 'check' };
+    events.push(...roster(state, true), { kind: 'text', text: COMMAND_TEXTS.checkWho });
+  }
+  return { state, events };
+}
+
+function same(a: readonly number[], b: readonly number[]): boolean {
+  return a.length === b.length && a.every((value, k) => value === b[k]);
+}
+
+function check(previous: MovementState, key: number, random: (most: number) => number): MovementStep {
   const dialog = previous.dialog;
   if (!dialog) {
     const state = copy(previous);
     state.dialog = { step: 'check' };
-    return { state, events: [...roster(state), { kind: 'text', text: COMMAND_TEXTS.checkWho }] };
+    return { state, events: [...roster(state, previous.sheet !== undefined), { kind: 'text', text: COMMAND_TEXTS.checkWho }] };
   }
-  if (dialog.step === 'sheet') return { state: previous, events: [{ kind: 'handover', screen: 'sheet', character: dialog.character }] };
+  if (dialog.step === 'sheet') {
+    if (previous.sheet && dialog.screen) return sheetStep(previous, dialog, key, random);
+    return { state: previous, events: [{ kind: 'handover', screen: 'sheet', character: dialog.character }] };
+  }
   if ((key | LOWER) === KEY_EXIT) {
     const state = copy(previous);
     state.dialog = undefined;
@@ -538,6 +583,11 @@ function check(previous: MovementState, key: number): MovementStep {
   const who = member(previous, key);
   if (who === undefined) return { state: previous, events: [] };
   const state = copy(previous);
+  if (previous.sheet) {
+    const opened = startSheet(sheetContext(state, previous.sheet), who);
+    state.dialog = opened.dialog;
+    return { state, events: opened.texts.map((text): MovementEvent => ({ kind: 'text', text })) };
+  }
   state.dialog = { step: 'sheet', character: who };
   return { state, events: [{ kind: 'handover', screen: 'sheet', character: who }] };
 }
@@ -647,10 +697,10 @@ function pressKey(previous: MovementState, key: number, random: (most: number) =
   if (previous.dialog?.step === 'trap') return trap(previous, key, random);
   if (previous.dialog?.step === 'door') return answerOpen(previous, key, random);
   if (previous.dialog?.step === 'spell') return spell(previous, key, random);
-  if (previous.dialog?.step === 'check' || previous.dialog?.step === 'sheet') return check(previous, key);
+  if (previous.dialog?.step === 'check' || previous.dialog?.step === 'sheet') return check(previous, key, random);
   if (previous.dialog) return alter(previous, key);
   if (KEYS_HELP.includes(key) || key === KEY_RETURN) return help(previous, key);
-  if ((key | LOWER) === KEY_CHECK) return check(previous, key);
+  if ((key | LOWER) === KEY_CHECK) return check(previous, key, random);
   if ((key | LOWER) === KEY_ALTER) return alter(previous, key);
   if (KEYS_LEFT.includes(key) || KEYS_RIGHT.includes(key)) {
     const state = copy(previous);

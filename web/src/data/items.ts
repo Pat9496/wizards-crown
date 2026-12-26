@@ -6,6 +6,7 @@ export interface ItemRecord {
   value: number;
   category: number;
   power: number;
+  size?: number;
 }
 
 const ATARI_NAME = 20;
@@ -23,9 +24,10 @@ function clean(raw: Uint8Array, screenCodes = false): string {
   return out.replace(/\s+/g, ' ').trim();
 }
 
-function record(raw: Uint8Array, at: number, nameLength: number, screenCodes = false): ItemRecord {
+function record(raw: Uint8Array, at: number, nameLength: number, screenCodes = false, sized = false): ItemRecord {
   const f = at + nameLength;
   return {
+    ...(sized ? { size: raw[f - 1] } : {}),
     name: clean(raw.subarray(at, at + nameLength), screenCodes),
     hands: raw[f],
     value: raw[f + 1] | (raw[f + 2] << 8),
@@ -50,7 +52,7 @@ export function dosItemTable(exe: Uint8Array): number {
 
 export function dosItems(exe: Uint8Array): ItemRecord[] {
   const first = dosItemTable(exe);
-  return Array.from({ length: ITEM_COUNT }, (_, k) => record(exe, first + k * (DOS_NAME + FIELDS), DOS_NAME));
+  return Array.from({ length: ITEM_COUNT }, (_, k) => record(exe, first + k * (DOS_NAME + FIELDS), DOS_NAME, false, true));
 }
 
 export function c64Items(raw: Uint8Array): ItemRecord[] {

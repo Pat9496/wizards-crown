@@ -287,6 +287,7 @@ export interface WalkFrame {
   texts: string[];
   routines: number[];
   asked: number[];
+  light: { word: number; foxfire: boolean; unknown: number[] };
 }
 
 export interface WalkOracle {
@@ -421,6 +422,11 @@ export function buildWalk(data: GameData, files: FileSource, setup: WalkSetup): 
       texts,
       routines: [...routines],
       asked: [...asked],
+      light: {
+        word: cpu.read16(SEGMENT, 0x8bcc),
+        foxfire: cpu.read16(SEGMENT, 0x8bca) !== 0,
+        unknown: Array.from({ length: 8 }, (_, k) => cpu.read8(SEGMENT, 0x8c54 + k)),
+      },
     };
   };
   return {

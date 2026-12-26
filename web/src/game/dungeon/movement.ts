@@ -1,7 +1,7 @@
 import { BLOCKING_TILES } from '../board.ts';
 import { enterSquare, squareRoutine } from '../dungeonSquares.ts';
 import { GRID_SIZE } from '../model.ts';
-import type { DoorWorld } from './doors.ts';
+import { pickDrawHalved, type DoorWorld, type Light } from './doors.ts';
 
 export const COLUMN_BYTE = 79;
 export const ROW_BYTE = 80;
@@ -16,7 +16,23 @@ export const STATUS_BYTE = 0x2c;
 export const FOLLOWING = 2;
 export const TRAIL_UNSET = 8;
 export const TRAIL_SIZE = GRID_SIZE * GRID_SIZE;
+export const NAME_BYTES = 20;
+const NO_ACTIVE = 255;
+export const INDEPENDENT = 1;
+export const ACTIVE_STATUS = 0;
 export const MOVEMENT_TEXTS = { water: ' swallows some water' } as const;
+export const ALTER_TEXTS = {
+  header: ['Current party members :', 'Id Name                 Status'],
+  marker: ')',
+  statuses: ['Active', 'Independent', 'Following'],
+  who: "Alter who's status (a - h), Party       or eXit.",
+  statusOne: ['Active,', 'Independent or Following?'],
+  statusParty: 'Independent or Following?',
+  active: 'Who will be active (a - h)?',
+  visibility: ['Visibility:', 'good'],
+  poor: 'poor',
+  order: ['Type order (<,>,', '? for help)'],
+} as const;
 
 const TILE_MASK = 0x3f;
 const FACINGS = 8;
@@ -44,16 +60,28 @@ const KEY_ONE = 0x31;
 const KEYS_LEFT = [0x3c, 0x2c];
 const KEYS_RIGHT = [0x3e, 0x2e];
 const KEY_NEXT = 0x6e;
+const KEY_ALTER = 0x61;
+const KEY_ACTIVE = 0x61;
+const KEY_INDEPENDENT = 0x69;
+const KEY_FOLLOWING = 0x66;
+const KEY_PARTY = 0x70;
+const KEY_EXIT = 0x78;
+const KEY_FIRST = 0x61;
+const LETTERS = 8;
 const KEY_WAIT = 0x77;
 const LOWER = 0x20;
 
 export type MovementWorld = DoorWorld;
+
+export type AlterDialog = { step: 'who' } | { step: 'status'; who: number | 'party' } | { step: 'active' };
 
 export interface MovementState {
   world: MovementWorld;
   records: Uint8Array[];
   active: number;
   trail: Uint8Array;
+  light?: Light | undefined;
+  dialog?: AlterDialog | undefined;
 }
 
 export function freshTrail(): Uint8Array {
@@ -101,6 +129,7 @@ function copy(state: MovementState): MovementState {
     world: { ...state.world, tiles: state.world.tiles.slice(), settings: state.world.settings.slice() },
     records: state.records.map((record) => record.slice()),
     trail: state.trail.slice(),
+    light: state.light ? { ...state.light, unknown: [...state.light.unknown] } : undefined,
   };
 }
 
@@ -210,7 +239,11 @@ function arrive(
     const damage = waterDamage(mover[SWIMMING_BYTE], random);
     if (damage > 0) {
       mover[LIFE_BYTE] = mover[LIFE_BYTE] > damage ? mover[LIFE_BYTE] - damage : 1;
-      events.push({ kind: 'water', character: index, damage }, { kind: 'text', text: MOVEMENT_TEXTS.water });
+      events.push(
+        { kind: 'water', character: index, damage },
+        { kind: 'text', text: nameOf(mover) },
+        { kind: 'text', text: MOVEMENT_TEXTS.water },
+      );
     }
   }
   if (enterSquare(world.tiles, world.extras, world.settings, x, y)) events.push({ kind: 'uncovered', character: index });
@@ -238,16 +271,123 @@ function walk(previous: MovementState, direction: number, random: (most: number)
   }
   const state = copy(previous);
   arrive(state, state.active, direction, true, random, events);
+  if (events.some((event) => event.kind === 'routine' || event.kind === 'water')) events.push(...order(state));
+  else events.push({ kind: 'text', text: ALTER_TEXTS.order[1] });
   return { state, events };
 }
 
+function nameOf(record: Uint8Array): string {
+  let name = '';
+  for (const byte of record.subarray(0, NAME_BYTES)) if (byte >= 0x20 && byte < 0x7f) name += String.fromCharCode(byte);
+  return name.trim();
+}
+
+function roster(state: MovementState): MovementEvent[] {
+  const events: MovementEvent[] = ALTER_TEXTS.header.map((text) => ({ kind: 'text', text }));
+  for (const k of present(state.records)) {
+    const record = state.records[k];
+    events.push(
+      { kind: 'text', text: ALTER_TEXTS.marker },
+      { kind: 'text', text: nameOf(record) },
+      { kind: 'text', text: ALTER_TEXTS.statuses[record[STATUS_BYTE]] ?? '' },
+    );
+  }
+  return events;
+}
+
+function order(state: MovementState): MovementEvent[] {
+  const dark = state.light ? pickDrawHalved(state.light, state.records[state.active]) : false;
+  return [
+    { kind: 'text', text: nameOf(state.records[state.active]) },
+    { kind: 'text', text: ALTER_TEXTS.visibility[0] },
+    { kind: 'text', text: dark ? ALTER_TEXTS.poor : ALTER_TEXTS.visibility[1] },
+    ...ALTER_TEXTS.order.map((text): MovementEvent => ({ kind: 'text', text })),
+  ];
+}
+
+function member(state: MovementState, key: number): number | undefined {
+  const k = (key | LOWER) - KEY_FIRST;
+  if (k < 0 || k >= LETTERS || k >= state.records.length || state.records[k][IN_USE_BYTE] === 0) return undefined;
+  return k;
+}
+
+function alter(previous: MovementState, key: number): MovementStep {
+  const dialog = previous.dialog;
+  if (!dialog) {
+    const opened = copy(previous);
+    opened.dialog = { step: 'who' };
+    return { state: opened, events: [...roster(opened), { kind: 'text', text: ALTER_TEXTS.who }] };
+  }
+  const state = copy(previous);
+  const done = (events: MovementEvent[]): MovementStep => {
+    state.dialog = undefined;
+    return { state, events: [...events, ...order(state)] };
+  };
+  const ask = (next: AlterDialog, texts: string[]): MovementStep => {
+    state.dialog = next;
+    return { state, events: texts.map((text): MovementEvent => ({ kind: 'text', text })) };
+  };
+  const stay = (): MovementStep => ({ state: previous, events: [] });
+  const letter = key | LOWER;
+  if (dialog.step === 'who') {
+    if (letter === KEY_EXIT) return done([]);
+    if (letter === KEY_PARTY) return ask({ step: 'status', who: 'party' }, [ALTER_TEXTS.statusParty]);
+    const who = member(previous, key);
+    return who === undefined ? stay() : ask({ step: 'status', who }, [...ALTER_TEXTS.statusOne]);
+  }
+  if (dialog.step === 'status') {
+    const status = letter === KEY_INDEPENDENT ? INDEPENDENT : letter === KEY_FOLLOWING ? FOLLOWING : undefined;
+    if (dialog.who === 'party') {
+      if (status === undefined) return stay();
+      for (const k of present(state.records)) state.records[k][STATUS_BYTE] = status;
+      state.trail.fill(TRAIL_UNSET);
+      state.dialog = { step: 'active' };
+      return { state, events: [...roster(state), { kind: 'text', text: ALTER_TEXTS.active }] };
+    }
+    const who = dialog.who;
+    if (letter === KEY_ACTIVE) {
+      if (who !== state.active) {
+        state.records[state.active][STATUS_BYTE] = state.records[who][STATUS_BYTE];
+        state.records[who][STATUS_BYTE] = ACTIVE_STATUS;
+        state.active = who;
+      }
+      state.trail.fill(TRAIL_UNSET);
+      return done([]);
+    }
+    if (status === undefined) return stay();
+    state.records[who][STATUS_BYTE] = status;
+    if (who !== state.active) return done([]);
+    state.trail.fill(TRAIL_UNSET);
+    state.dialog = { step: 'active' };
+    return { state, events: [...roster(state), { kind: 'text', text: ALTER_TEXTS.active }] };
+  }
+  const who = member(previous, key);
+  if (who === undefined) {
+    if (letter !== KEY_EXIT) return stay();
+    state.active = NO_ACTIVE;
+    return { state, events: [{ kind: 'text', text: ALTER_TEXTS.active }] };
+  }
+  state.records[who][STATUS_BYTE] = ACTIVE_STATUS;
+  state.active = who;
+  state.trail.fill(TRAIL_UNSET);
+  return done([]);
+}
+
 export function press(previous: MovementState, key: number, random: (most: number) => number): MovementStep {
+  if (previous.dialog) return alter(previous, key);
+  if ((key | LOWER) === KEY_ALTER) return alter(previous, key);
   if (KEYS_LEFT.includes(key) || KEYS_RIGHT.includes(key)) {
     const state = copy(previous);
     const record = state.records[state.active];
     const turn = KEYS_RIGHT.includes(key) ? TURN : FACINGS - TURN;
     record[FACING_BYTE] = (record[FACING_BYTE] + turn) % FACINGS;
-    return { state, events: [{ kind: 'turned', facing: record[FACING_BYTE] }] };
+    return {
+      state,
+      events: [
+        { kind: 'turned', facing: record[FACING_BYTE] },
+        { kind: 'text', text: ALTER_TEXTS.order[1] },
+      ],
+    };
   }
   const direction = keyDirection(key);
   if (direction !== undefined) {
@@ -259,18 +399,20 @@ export function press(previous: MovementState, key: number, random: (most: numbe
     const state = copy(previous);
     const events: MovementEvent[] = [{ kind: 'waited' }];
     stepFollowers(state, state.active, random, events);
+    events.push(...order(state));
     return { state, events };
   }
   if (letter === KEY_NEXT) {
     const members = present(previous.records);
     if (members.length === 0) return { state: previous, events: [{ kind: 'ignored' }] };
     const after = members.find((member) => member > previous.active) ?? members[0];
-    if (after === previous.active) return { state: previous, events: [{ kind: 'next', active: after }] };
+    if (after === previous.active) return { state: previous, events: [{ kind: 'next', active: after }, ...order(previous)] };
     const state = copy(previous);
     state.records[previous.active][STATUS_BYTE] = state.records[after][STATUS_BYTE];
     state.records[after][STATUS_BYTE] = 0;
     state.trail.fill(TRAIL_UNSET);
-    return { state: { ...state, active: after }, events: [{ kind: 'next', active: after }] };
+    state.active = after;
+    return { state, events: [{ kind: 'next', active: after }, ...order(state)] };
   }
   return { state: previous, events: [{ kind: 'ignored' }] };
 }

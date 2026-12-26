@@ -1,7 +1,20 @@
 import { BLOCKING_TILES } from '../board.ts';
-import { enterSquare, squareRoutine } from '../dungeonSquares.ts';
+import type { Clock } from '../clock.ts';
+import { enterSquare, KIND_RECORD, RECORD_SIZE, squareRoutine, TYPE_TABLE } from '../dungeonSquares.ts';
 import { GRID_SIZE } from '../model.ts';
-import { pickDrawHalved, type DoorWorld, type Light } from './doors.ts';
+import {
+  ahead,
+  answerDoor,
+  beginOpen,
+  doorSquare,
+  pickDrawHalved,
+  type DoorEvent,
+  type DoorState,
+  type DoorStep,
+  type DoorWorld,
+  type Light,
+} from './doors.ts';
+import { answerTrap, beginSearch, type SearchStep, type SearchSubject } from './search.ts';
 
 export const COLUMN_BYTE = 79;
 export const ROW_BYTE = 80;
@@ -60,6 +73,40 @@ const KEY_ONE = 0x31;
 const KEYS_LEFT = [0x3c, 0x2c];
 const KEYS_RIGHT = [0x3e, 0x2e];
 const KEY_NEXT = 0x6e;
+const KEY_SEARCH = 0x65;
+const KEY_YES = 0x79;
+const KEY_NO = 0x6e;
+const KEY_CHECK = 0x63;
+const KEY_FIGHT = 0x66;
+const KEY_OPEN = 0x6f;
+const KEY_SPELL = 0x73;
+const KEY_TALK = 0x74;
+const KEYS_HELP = [0x3f, 0x2f];
+const KEY_RETURN = 0x0d;
+const SPELL_POINTS_BYTE = 0x20;
+const OPENABLE_KINDS: readonly number[] = [2, 4, 6, 7];
+const SPECIAL_TILE_FROM = 0x3b;
+const FIGHT_ROUTINE = 1;
+const FIGHT_ARGUMENT = 1;
+const HELP_PAGE = 3;
+export const HELP_LINES: readonly (readonly [string, string])[] = [
+  ['<', '<,> change facing'],
+  ['#', '# move in direction'],
+  ['a', 'A alter active status of characters'],
+  ['c', 'C check a character'],
+  ['e', 'E examine space in front of you'],
+  ['f', 'F start a fight with person in front'],
+  ['m', 'M make camp'],
+  ['n', 'N make next character active'],
+  ['o', 'O open thing you are facing'],
+  ['s', 'S cast either Foxfire or Night Vision'],
+  ['t', 'T talk to the person in front of you'],
+  ['w', 'W have Active Character wait for Party'],
+];
+export const COMMAND_TEXTS = {
+  helpFooter: 'Press Esc for the main menu,a command   letter to order or <cr> for more help.',
+  checkWho: 'Select which character (a-h) or eXit',
+} as const;
 const KEY_ALTER = 0x61;
 const KEY_ACTIVE = 0x61;
 const KEY_INDEPENDENT = 0x69;
@@ -73,7 +120,14 @@ const LOWER = 0x20;
 
 export type MovementWorld = DoorWorld;
 
-export type AlterDialog = { step: 'who' } | { step: 'status'; who: number | 'party' } | { step: 'active' };
+export type AlterDialog =
+  | { step: 'who' }
+  | { step: 'status'; who: number | 'party' }
+  | { step: 'active' }
+  | { step: 'trap'; routine: number; tile: number }
+  | { step: 'door'; door: DoorState }
+  | { step: 'check' }
+  | { step: 'sheet'; character: number };
 
 export interface MovementState {
   world: MovementWorld;
@@ -81,6 +135,8 @@ export interface MovementState {
   active: number;
   trail: Uint8Array;
   light?: Light | undefined;
+  clock?: Clock | undefined;
+  help?: number | undefined;
   dialog?: AlterDialog | undefined;
 }
 
@@ -98,6 +154,8 @@ export type MovementEvent =
   | { kind: 'text'; text: string }
   | { kind: 'next'; active: number }
   | { kind: 'waited' }
+  | { kind: 'midnight' }
+  | { kind: 'handover'; screen: 'sheet' | 'spell' | 'talk'; character: number }
   | { kind: 'routine'; routine: number; tile: number; character: number };
 
 export interface MovementStep {
@@ -130,6 +188,7 @@ function copy(state: MovementState): MovementState {
     records: state.records.map((record) => record.slice()),
     trail: state.trail.slice(),
     light: state.light ? { ...state.light, unknown: [...state.light.unknown] } : undefined,
+    clock: state.clock ? { ...state.clock } : undefined,
   };
 }
 
@@ -373,8 +432,164 @@ function alter(previous: MovementState, key: number): MovementStep {
   return done([]);
 }
 
-export function press(previous: MovementState, key: number, random: (most: number) => number): MovementStep {
+const ZERO_CLOCK: Clock = { minutes: 0, hours: 0, day: 0, epoch: 0 };
+
+function subjectOf(state: MovementState): SearchSubject {
+  state.clock ??= { ...ZERO_CLOCK };
+  return { world: state.world, records: state.records, active: state.active, light: state.light, clock: state.clock };
+}
+
+function searched(state: MovementState, subject: SearchSubject, result: SearchStep): MovementStep {
+  state.light = subject.light;
+  const character = state.active;
+  const events: MovementEvent[] = result.events.map((event: DoorEvent): MovementEvent => {
+    if (event.kind === 'routine') return { kind: 'routine', routine: event.routine, tile: event.tile, character };
+    if (event.kind === 'text') return { kind: 'text', text: event.text };
+    return { kind: 'midnight' };
+  });
+  if (result.asking) {
+    state.dialog = { step: 'trap', routine: result.asking.routine, tile: result.asking.tile };
+    return { state, events };
+  }
+  state.dialog = undefined;
+  return { state, events: [...events, ...order(state)] };
+}
+
+function searchAhead(previous: MovementState, random: (most: number) => number): MovementStep {
+  const state = copy(previous);
+  const subject = subjectOf(state);
+  const record = state.records[state.active];
+  return searched(state, subject, beginSearch(subject, record[COLUMN_BYTE], record[ROW_BYTE], record[FACING_BYTE], random));
+}
+
+function trap(previous: MovementState, key: number, random: (most: number) => number): MovementStep {
+  const dialog = previous.dialog;
+  const letter = key | LOWER;
+  if (dialog?.step !== 'trap' || (letter !== KEY_YES && letter !== KEY_NO)) return { state: previous, events: [] };
+  const state = copy(previous);
+  const subject = subjectOf(state);
+  return searched(state, subject, answerTrap(subject, dialog, letter === KEY_YES, random));
+}
+
+function available(state: MovementState, letter: string): boolean {
+  const record = state.records[state.active];
+  const [x, y] = ahead(record[COLUMN_BYTE], record[ROW_BYTE], record[FACING_BYTE]);
+  const inside = x >= 0 && y >= 0 && x < GRID_SIZE && y < GRID_SIZE;
+  if (letter === '#') return STEPS.some(([dx, dy]) => open(state, record[COLUMN_BYTE] + dx, record[ROW_BYTE] + dy));
+  if (letter === 's') return record[SPELL_POINTS_BYTE] !== 0;
+  if (letter === 'e') return inside;
+  if (letter === 'o') return inside && OPENABLE_KINDS.includes(kindAhead(state, x, y));
+  if (letter === 'f' || letter === 't') return inside && (state.world.tiles[y * GRID_SIZE + x] & TILE_MASK) >= SPECIAL_TILE_FROM;
+  return true;
+}
+
+function helpPage(state: MovementState, from: number): MovementEvent[] {
+  const lines: string[] = [];
+  let index = from;
+  while (lines.length < HELP_PAGE) {
+    if (available(state, HELP_LINES[index][0])) lines.push(HELP_LINES[index][1]);
+    index = (index + 1) % HELP_LINES.length;
+  }
+  state.help = index;
+  return [...lines, COMMAND_TEXTS.helpFooter].map((text): MovementEvent => ({ kind: 'text', text }));
+}
+
+function help(previous: MovementState, key: number): MovementStep {
+  if (key === KEY_RETURN && previous.help === undefined) return { state: previous, events: [] };
+  const state = copy(previous);
+  return { state, events: helpPage(state, key === KEY_RETURN ? (previous.help ?? 0) : 0) };
+}
+
+function check(previous: MovementState, key: number): MovementStep {
+  const dialog = previous.dialog;
+  if (!dialog) {
+    const state = copy(previous);
+    state.dialog = { step: 'check' };
+    return { state, events: [...roster(state), { kind: 'text', text: COMMAND_TEXTS.checkWho }] };
+  }
+  if (dialog.step === 'sheet') return { state: previous, events: [{ kind: 'handover', screen: 'sheet', character: dialog.character }] };
+  if ((key | LOWER) === KEY_EXIT) {
+    const state = copy(previous);
+    state.dialog = undefined;
+    return { state, events: order(state) };
+  }
+  const who = member(previous, key);
+  if (who === undefined) return { state: previous, events: [] };
+  const state = copy(previous);
+  state.dialog = { step: 'sheet', character: who };
+  return { state, events: [{ kind: 'handover', screen: 'sheet', character: who }] };
+}
+
+function kindAhead(state: MovementState, x: number, y: number): number {
+  const { world } = state;
+  const routine = world.settings[TYPE_TABLE + world.extras.layers[0][y * GRID_SIZE + x]];
+  return signedByte(world.extras.records[KIND_RECORD * RECORD_SIZE + routine]);
+}
+
+function signedByte(value: number): number {
+  return (value << 24) >> 24;
+}
+
+function beginDoor(state: MovementState, x: number, y: number): DoorStep | undefined {
+  const clock = state.clock ?? { ...ZERO_CLOCK };
+  const light = state.light ?? { word: 1, foxfire: false, unknown: [] };
+  return beginOpen(state.world, { records: state.records, active: state.active, leader: state.active, clock, light }, x, y);
+}
+
+function opened(state: MovementState, step: DoorStep): MovementStep {
+  const door = step.state;
+  state.records = door.records;
+  state.clock = door.clock;
+  if (state.light) state.light = door.light;
+  const character = state.active;
+  const events: MovementEvent[] = [];
+  for (const event of step.events) {
+    if (event.kind === 'text') events.push({ kind: 'text', text: event.text });
+    else if (event.kind === 'routine') events.push({ kind: 'routine', routine: event.routine, tile: event.tile, character });
+    else if (event.kind === 'midnight') events.push({ kind: 'midnight' });
+  }
+  if (door.asking) {
+    state.dialog = { step: 'door', door };
+    return { state, events };
+  }
+  state.dialog = undefined;
+  return { state, events: [...events, ...order(state)] };
+}
+
+function answerOpen(previous: MovementState, key: number, random: (most: number) => number): MovementStep {
+  const dialog = previous.dialog;
+  const letter = key | LOWER;
+  if (dialog?.step !== 'door' || (letter !== KEY_YES && letter !== KEY_NO)) return { state: previous, events: [] };
+  const state = copy(previous);
+  return opened(state, answerDoor(dialog.door, letter === KEY_YES, random));
+}
+
+function command(previous: MovementState, letter: number, random: (most: number) => number): MovementStep {
+  const record = previous.records[previous.active];
+  const [x, y] = ahead(record[COLUMN_BYTE], record[ROW_BYTE], record[FACING_BYTE]);
+  const ignored: MovementStep = { state: previous, events: [{ kind: 'ignored' }] };
+  if (!available(previous, String.fromCharCode(letter))) return ignored;
+  if (letter === KEY_SEARCH) return searchAhead(previous, random);
+  if (letter === KEY_OPEN) {
+    if (!doorSquare(previous.world, x, y)) return ignored;
+    const state = copy(previous);
+    const step = beginDoor(state, x, y);
+    return step ? opened(state, step) : ignored;
+  }
+  const screen = letter === KEY_SPELL ? 'spell' : letter === KEY_TALK ? 'talk' : undefined;
+  const events: MovementEvent[] = screen
+    ? [{ kind: 'handover', screen, character: previous.active }]
+    : [{ kind: 'routine', routine: FIGHT_ROUTINE, tile: FIGHT_ARGUMENT, character: previous.active }];
+  return { state: previous, events: [...events, ...order(previous)] };
+}
+
+function pressKey(previous: MovementState, key: number, random: (most: number) => number): MovementStep {
+  if (previous.dialog?.step === 'trap') return trap(previous, key, random);
+  if (previous.dialog?.step === 'door') return answerOpen(previous, key, random);
+  if (previous.dialog?.step === 'check' || previous.dialog?.step === 'sheet') return check(previous, key);
   if (previous.dialog) return alter(previous, key);
+  if (KEYS_HELP.includes(key) || key === KEY_RETURN) return help(previous, key);
+  if ((key | LOWER) === KEY_CHECK) return check(previous, key);
   if ((key | LOWER) === KEY_ALTER) return alter(previous, key);
   if (KEYS_LEFT.includes(key) || KEYS_RIGHT.includes(key)) {
     const state = copy(previous);
@@ -395,6 +610,8 @@ export function press(previous: MovementState, key: number, random: (most: numbe
     return walk(previous, direction, random);
   }
   const letter = key | LOWER;
+  if (letter === KEY_SEARCH || letter === KEY_OPEN || letter === KEY_SPELL || letter === KEY_TALK || letter === KEY_FIGHT)
+    return command(previous, letter, random);
   if (letter === KEY_WAIT) {
     const state = copy(previous);
     const events: MovementEvent[] = [{ kind: 'waited' }];
@@ -415,4 +632,12 @@ export function press(previous: MovementState, key: number, random: (most: numbe
     return { state, events: [{ kind: 'next', active: after }, ...order(state)] };
   }
   return { state: previous, events: [{ kind: 'ignored' }] };
+}
+
+export function press(previous: MovementState, key: number, random: (most: number) => number): MovementStep {
+  const step = pressKey(previous, key, random);
+  const helping = KEYS_HELP.includes(key) || key === KEY_RETURN;
+  const idle = step.events.every((event) => event.kind === 'ignored' || event.kind === 'refused');
+  if (helping || idle || step.state.help === undefined) return step;
+  return { ...step, state: { ...step.state, help: undefined } };
 }

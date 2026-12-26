@@ -89,7 +89,7 @@ The loops that run the DOS program's own code in the Interpreter (the dungeon co
 
 1. Doors and locks (`web/src/game/dungeon/doors.ts`; done, not yet wired in).
 2. Movement and turning (`web/src/game/dungeon/movement.ts`; done for parties of 1, 3 and 8 including the followers' steps, not yet wired in).
-3. Examine, search and character commands.
+3. Examine, search and character commands (`search.ts` and the command layer in `movement.ts`; done except the spell screen, the sheet pages and `T`, which are handed to the Interpreter).
 4. Stairs, exits and `save`.
 5. The 231 per-square routines (extract their scripts, or port by hand).
 6. Camp inside dungeons.
@@ -118,7 +118,33 @@ Known limits: `A` (alter status) is not modelled, so characters keep status 2 af
 
 Parity for `A` (`web/tests/dungeonCommands.test.ts`, shared helpers in `web/tests/harness/commandParity.ts`, which compares the texts exactly as well): 36 scripted dialogs (each followed by `8`, `8`, `W`) from every entrance with 1, 3 and 8 characters, and seeded random walks mixing moves, turns, `W`, `N` and dialog keys. The default run takes about 11 seconds; `WC_PARITY_FULL=1` (about 1 minute) is 2,700 scripted cases (17,475 presses) and 120 random walks (30,000 presses, 28,819 compared) with 0 mismatches. In the walks, `F`/`f` outside a dialog is the `F` command, which is not ported: the test lets the program run it and takes the state back from the program (1,181 presses in the full run); `C`, `E`, `S`, `O` and `T` are not in the key pool. `MovementState` also carries the light model (`Light` from `doors.ts`) for the visibility line.
 
-Still to do in milestone 3: `E` (the search at `0x19DEB`), `C` (character sheets and the item pages; the program prints "Select which character (a-h) or eXit" with the roster, then the sheet "Name :", "Str :" ... and the trade page "Ready, transfer, and evaluate items," / "Trade coins, Next page, or eXit"), and `S`, `F`, `O`, `T` for the square in front of the party (`O` is in `doors.ts` but not wired into the key layer). Per-square routines (milestone 5), camping inside dungeons and fights are separate milestones.
+**Examine, search and the command layer** (also in `movement.ts`, `search.ts`, `doors.ts`). `MovementState` now also carries the clock (`clock`, optional; a missing clock counts as zero) and the help page (`help`). The key layer decides availability the way the program's check at `0x1929:0x027D` does, on the square in front of the active character: `E` needs that square inside the grid; `O` also needs the kind of its routine to be 2, 4, 6 or 7 (and a door tile, as in `doors.ts`); `F` and `T` need a map tile of 59 or more there; `S` needs spell points; the rest are always available. An unavailable command is ignored.
+
+- `E`: the search (`search.ts`, details in `file-formats.md`, "The search command"). It draws as the program does, answers "Nothing is found.", calls the square's routine, or opens the trap question ("A trap is found. Will you attempt to disarm it (y/n)?", the dialog `trap`). The shared failure (5 minutes on the clock, `midnight` event, the fight draw in B and C) is `applyFailure` in `doors.ts`, which the lock failure uses as well.
+- `O`: `beginOpen` and `answerDoor` from `doors.ts` are wired in through the dialog `door` (the questions are answered with `y` or `n`; other keys are ignored).
+- `F`: the dungeon's routine 1 is called with argument 1 (a `routine` event with that tile).
+- `S` and `T`: the engine only reports that the screen opens (a `handover` event with `spell` or `talk`); the screen itself is still the Interpreter's. After the event the order prompt is printed, as the program does when the screen returns.
+- `C`: the roster with "Select which character (a-h) or eXit" (dialog `check`); `x` leaves with the order prompt; a letter of a present member is a `handover` event for the character sheet (dialog `sheet`), which the engine does not run (the sheet's item pages, the trade page and "Press any key to continue." are the Interpreter's).
+- `?` and `/`: the help, three lines per page plus the footer. The program walks a ring of 12 commands, skips the ones not available now, and `Return` shows the next page; the position lives in the command function's frame, so it survives ignored keys and ends when any command runs. `Return` with no help open is ignored. `#` is listed when some neighbouring square is open. Escape is ignored in the Interpreter, and so in the engine.
+- The shadow mode's list of keys the engine does not cover (`E`, `C`, `S`, `F`, `T`, `O`, `?`) is now out of date for the movement engine; it was not changed.
+
+Parity: `web/tests/dungeonSearch.test.ts` stands the party in front of every trap square (kinds 1 to 5) of the 12 dungeons and a sample of other squares, with seven record variants (skill and item bonus, penalty byte, night vision, zero skill) and five draw lists, and presses `E` with answers and stray keys; `web/tests/dungeonCommandLayer.test.ts` presses the help, `C`, `S`, `T`, `F` and `O` scripts in front of every special tile, door and openable square and compares the hand-overs by hooking the program's entry points for `S` (`0x1A358`) and `T` (`0x1A3FF`). The check helper now compares the clock and the light word after every key. Both files also run seeded random walks over every command.
+
+Still not ported: the spell screen of `S` ("Foxfire, Night Vision or eXit", described in `file-formats.md`), the character sheet and its item and trade pages, `T`, Escape's main menu, and `M` (camp, milestone 6). The `F`, `O` and trap routines are the per-square routines of milestone 5. `O` runs with the crowbar flag from the data slots absent, and the midnight effect on record byte `0x21` is still unknown.
+
+## Shadow mode
+
+While the Interpreter plays a dungeon in Explore, the ported movement engine runs beside it and the page shows where the two disagree, so real play produces parity evidence. The play itself is unchanged: the keys go to `DungeonLoop` as before, and the engine's result is only compared, never shown as the game.
+
+The code is `web/src/ui/dungeonShadow.ts` (pure helpers and the `Shadow` class) and a few lines in `viewer.ts`: the random source handed to `DungeonLoop` is wrapped so that each draw's largest value and result are recorded, `shadow.begin(key)` runs before the key and `shadow.finish(snapshot)` after it. The "Check the engine alongside" box (default on) shows `Engine check: N keys compared, M differences` and the first 20 differences below the messages; switching it off and on again starts from a fresh resync.
+
+For each key the engine is built from the program's own state just before the key (`frameOf` reads the active character, every record, the map flags, the area bytes, the 900-byte follower buffer, the clock and the light bytes from the Interpreter's memory), is pressed with the same key and the program's recorded draws replayed in order, and is compared with the program's state after the key: the active character, each character's column, row, facing, life, status and in-use bytes, the map flags, the first 160 area bytes, the follower buffer, the clock (a move or turn does not change it), the texts printed (control characters dropped, whitespace folded) and the largest value of each draw asked.
+
+What is not compared, and then resynced from the program after the key: the keys the engine does not cover (`E`, `C`, `S`, `F`, `T`, `O`, `M`, `?`, Escape, the battle keys and anything typed at a prompt the engine does not know); a key whose move calls a per-square routine (the engine reports a `routine` event, the Interpreter runs the routine for real); a key during which a fight, the camp, a save, a leave or a dungeon change happens; and the first key of a visit (the program sets up its light when it prints the first order prompt, so the state before that key is not yet the state the engine models). The engine takes a key only after the program has printed the order prompt (`? for help)`) or while the `A` dialog is open.
+
+A failure inside the check is caught and shown as a difference of the class `shadow error`; after three of them the check stops for the rest of the visit.
+
+Tests: `web/tests/dungeonShadow.test.ts` (helpers on fake frames, and, with the DOS files, scripted keys in the first dungeon with 1, 3 and 8 characters, uncovered keys, and a deliberately corrupted engine state that must be reported). The browser page itself (checkbox, status line, log) has not been run in a browser.
 
 ## Reading the DOS program
 

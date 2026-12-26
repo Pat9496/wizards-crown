@@ -151,20 +151,29 @@ function next(state: DoorState, from: DoorQuestion, events: DoorEvent[]): DoorSt
   return ask(state, 'force', events);
 }
 
-function failure(state: DoorState, events: DoorEvent[], random: (most: number) => number): DoorStep {
-  events.push({ kind: 'text', text: DOOR_TEXTS.fails });
-  const clock = state.clock;
+export function applyFailure(
+  world: DoorWorld,
+  clock: Clock,
+  light: Light,
+  tile: number,
+  events: DoorEvent[],
+  random: (most: number) => number,
+): Light {
   const before = clock.hours * MINUTES_PER_HOUR + clock.minutes;
   addMinutes(clock, FAILURE_MINUTES);
   if (before + FAILURE_MINUTES >= HOURS_PER_DAY * MINUTES_PER_HOUR) events.push({ kind: 'midnight' });
-  const dungeon = state.world.dungeon;
-  if (dungeon === DUNGEON_B || dungeon === DUNGEON_C) {
-    if (dungeon === DUNGEON_B) state.light = { ...state.light, word: clock.hours < NIGHT_FROM ? 1 : 0 };
-    const drawn = random(FIGHT_DRAW);
-    const draw = state.light.word === 0 ? drawn >> 1 : drawn;
-    if (draw < state.world.settings[FIGHT_LIMIT_AT])
-      events.push({ kind: 'routine', routine: FAILURE_FIGHT_ROUTINE, tile: state.square.tile });
-  }
+  const dungeon = world.dungeon;
+  if (dungeon !== DUNGEON_B && dungeon !== DUNGEON_C) return light;
+  const lit = dungeon === DUNGEON_B ? { ...light, word: clock.hours < NIGHT_FROM ? 1 : 0 } : light;
+  const drawn = random(FIGHT_DRAW);
+  const draw = lit.word === 0 ? drawn >> 1 : drawn;
+  if (draw < world.settings[FIGHT_LIMIT_AT]) events.push({ kind: 'routine', routine: FAILURE_FIGHT_ROUTINE, tile });
+  return lit;
+}
+
+function failure(state: DoorState, events: DoorEvent[], random: (most: number) => number): DoorStep {
+  events.push({ kind: 'text', text: DOOR_TEXTS.fails });
+  state.light = applyFailure(state.world, state.clock, state.light, state.square.tile, events, random);
   return { state: { ...state, asking: undefined }, events };
 }
 

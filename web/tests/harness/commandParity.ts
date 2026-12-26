@@ -1,3 +1,4 @@
+import type { Clock } from '../../src/game/clock.ts';
 import type { GameData } from '../../src/game/model.ts';
 import type { FileSource } from '../../src/game/dosEnvironment.ts';
 import {
@@ -43,6 +44,10 @@ export function engineTexts(events: MovementEvent[]): string[] {
   return events.flatMap((event) => (event.kind === 'text' ? [event.text.trim()] : []));
 }
 
+export function clockOf(frame: WalkFrame): Clock {
+  return { minutes: frame.clock[0], hours: frame.clock[1], day: frame.clock[2], epoch: frame.clock[3] };
+}
+
 export function worldOf(data: GameData, oracle: WalkOracle, letter: number, frame: WalkFrame): MovementState {
   return {
     world: {
@@ -55,6 +60,7 @@ export function worldOf(data: GameData, oracle: WalkOracle, letter: number, fram
     active: frame.active,
     trail: frame.trail.slice(),
     light: { word: frame.light.word, foxfire: frame.light.foxfire, unknown: [...frame.light.unknown] },
+    clock: clockOf(frame),
     dialog: undefined,
   };
 }
@@ -93,7 +99,12 @@ export function check(
       `trail at ${at} engine ${step.state.trail[at]} oracle ${after.trail[at]} before ${before.trail.slice(0, 6).join(',')} engine ${step.state.trail.slice(0, 6).join(',')} oracle ${after.trail.slice(0, 6).join(',')}`,
     );
   }
-  if (!same(after.clock, before.clock)) problems.push(`clock oracle ${text(before.clock)} to ${text(after.clock)}`);
+  const expected = step.state.clock
+    ? [step.state.clock.minutes, step.state.clock.hours, step.state.clock.day, step.state.clock.epoch]
+    : before.clock;
+  if (!same(after.clock, expected)) problems.push(`clock engine ${text(expected)} oracle ${text(before.clock)} to ${text(after.clock)}`);
+  if (step.state.light && step.state.light.word !== after.light.word)
+    problems.push(`light engine ${step.state.light.word} oracle ${after.light.word}`);
   const routines = step.events.flatMap((event) => (event.kind === 'routine' ? [oracle.canon[event.routine]] : []));
   if (!same(routines, after.routines)) problems.push(`routines engine ${text(routines)} oracle ${text(after.routines)}`);
   const mine = engineTexts(step.events);
@@ -111,6 +122,7 @@ export function check(
       active: after.active,
       trail: after.trail.slice(),
       light: { word: after.light.word, foxfire: after.light.foxfire, unknown: [...after.light.unknown] },
+      clock: clockOf(after),
     },
   ];
 }

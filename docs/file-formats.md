@@ -384,6 +384,19 @@ dungeon; the common code only walks and fights. The engine does not yet read the
   called (a kind 5 square calls it with the routine number as the argument; the rest with 0). So kinds 1 to 5 are squares that
   can be found by searching, which fits kinds 1 and 8 being triggers that fire on stepping.
 
+  Details found with the harness and ported in `web/src/game/dungeon/search.ts`. The square searched is the one in front of the
+  active character (the availability check at `0x1929:0x027D` leaves its coordinates in `DS:0x78E4` and `DS:0x78E6`), and the
+  command is ignored when that square is outside the 30 by 30 grid. The character's value is the larger of record byte `0x17`
+  and the skill at record byte `0x41` (readied items add the amount in their slot byte 5 when slot byte 4 is 16, capped at 255;
+  record byte `0x21` is then taken off, down to 0), halved by the same dark test as the lock draw. `random(value)` is drawn
+  first, always, even when the value is 0. With the settings byte at `0x20` plus the square's type as the threshold: a threshold
+  above the draw gives the plain answer for kind 5, otherwise `random(value)` and `random(threshold)` are drawn and the routine
+  runs with argument 0 when the first is below the second; a threshold at or below the draw calls a kind 5 routine with the
+  square's type as the argument, and for the other kinds asks "A trap is found. Will you attempt to disarm it (y/n)?": yes calls
+  the routine with argument 1, no clears the threshold byte and counts as a failure. The plain answer and a refused trap are
+  failures: the clock moves 5 minutes and, in dungeons B and C, the fight draw of a failed lock runs (`applyFailure` in
+  `doors.ts`). After every outcome the order prompt is printed again.
+
 - **What a square routine looks like** (dungeon A's routine 3, `0x1AAC8`, as an example). It is ordinary compiled code that
   calls shared helpers rather than a data script: `0x17F6:0x01A4` shows message number `n` of the dungeon's text list (`0x17F6:0x0207`
   shows a message by pointer), `0x0FB6:0x0141` draws a random number, `0x0FB6:0x04F1` with the keys `0x6E` and `0x79` asks for
@@ -994,7 +1007,7 @@ What each key does, seen from the entrance of dungeon A (square 2, 14, facing 2 
 | `5`, `0` and any move that is refused | Ignored; the loop waits for another key. A move onto an open square was refused in many places; see "All twelve dungeons". |
 | `A` | "Alter who's status" with the party list; a chosen character asks "Active, Independent or Following?". |
 | `C` | "Select which character (a-h) or eXit" with the party list. A letter shows the character's sheet ("Name :", strength, dexterity, intelligence, life, experience, the coins, "Item name" and "Readied Size" with the items, then "Ready, transfer, and evaluate items, Trade coins, Next page, or eXit"); `x` returns to the prompt. |
-| `E` | Clears the window and prints "Nothing is found." (the search command, `0x19DEB`; the drawn random value was 0 here). |
+| `E` | The search command (`0x19DEB`); on most squares it prints "Nothing is found." and takes 5 minutes from the clock; see "The search command" above. |
 | `F`, `O`, `T` | Ignored unless the square in front of the party is the right kind; see "What the fight, open, talk and cast commands do" below. |
 | `S` | Ignored for characters without spells; for the character that has them (`h`, Soul Wind) it clears the window and shows "Foxfire, Night Vision or eXit". `x` returns to the prompt; `f` (Foxfire) and `n` (Night Vision) return to the prompt with the active character's name line and show no message, but each takes 1 from the caster's record byte 32 (5 to 4 for Soul Wind), and a dark dungeon's "Visibility: poor" on the view then reads "Visibility: good" (dungeons C and D tried). Foxfire sets `DS:0x8BCA` to 1; Night Vision sets the caster's record byte 48 to 1 (`DS:0x7295` for the eighth character). Capital `F` and `N` do the same. What the two effects do beyond the visibility text, and how long they last were not examined. Byte 32 is the spell points: Soul Wind has 5 at the start and each Foxfire, Night Vision or unlock at a door takes 1. |
 | `M` | Calls the camp hook (`0x15CE:0x0006`) and then asks "Who will be active" again. With that hook taken out of `cpu.hooks` (`HOOK_ADDRESSES.afterBattle`) the program's own camp menu runs: the party list, then "Pray for healing", "Heal a character", "Check a character", "View captured items", "Unpoison a character", "Show party health", "Move money around" and "eXit Camp"; `x` asks "Do you really want to leave ? (y/n)" and a yes returns to "Who will be active" in the same dungeon, so this is leaving the camp, not the dungeon. |

@@ -1,3 +1,6 @@
+import type { Environment } from './screens.ts';
+import { callVideo, chooseLeader, fightResult, reloadLevel, renameLevelFiles, setVideoMode } from './screens.ts';
+
 export interface DataSegment {
   read(offset: number, width: 1 | 2): number;
   write(offset: number, width: 1 | 2, value: number): void;
@@ -456,7 +459,7 @@ export function payAmount(ds: DataSegment, who: number, top: number, amount: num
   return 0;
 }
 
-export const ENGINE_LIBRARY: Record<string, (ds: DataSegment, args: readonly number[]) => number> = {
+export const ENGINE_LIBRARY: Record<string, (env: Environment, args: readonly number[]) => number> = {
   lib_00790: (ds) => removeObject(ds),
   lib_009d5: (ds) => stepCursor(ds),
   lib_00743: (ds) => placeObject(ds),
@@ -467,5 +470,11 @@ export const ENGINE_LIBRARY: Record<string, (ds: DataSegment, args: readonly num
   lib_01410: (ds, args) => fillBytes(ds, args[0], args[1], args[2]),
   lib_01154: (ds) => centerView(ds),
   lib_01276: () => 0,
+  lib_01c30: (env, args) => fightResult(env, args[0]),
+  lib_10355: (env) => chooseLeader(env),
+  lib_189bd: () => reloadLevel(),
+  lib_18cdc: (env) => renameLevelFiles(env),
+  lib_066ec: (env, args) => callVideo(env, args[0]),
+  lib_06196: (env, args) => setVideoMode(env, args[0]),
   lib_193ec: (ds, args) => payAmount(ds, args[0], args[1], args[2]),
 };

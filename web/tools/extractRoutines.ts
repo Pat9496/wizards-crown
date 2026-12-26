@@ -38,6 +38,8 @@ const LIBRARY = new Map<number, LibraryName>([
 
 const HOOKED = new Set<number>(Object.values(HOOK_ADDRESSES));
 
+const PROVIDED = new Set<number>([0x1c30, 0x10355, 0x189bd, 0x18cdc, 0x66ec, 0x6196]);
+
 export class Unsupported extends Error {}
 
 const fail = (reason: string): never => {
@@ -449,6 +451,9 @@ class Lifter {
       if (HOOKED.has(physical)) {
         fn = `lib_${hex(physical)}`;
         this.context.opaque.set(fn, 'hooked in the interpreter');
+      } else if (PROVIDED.has(physical)) {
+        fn = `lib_${hex(physical)}`;
+        this.context.opaque.set(fn, 'provided by the engine');
       } else {
         try {
           callee = this.context.liftFunction(physical, segmentBase, isFar, this.depth + 1);

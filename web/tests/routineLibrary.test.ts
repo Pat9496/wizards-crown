@@ -17,6 +17,20 @@ import {
   stepCursor,
   type DataSegment,
 } from '../src/game/dungeon/routines/library.ts';
+import {
+  callVideo,
+  chooseLeader,
+  chooseMember,
+  clearWindow,
+  fightResult,
+  listParty,
+  reloadLevel,
+  renameLevelFiles,
+  setVideoMode,
+  ScriptError,
+  type Environment,
+} from '../src/game/dungeon/routines/screens.ts';
+import type { Event } from '../src/game/dungeonMachine.ts';
 
 const DS = 0x2225;
 const DS_BASE = DS * 16;
@@ -61,9 +75,38 @@ function view(memory: Uint8Array): DataSegment {
   };
 }
 
-function firstDifference(a: Uint8Array, b: Uint8Array): number {
-  for (let k = 0; k < SEGMENT_SIZE; k++) if (a[DS_BASE + k] !== b[DS_BASE + k]) return k;
+function firstDifference(a: Uint8Array, b: Uint8Array, ignore: readonly number[] = []): number {
+  for (let k = 0; k < SEGMENT_SIZE; k++) if (!ignore.includes(k) && a[DS_BASE + k] !== b[DS_BASE + k]) return k;
   return -1;
+}
+
+const READ_KEY = 0x6724;
+const VIDEO_MODE = 0x20d8;
+const WINDOW_ROW = 0x73be;
+const WINDOW_COLUMN = 0x73c0;
+const PARTY_MODE = 0x6df2;
+const DUNGEON_SELECTOR = 0x7311;
+const SQUARE_FLAGS = 0x7c83;
+const DOS_FLAGS = 0x6d0b;
+const LETTERS = 'abcdefghABCDEFGHxXpPz1239 '.split('').map((c) => c.charCodeAt(0));
+const TAIL_KEYS = 40;
+
+function keyStream(seed: number, tail: readonly number[]): () => number {
+  const next = sequence(seed * 31 + 7);
+  let count = 0;
+  return () => {
+    const at = count++;
+    return at < TAIL_KEYS ? LETTERS[next() % LETTERS.length] : tail[(at - TAIL_KEYS) % tail.length];
+  };
+}
+
+function environment(memory: Uint8Array, events: Event[], keys: () => number): Environment {
+  return Object.assign(view(memory), {
+    emit: (event: Event) => {
+      events.push(event);
+    },
+    key: () => keys() & 0xff,
+  });
 }
 
 describe('square routine library against the DOS program', () => {
@@ -165,6 +208,196 @@ describe('square routine library against the DOS program', () => {
     }
     return mismatches;
   };
+
+  const arrangeParty = (m: DungeonMachine, next: () => number): void => {
+    const ds = view(m.cpu.memory);
+    for (let c = 0; c < 8; c++) {
+      const roll = next();
+      ds.write(PARTY_BASE + c * RECORD_SIZE + 0x1f, 1, [0, 1, 1, 2, 3, 5][roll % 6]);
+      ds.write(PARTY_BASE + c * RECORD_SIZE + 0x2c, 1, (roll >> 8) % 4);
+      ds.write(SQUARE_FLAGS + c * 0x32, 1, (roll >> 12) % 3);
+    }
+    ds.write(PARTY_MODE, 1, 2 + (next() % 3));
+    ds.write(DUNGEON_SELECTOR, 1, next() % 3);
+    ds.write(VIDEO_MODE, 2, [0xffff, 0x48, 0x81, 1, 2, 3, 4, 0x84][next() % 8]);
+    ds.write(WINDOW_ROW, 2, next() % 30);
+    ds.write(WINDOW_COLUMN, 2, 0x20 + (next() % 12));
+    ds.write(DOS_FLAGS, 1, next() & 0xfd);
+  };
+
+  const checkScreen = (
+    name: string,
+    segment: number,
+    address: number,
+    args: () => number[],
+    run: (env: Environment) => number,
+    prepare: (m: DungeonMachine, n: () => number) => void,
+    tail: readonly number[],
+    ignore: readonly number[] = [],
+    compareResult = true,
+  ) => {
+    const mismatches: string[] = [];
+    const base = build(0);
+    base.placeParty();
+    const snapshot = base.cpu.memory.slice();
+    for (let trial = 0; trial < TRIALS; trial++) {
+      const next = sequence(trial + 1);
+      base.cpu.memory.set(snapshot);
+      base.events.length = 0;
+      arrangeParty(base, next);
+      prepare(base, next);
+      const interpreted = keyStream(trial + 1, tail);
+      base.cpu.hooks.set(READ_KEY, (c) => {
+        c.r[0] = interpreted() & 0xff;
+      });
+      const copy = base.cpu.memory.slice();
+      const expected = callFar(base.cpu, segment, address, args());
+      const events: Event[] = [];
+      const actual = run(environment(copy, events, keyStream(trial + 1, tail)));
+      const differs = firstDifference(base.cpu.memory, copy, ignore);
+      if (differs >= 0) mismatches.push(`${name} trial ${trial}: memory differs at 0x${differs.toString(16)}`);
+      else if (compareResult && actual !== expected) mismatches.push(`${name} trial ${trial}: returned ${actual} against ${expected}`);
+      else if (JSON.stringify(events) !== JSON.stringify(base.events)) mismatches.push(`${name} trial ${trial}: events differ`);
+      if (mismatches.length >= 5) break;
+    }
+    return mismatches;
+  };
+
+  it('lists the party and chooses a character like the program', () => {
+    if (!dos) return;
+    let skip = 0;
+    let flag = 0;
+    let who = 0;
+    let text = 0;
+    let wanted = 0;
+    const listed = checkScreen(
+      'list',
+      0x3a8,
+      0x469,
+      () => [skip, flag],
+      (env) => listParty(env, skip, flag),
+      (_m, next) => {
+        skip = next() % 10;
+        flag = [0, 1, 1, 2, 3, 5][next() % 6];
+      },
+      [0x78],
+    );
+    const chosen = checkScreen(
+      'choose',
+      0x3a8,
+      0x384,
+      () => [who, text, wanted],
+      (env) => chooseMember(env, who, text, wanted),
+      (_m, next) => {
+        who = [8, 0, 3, 7, 0x0f, 0xff, 12][next() % 7];
+        text = next() % 2 === 0 ? 0 : 0x36b6;
+        wanted = [0, 1, 1, 2, 3, 5][next() % 6];
+      },
+      [0x78],
+    );
+    expect([...listed, ...chosen]).toEqual([]);
+  }, 300_000);
+
+  it('runs the leader screen like the program, apart from the stale window argument', () => {
+    if (!dos) return;
+    const mismatches = checkScreen(
+      'leader',
+      0x0fb6,
+      0x07f5,
+      () => [],
+      chooseLeader,
+      (m, next) => {
+        const ds = view(m.cpu.memory);
+        const one = next() % 8;
+        ds.write(PARTY_BASE + one * RECORD_SIZE + 0x1f, 1, 1);
+        ds.write(0x6dea, 1, next() & 0xff);
+        ds.write(0x6deb, 1, next() & 0xff);
+      },
+      [0x61, 0x35, 0x62, 0x37, 0x63, 0x31, 0x64, 0x39, 0x65, 0x32, 0x66, 0x33, 0x67, 0x34, 0x68, 0x36],
+      [VIDEO_MODE, VIDEO_MODE + 1],
+    );
+    expect(mismatches).toEqual([]);
+  }, 300_000);
+
+  it('clears the window, sets the mode and calls the video interrupt like the program', () => {
+    if (!dos) return;
+    let value = 0;
+    let more = 0;
+    const cleared = checkScreen(
+      'window',
+      0x0594,
+      0x0824,
+      () => [value],
+      (env) => clearWindow(env, value),
+      (_m, next) => {
+        value = next() % 0x600;
+      },
+      [0x78],
+    );
+    const moded = checkScreen(
+      'mode',
+      0x0594,
+      0x0856,
+      () => [value],
+      (env) => setVideoMode(env, value),
+      (_m, next) => {
+        value = [0, 1, 2, 3, 4, 5, 0x81, 0x82, 0x83, 0x84, 0x48, 0xffff, next() % 0x600][next() % 13];
+      },
+      [0x78],
+    );
+    const called = checkScreen(
+      'video',
+      0x066e,
+      0x000c,
+      () => [value, more, 0, 0],
+      (env) => callVideo(env, value),
+      (_m, next) => {
+        value = next() % 0x10000;
+        more = next() % 0x10000;
+      },
+      [0x78],
+    );
+    expect([...cleared, ...moded, ...called]).toEqual([]);
+  }, 300_000);
+
+  it('renames the level files and reports no fight result like the program, whatever it leaves in ax', () => {
+    if (!dos) return;
+    let pointer = 0;
+    const renamed = checkScreen(
+      'rename',
+      0x1893,
+      0x03ac,
+      () => [],
+      renameLevelFiles,
+      () => undefined,
+      [0x78],
+    );
+    const none = checkScreen(
+      'result',
+      0x0177,
+      0x04c0,
+      () => [pointer],
+      (env) => fightResult(env, pointer),
+      (m, next) => {
+        pointer = 0x9000 + (next() % 0x100);
+        view(m.cpu.memory).write(pointer, 1, 0);
+      },
+      [0x78],
+      [],
+      false,
+    );
+    expect([...renamed, ...none]).toEqual([]);
+  }, 300_000);
+
+  it('leaves fight results and level reloads to the host', () => {
+    const events: Event[] = [];
+    const memory = new Uint8Array(DS_BASE + SEGMENT_SIZE);
+    const env = environment(memory, events, () => 0);
+    memory[DS_BASE + 0x9000] = 2;
+    expect(() => fightResult(env, 0x9000)).toThrow(ScriptError);
+    expect(() => reloadLevel()).toThrow(ScriptError);
+    expect(events).toEqual([]);
+  });
 
   it('removes objects like the program', () => {
     if (!dos) return;

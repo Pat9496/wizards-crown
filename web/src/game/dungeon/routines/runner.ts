@@ -1,10 +1,9 @@
 import type { Event } from '../../dungeonMachine.ts';
 import { ENGINE_LIBRARY, heapFree } from './library.ts';
+import { emitText, ScriptError, type Environment } from './screens.ts';
 import { LIBRARY_NAMES, type Expr, type Script, type Stmt } from './script.ts';
 
 const MASK = 0xffff;
-const MESSAGE_BASE = 0xb000;
-const MESSAGE_LIMIT = 60;
 const GROUP_SLOTS = 4;
 const BATTLE_RESULT = 0x82ca;
 const KEYBOARD = 0x16;
@@ -20,7 +19,7 @@ export interface Host {
   key(): number;
 }
 
-export class ScriptError extends Error {}
+export { ScriptError };
 
 type Flow = { r: number } | { c: number } | { h: true } | undefined;
 
@@ -36,7 +35,7 @@ export function libraryProvides(name: string): boolean {
   return (LIBRARY_NAMES as readonly string[]).includes(name) || name in ENGINE_LIBRARY;
 }
 
-export class Runner {
+export class Runner implements Environment {
   private steps = 0;
   halted = false;
   readonly calls = new Map<string, number>();
@@ -45,6 +44,14 @@ export class Runner {
     private readonly script: Script,
     private readonly host: Host,
   ) {}
+
+  emit(event: Event): void {
+    this.host.events.push(event);
+  }
+
+  key(): number {
+    return this.host.key() & 0xff;
+  }
 
   read(offset: number, width: 1 | 2): number {
     const at = this.host.base + (offset & MASK);
@@ -203,21 +210,9 @@ export class Runner {
       case 'message':
         host.events.push({ kind: 'message', index: a[0] });
         return 0;
-      case 'message_text': {
-        const pointer = a[0];
-        if (pointer > MESSAGE_BASE && pointer <= MESSAGE_BASE + MESSAGE_LIMIT) {
-          host.events.push({ kind: 'message', index: pointer - MESSAGE_BASE });
-          return 0;
-        }
-        let text = '';
-        for (let at = pointer, n = 0; n < 500; at++, n++) {
-          const byte = this.read(at, 1) & 0x7f;
-          if (byte === 0) break;
-          text += String.fromCharCode(byte);
-        }
-        host.events.push({ kind: 'text', text });
+      case 'message_text':
+        emitText(this, a[0]);
         return 0;
-      }
       case 'message_pair':
         host.events.push({ kind: 'message', index: a[0] }, { kind: 'message', index: a[0] + 1 });
         return 0;

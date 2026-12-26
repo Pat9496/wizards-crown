@@ -263,3 +263,172 @@ export function runOracle(data: GameData, files: FileSource, site: DoorSite, sce
     canon: canonicalRoutines(loop),
   };
 }
+
+export interface WalkSetup {
+  letter: number;
+  column: number;
+  row: number;
+  facing: number;
+  party: number;
+}
+
+export interface WalkFrame {
+  active: number;
+  column: number;
+  row: number;
+  facing: number;
+  life: number;
+  clock: number[];
+  tiles: Uint8Array;
+  settings: Uint8Array;
+  occupied: number[];
+  records: Uint8Array[];
+  texts: string[];
+  routines: number[];
+  asked: number[];
+}
+
+export interface WalkOracle {
+  loop: DungeonLoop;
+  canon: number[];
+  frame(): WalkFrame;
+  press(key: number, draws?: number[]): WalkFrame;
+  restorer(): () => void;
+}
+
+const COLUMN_AT = 79;
+const ROW_AT = 80;
+const FACING_AT = 81;
+const LIFE_AT = 0x19;
+const AREA_BYTES = 160;
+const OCCUPIED = 0x80;
+const CPU_FIELDS = ['ip', 'flags', 'halted', 'waiting', 'steps', 'prefixSegment', 'repeat', 'instructionStart'];
+const LOOP_FIELDS = ['stage', 'started', 'seen', 'returned'];
+
+interface CpuInside {
+  memory: Uint8Array;
+  r: Uint16Array;
+  s: Uint16Array;
+}
+
+interface LoopInside {
+  keys: number[];
+  call: object | undefined;
+}
+
+interface MachineInside {
+  events: unknown[];
+  clock: number;
+  keyCount: number;
+}
+
+export function captureLoop(loop: DungeonLoop): () => void {
+  const cpu = loop.machine.cpu as unknown as CpuInside;
+  const cpuFields = cpu as unknown as Record<string, unknown>;
+  const memory = cpu.memory.slice();
+  const registers = cpu.r.slice();
+  const segments = cpu.s.slice();
+  const fields: Record<string, unknown> = {};
+  for (const name of CPU_FIELDS) fields[name] = cpuFields[name];
+  const inner = loop as unknown as LoopInside;
+  const innerFields = loop as unknown as Record<string, unknown>;
+  const loopFields: Record<string, unknown> = {};
+  for (const name of LOOP_FIELDS) loopFields[name] = innerFields[name];
+  const keys = [...inner.keys];
+  const call = inner.call ? { ...inner.call } : undefined;
+  const machine = loop.machine as unknown as MachineInside;
+  const events = [...machine.events];
+  const clock = machine.clock;
+  const keyCount = machine.keyCount;
+  return () => {
+    cpu.memory.set(memory);
+    cpu.r.set(registers);
+    cpu.s.set(segments);
+    Object.assign(cpuFields, fields);
+    Object.assign(innerFields, loopFields);
+    inner.keys.splice(0, inner.keys.length, ...keys);
+    inner.call = call ? { ...call } : undefined;
+    machine.events.splice(0, machine.events.length, ...events);
+    machine.clock = clock;
+    machine.keyCount = keyCount;
+  };
+}
+
+export function buildWalk(data: GameData, files: FileSource, setup: WalkSetup): WalkOracle {
+  const start = data.startParty.dos!;
+  const letter = String.fromCharCode(97 + setup.letter);
+  let draws: number[] = [];
+  let next = 0;
+  let asked: number[] = [];
+  const loop = new DungeonLoop({
+    exe: files.read('wc.exe'),
+    letter: setup.letter,
+    map: files.read(`dmap${letter}.src`).slice(0, GRID_SIZE * GRID_SIZE),
+    extras: files.read(`hardata${letter}.src`),
+    settings: files.read(setup.letter === 0 ? 'ddata.src' : `ddat${letter}.src`),
+    records: start.characters.slice(0, setup.party).map((character) => character.record.slice()),
+    header: start.header,
+    random: (most) => {
+      asked.push(most);
+      return Math.min(draws[next++] ?? 0, most);
+    },
+    files,
+    entry: { columns: [setup.column], rows: [setup.row], facing: [setup.facing] },
+  });
+  const cpu = loop.machine.cpu;
+  loop.start();
+  loop.press(KEY_A);
+  loop.snapshot();
+  const routines: number[] = [];
+  const entries = new Map<number, number>();
+  for (let routine = 0; routine < ROUTINES; routine++) {
+    const { segment, offset } = loop.machine.handler(routine);
+    const at = cpu.physical(segment, offset);
+    if (!entries.has(at)) entries.set(at, routine);
+  }
+  for (const [at, routine] of entries)
+    cpu.hooks.set(at, () => {
+      routines.push(routine);
+    });
+  const frame = (texts: string[] = []): WalkFrame => {
+    const active = cpu.read8(SEGMENT, 0x6deb);
+    const record = loop.machine.record(active);
+    const map = loop.machine.map();
+    const occupied: number[] = [];
+    const tiles = new Uint8Array(map.length);
+    map.forEach((value, cell) => {
+      tiles[cell] = value & 0x7f;
+      if ((value & OCCUPIED) !== 0 && cell !== record[ROW_AT] * GRID_SIZE + record[COLUMN_AT]) occupied.push(cell);
+    });
+    return {
+      active,
+      column: record[COLUMN_AT],
+      row: record[ROW_AT],
+      facing: record[FACING_AT],
+      life: record[LIFE_AT],
+      clock: [0, 1, 2, 3].map((k) => cpu.read8(SEGMENT, CLOCK_AT + k)),
+      tiles,
+      settings: loop.settings().slice(0, AREA_BYTES),
+      occupied,
+      records: start.characters.slice(0, setup.party).map((_, k) => loop.machine.record(k)),
+      texts,
+      routines: [...routines],
+      asked: [...asked],
+    };
+  };
+  return {
+    loop,
+    canon: canonicalRoutines(loop),
+    frame: () => frame(),
+    press: (key, list = []) => {
+      draws = list;
+      next = 0;
+      asked = [];
+      routines.length = 0;
+      loop.snapshot();
+      loop.press(key);
+      return frame(clean(loop.snapshot()));
+    },
+    restorer: () => captureLoop(loop),
+  };
+}

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { findImages } from '../src/data/files.ts';
 import { loadGameData } from '../src/data/load.ts';
 import { DungeonMachine } from '../src/game/dungeonMachine.ts';
+import { CpuError } from '../src/game/cpu86.ts';
 import { callFar } from '../src/game/dosMachine.ts';
 import {
   centerView,
@@ -30,6 +31,7 @@ import {
   ScriptError,
   type Environment,
 } from '../src/game/dungeon/routines/screens.ts';
+import { canSee, listSeen } from '../src/game/dungeon/routines/sight.ts';
 import type { Event } from '../src/game/dungeonMachine.ts';
 
 const DS = 0x2225;
@@ -597,6 +599,114 @@ describe('square routine library against the DOS program', () => {
       },
     );
     expect(mismatches).toEqual([]);
+  }, 300_000);
+
+  const arrangeSight = (m: DungeonMachine, next: () => number): void => {
+    const ds = view(m.cpu.memory);
+    scatter(m, next, next() % 3 === 0);
+    const groups = ds.read(GROUP_COUNT, 2);
+    const sizeOf = (g: number): number => ds.read(GROUP_SIZES + g, 1);
+    const observerGroup = next() % groups;
+    const targetGroup = next() % groups;
+    ds.write(0x7b14, 2, observerGroup);
+    ds.write(0x7b10, 2, next() % 7 === 0 ? 0xff : next() % (sizeOf(observerGroup) || 1));
+    ds.write(0x7b16, 2, targetGroup);
+    ds.write(0x7b12, 2, next() % (sizeOf(targetGroup) || 1));
+    ds.write(CURSOR_X, 2, 4 + (next() % 30));
+    ds.write(CURSOR_Y, 2, 4 + (next() % 30));
+    ds.write(0x78d8, 2, next() % 4);
+    ds.write(0x7b4e, 2, [1, 2, 3, 5, 8, 0x10, 0x20, 0x7f, 0x80, 0x90][next() % 10]);
+    ds.write(0x7b26, 2, next() % 0x100);
+    ds.write(0x7b46, 2, next() % 8 === 0 ? next() % 0x200 : next() % 8);
+    ds.write(0x7b48, 2, [0, 1, 2, 0x40, 0x7e, 0x7f, 0x80][next() % 7]);
+    ds.write(0x7b92, 2, next() % 0x100);
+    for (let k = 0; k < 8; k++) ds.write(0x220e + k, 1, next() % 3 === 0 ? 0 : next() & 0x3f);
+    for (let k = 0x19; k < 0x40; k++) ds.write(0x2272 + k, 1, next() % 3 === 0 ? 1 : 0);
+    const tiles = ds.read(0x7b7a, 2);
+    for (let k = 0; k < 0x80; k++) {
+      ds.write(tiles + 4 * k + 1, 1, next() % 0x30);
+      ds.write(tiles + 4 * k + 2, 1, next() % 0x20);
+    }
+  };
+
+  const checkSight = (
+    name: string,
+    address: number,
+    run: (ds: DataSegment) => number,
+    compareResult: boolean,
+  ): { mismatches: string[]; faults: number; found: number; blocked: number; clear: number } => {
+    const mismatches: string[] = [];
+    let faults = 0;
+    let found = 0;
+    let blocked = 0;
+    let clear = 0;
+    const base = build(0);
+    base.placeParty();
+    const snapshot = base.cpu.memory.slice();
+    for (let trial = 0; trial < TRIALS; trial++) {
+      const next = sequence(trial + 1);
+      base.cpu.memory.set(snapshot);
+      arrangeSight(base, next);
+      const copy = base.cpu.memory.slice();
+      base.cpu.s[0] = DS;
+      base.cpu.flags &= ~0x400;
+      let expected = 0;
+      let interpreted = true;
+      let reason = '';
+      try {
+        expected = callFar(base.cpu, 0, address, [], 200_000_000);
+      } catch (error) {
+        if (!(error instanceof CpuError)) throw error;
+        interpreted = false;
+        reason = error.message;
+      }
+      let actual = 0;
+      let threw = false;
+      try {
+        actual = run(view(copy));
+      } catch (error) {
+        if (!(error instanceof ScriptError)) throw error;
+        threw = true;
+      }
+      if (!interpreted || threw) {
+        faults++;
+        if (interpreted !== !threw)
+          mismatches.push(
+            `${name} trial ${trial}: fault in only one of them, program ${interpreted ? 'ran' : `faulted (${reason})`}, engine ${threw ? 'faulted' : 'ran'}`,
+          );
+        continue;
+      }
+      const differs = firstDifference(base.cpu.memory, copy);
+      if (differs >= 0) mismatches.push(`${name} trial ${trial}: memory differs at 0x${differs.toString(16)}`);
+      else if (compareResult && actual !== expected) mismatches.push(`${name} trial ${trial}: returned ${actual} against ${expected}`);
+      const ds = view(copy);
+      found += ds.read(0x7b22, 2) > 0 ? 1 : 0;
+      if (ds.read(0x7b2e, 2) === 0) clear++;
+      else blocked++;
+      if (mismatches.length >= 5) break;
+    }
+    return { mismatches, faults, found, blocked, clear };
+  };
+
+  it('lists what can be seen from a square like the program', () => {
+    if (!dos) return;
+    const listed = checkSight('seen', 0xf0d, listSeen, true);
+    const single = checkSight(
+      'sight',
+      0xc55,
+      (ds) => {
+        canSee(ds);
+        return 0;
+      },
+      false,
+    );
+    console.log(
+      `sight trials ${TRIALS}: lists with entries ${listed.found}, faults ${listed.faults}; single checks clear ${single.clear}, blocked ${single.blocked}, faults ${single.faults}`,
+    );
+    expect([...listed.mismatches, ...single.mismatches]).toEqual([]);
+    expect(listed.found).toBeGreaterThan(0);
+    expect(single.clear).toBeGreaterThan(0);
+    expect(single.blocked).toBeGreaterThan(0);
   }, 300_000);
 
   it('draws sprites without touching the data segment', () => {

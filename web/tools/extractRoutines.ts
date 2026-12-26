@@ -38,7 +38,7 @@ const LIBRARY = new Map<number, LibraryName>([
 
 const HOOKED = new Set<number>(Object.values(HOOK_ADDRESSES));
 
-const PROVIDED = new Set<number>([0x1c30, 0x10355, 0x189bd, 0x18cdc, 0x66ec, 0x6196]);
+const PROVIDED = new Set<number>([0x1c30, 0x10355, 0x189bd, 0x18cdc, 0x66ec, 0x6196, 0xf0d]);
 
 export class Unsupported extends Error {}
 

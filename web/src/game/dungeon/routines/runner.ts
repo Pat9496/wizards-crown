@@ -1,5 +1,6 @@
 import type { Event } from '../../dungeonMachine.ts';
 import { ENGINE_LIBRARY, heapFree } from './library.ts';
+import { SIGHT_LIBRARY } from './sight.ts';
 import { emitText, ScriptError, type Environment } from './screens.ts';
 import { LIBRARY_NAMES, type Expr, type Script, type Stmt } from './script.ts';
 
@@ -32,7 +33,7 @@ interface Frame {
 const signed = (value: number, width: 1 | 2): number => (width === 1 ? (value << 24) >> 24 : (value << 16) >> 16);
 
 export function libraryProvides(name: string): boolean {
-  return (LIBRARY_NAMES as readonly string[]).includes(name) || name in ENGINE_LIBRARY;
+  return (LIBRARY_NAMES as readonly string[]).includes(name) || name in ENGINE_LIBRARY || name in SIGHT_LIBRARY;
 }
 
 export class Runner implements Environment {
@@ -273,6 +274,8 @@ export class Runner implements Environment {
     }
     const provided = ENGINE_LIBRARY[name];
     if (provided) return provided(this, a);
+    const sight = SIGHT_LIBRARY[name];
+    if (sight) return sight(this);
     throw new ScriptError(`Unknown library function ${name}`);
   }
 }

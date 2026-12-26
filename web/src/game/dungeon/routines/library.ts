@@ -90,7 +90,7 @@ function readBytes(ds: DataSegment, at: number): number {
   return ds.read(at & WORD, 1);
 }
 
-function locate(ds: DataSegment): number {
+export function locate(ds: DataSegment): number {
   let sum = 0;
   const group = ds.read(GROUP, 2);
   for (let k = 0; k !== group; k = (k + 1) & WORD) sum = (sum + readBytes(ds, GROUP_SIZES + k)) & BYTE;

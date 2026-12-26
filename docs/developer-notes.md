@@ -91,7 +91,7 @@ The loops that run the DOS program's own code in the Interpreter (the dungeon co
 2. Movement and turning (`web/src/game/dungeon/movement.ts`; done for parties of 1, 3 and 8 including the followers' steps, not yet wired in).
 3. Examine, search and character commands (`search.ts` and the command layer in `movement.ts`; done except the character sheet (`C`, a letter), which is handed to the Interpreter; the `S` spell screen and `T` are engine code).
 4. Stairs, exits and `save`.
-5. The 231 per-square routines (extract their scripts; a spike in `web/tools/extractRoutines.ts` and `web/src/game/dungeon/routines/` lifts 182 of them, see "Square routine scripts" in the file formats).
+5. The 231 per-square routines (extract their scripts; a spike in `web/tools/extractRoutines.ts` and `web/src/game/dungeon/routines/` lifts 213 of them, see "Square routine scripts" in the file formats).
 6. Camp inside dungeons.
 7. Fights, quick combat and robbery.
 8. The Tactical board, last and largest.

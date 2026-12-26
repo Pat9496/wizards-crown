@@ -5,6 +5,7 @@ export type Expr =
   | { k: 'n'; v: number }
   | { k: 'arg'; i: number }
   | { k: 't'; i: number }
+  | { k: 'v'; i: number }
   | { k: 'a'; o: Arithmetic; a: Expr; b: Expr }
   | { k: 'c'; o: Compare; a: Expr; b: Expr; w: 1 | 2 }
   | { k: 'not'; a: Expr }
@@ -16,6 +17,10 @@ export type Stmt =
   | { k: 'call'; t: number; fn: string; args: Expr[] }
   | { k: 'if'; c: Expr; yes: Stmt[]; no: Stmt[] }
   | { k: 'switch'; v: Expr; cases: Stmt[][]; otherwise: Stmt[] }
+  | { k: 'assign'; v: number[]; e: Expr[] }
+  | { k: 'loop'; id: number; body: Stmt[] }
+  | { k: 'continue'; id: number }
+  | { k: 'halt' }
   | { k: 'ret'; v?: Expr };
 
 export interface ScriptFunction {

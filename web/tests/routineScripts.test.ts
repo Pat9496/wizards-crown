@@ -67,7 +67,7 @@ describe('routines of the DOS program as scripts', () => {
           machine.loadStory(story);
           if (trial % 4 >= 2) machine.loadCounters(new Uint8Array(105).map(() => noise() & 7));
           machine.place(5, 5, 0);
-          const before = machine.cpu.memory.slice();
+          const copy = machine.cpu.memory.slice();
           try {
             machine.run(routine, 3, 0);
           } catch {
@@ -76,7 +76,7 @@ describe('routines of the DOS program as scripts', () => {
           const mirror = make();
           const events: Event[] = [];
           const runner = new Runner(script, {
-            memory: before,
+            memory: copy,
             base: DS_BASE,
             events,
             random: mirror.random,
@@ -92,12 +92,13 @@ describe('routines of the DOS program as scripts', () => {
             else mismatches.push(`${label} trial ${trial}: ${error.message}`);
             continue;
           }
-          if (before[DS_BASE + 0x7311] === 0) events.push({ kind: 'leave' });
+          if (copy[DS_BASE + 0x7311] === 0) events.push({ kind: 'leave' });
+          if (runner.halted) events.push({ kind: 'ending' });
           compared.add(label);
           const after = machine.cpu.memory;
           let differs = -1;
           for (let k = 0; k < SEGMENT_SIZE; k++) {
-            if (after[DS_BASE + k] !== before[DS_BASE + k]) {
+            if (after[DS_BASE + k] !== copy[DS_BASE + k]) {
               differs = k;
               break;
             }

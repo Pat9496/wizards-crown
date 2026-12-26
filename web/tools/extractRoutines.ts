@@ -105,6 +105,18 @@ interface State {
   flags: Flags | null;
   bound: number;
   bytes: Set<number>;
+  loops: Map<number, LoopVars>;
+}
+
+interface LoopVar {
+  reg?: Reg;
+  slot?: number;
+  v: number;
+}
+
+interface LoopVars {
+  id: number;
+  vars: LoopVar[];
 }
 
 const clone = (s: State): State => ({
@@ -114,6 +126,7 @@ const clone = (s: State): State => ({
   flags: s.flags,
   bound: s.bound,
   bytes: s.bytes,
+  loops: s.loops,
 });
 
 interface Frame {
@@ -165,6 +178,10 @@ class Lifter {
   private temp = 0;
   private count = 0;
   readonly params = { value: 0 };
+  private readonly slots = new Set<number>();
+  private readonly headers = new Set<number>();
+  private variables = 0;
+  private loopCount = 0;
 
   constructor(
     private readonly context: Context,
@@ -245,8 +262,8 @@ class Lifter {
     if (o.base === 'bp' || o.segment === 'ss') {
       if (o.base !== 'bp') fail('stack segment access');
       const slot = this.frameSlot(o);
-      if (!o.wide) fail('byte local');
-      st.locals.set(slot.key, value);
+      const old = st.locals.get(slot.key);
+      st.locals.set(slot.key, o.wide ? value : arith('or', old ? arith('and', old, num(0xff00)) : num(0), arith('and', value, num(0xff))));
       return;
     }
     this.emit(out, { k: 'store', w: o.wide ? 2 : 1, at: this.address(st, o), v: o.wide ? value : arith('and', value, num(0xff)) });
@@ -257,8 +274,10 @@ class Lifter {
   }
 
   private condition(st: State, code: string): Expr {
+    if (code === 'cxz') return { k: 'c', o: 'eq', a: this.reg(st, 'cx'), b: num(0), w: 2 };
     const f = st.flags ?? fail(`${code} without flags`);
     const mk = (o: Compare, a: Expr, b: Expr): Expr => ({ k: 'c', o, a, b, w: f.w });
+    if (f.compare && (code === 's' || code === 'ns')) return mk(code === 's' ? 'lt' : 'ge', arith('sub', f.a, f.b), num(0));
     if (f.compare) {
       const table: Record<string, Compare> = {
         z: 'eq',
@@ -303,6 +322,7 @@ class Lifter {
       flags: null,
       bound: -1,
       bytes: new Set(),
+      loops: new Map(),
     };
     const first = decode(memory, at).text;
     const body: Stmt[] = [];
@@ -322,8 +342,44 @@ class Lifter {
       this.frame.high = 0;
       this.frame.seen = true;
     }
-    this.walk(body, start, st, new Set());
+    this.scan(start);
+    this.walk(body, start, st, new Set(), false);
     return { params: this.params.value, body };
+  }
+
+  private scan(start: number): void {
+    const memory = this.context.memory;
+    const seen = new Set<number>();
+    const pending = [start];
+    let compare = 0;
+    while (pending.length) {
+      let at = pending.pop()!;
+      while (!seen.has(at) && seen.size < STMT_LIMIT) {
+        seen.add(at);
+        const ins = decode(memory, at);
+        const next = at + ins.length;
+        const text = ins.text;
+        const slot = /\[bp([+-])0x([0-9a-f]+)\]/.exec(text);
+        if (slot) this.slots.add(slot[1] === '-' ? -parseInt(slot[2], 16) : parseInt(slot[2], 16));
+        const cmp = /^cmp (?:si|bx|ax), 0x([0-9a-f]+)$/.exec(text);
+        if (cmp) compare = parseInt(cmp[1], 16);
+        if (/^ret/.test(text)) break;
+        const jump = /^(j[a-z]+)(?: short| near)? 0x([0-9a-f]+)$/.exec(text);
+        if (jump) {
+          let to = parseInt(jump[2], 16);
+          if (text.includes('near')) to = this.nearTarget(next, to);
+          if (to < at || (to === at && jump[1] !== 'jmp')) this.headers.add(to);
+          pending.push(to);
+          if (jump[1] === 'jmp') break;
+        } else if (/^jmp cs:word \[si\+0x[0-9a-f]{4}\]$/.test(text)) {
+          const table = this.segmentBase + parseInt(/0x([0-9a-f]{4})\]$/.exec(text)![1], 16);
+          for (let k = 0; k < Math.min(compare, 64); k++)
+            pending.push(this.segmentBase + (memory[table + 2 * k] | (memory[table + 2 * k + 1] << 8)));
+          break;
+        } else if (/^jmp /.test(text) || text === 'hlt') break;
+        at = next;
+      }
+    }
   }
 
   private nearTarget(next: number, target16: number): number {
@@ -412,10 +468,71 @@ class Lifter {
     st.flags = null;
   }
 
-  private walk(out: Stmt[], start: number, st: State, seen: Set<number>): void {
+  private slotValue(st: State, key: number): Expr | undefined {
+    const local = st.locals.get(key);
+    if (local) return local;
+    const f = this.frame;
+    if (key >= f.argBase && (key - f.argBase) % 2 === 0) {
+      const i = (key - f.argBase) / 2;
+      this.params.value = Math.max(this.params.value, i + 1);
+      return { k: 'arg', i };
+    }
+    return undefined;
+  }
+
+  private enterLoop(out: Stmt[], at: number, st: State, seen: Set<number>): void {
+    const id = this.loopCount++;
+    const vars: LoopVar[] = [];
+    const inside = clone(st);
+    const from: Expr[] = [];
+    for (const r of Object.keys(REG16) as Reg[]) {
+      const value = st.regs[r];
+      if (!value) continue;
+      const v = this.variables++;
+      vars.push({ reg: r, v });
+      from.push(value);
+      inside.regs[r] = { k: 'v', i: v };
+    }
+    for (const key of [...this.slots].sort((a, b) => a - b)) {
+      const value = this.slotValue(st, key);
+      if (!value) continue;
+      const v = this.variables++;
+      vars.push({ slot: key, v });
+      from.push(value);
+      inside.locals.set(key, { k: 'v', i: v });
+    }
+    inside.loops = new Map(st.loops).set(at, { id, vars });
+    inside.flags = null;
+    if (vars.length) this.emit(out, { k: 'assign', v: vars.map((x) => x.v), e: from });
+    const body: Stmt[] = [];
+    this.walk(body, at, inside, seen, true);
+    this.emit(out, { k: 'loop', id, body });
+  }
+
+  private walk(out: Stmt[], start: number, st: State, seen: Set<number>, entered: boolean): void {
     const memory = this.context.memory;
     let at = start;
+    let skip = entered;
     for (;;) {
+      if (this.headers.has(at) && !skip) {
+        const active = st.loops.get(at);
+        if (active) {
+          const to: number[] = [];
+          const values: Expr[] = [];
+          for (const x of active.vars) {
+            const value = x.reg ? st.regs[x.reg] : this.slotValue(st, x.slot!);
+            if (!value) continue;
+            to.push(x.v);
+            values.push(value);
+          }
+          if (to.length) this.emit(out, { k: 'assign', v: to, e: values });
+          this.emit(out, { k: 'continue', id: active.id });
+          return;
+        }
+        this.enterLoop(out, at, st, seen);
+        return;
+      }
+      skip = false;
       if (seen.has(at)) fail('loop');
       seen.add(at);
       const ins = decode(memory, at);
@@ -445,6 +562,19 @@ class Lifter {
             const value = this.source(st, out, src);
             if (dest.kind === 'mem') this.storeMem(st, out, dest, value);
             else this.write(st, dest, value);
+            break;
+          }
+          case 'xchg': {
+            const [d, s] = split();
+            const wide = !REG8[d] && !REG8[s] && !/\bbyte\b/.test(d + s);
+            let first = parseOperand(d, wide);
+            let second = parseOperand(s, wide);
+            if (first.kind === 'mem') [first, second] = [second, first];
+            const a = this.read(st, first);
+            const b = this.source(st, out, second);
+            if (second.kind === 'mem') this.storeMem(st, out, second, a);
+            else this.write(st, second, a);
+            this.write(st, first, b);
             break;
           }
           case 'lea': {
@@ -590,7 +720,7 @@ class Lifter {
               for (let k = 0; k < st.bound; k++) {
                 const target = this.segmentBase + (memory[table + 2 * k] | (memory[table + 2 * k + 1] << 8));
                 const branch: Stmt[] = [];
-                this.walk(branch, target, clone(st), new Set(seen));
+                this.walk(branch, target, clone(st), new Set(seen), false);
                 cases.push(branch);
               }
               this.emit(out, { k: 'switch', v: index.a, cases, otherwise: [{ k: 'ret' }] });
@@ -598,6 +728,10 @@ class Lifter {
             }
             const m = /^(?:short |near )?0x([0-9a-f]+)$/.exec(rest);
             if (!m) return fail(`jmp ${rest}`);
+            if (!rest.startsWith('near') && parseInt(m[1], 16) === at) {
+              this.emit(out, { k: 'halt' });
+              return;
+            }
             if (rest.startsWith('near')) {
               at = this.nearTarget(next, parseInt(m[1], 16));
               continue;
@@ -614,12 +748,12 @@ class Lifter {
               const cc = code[1];
               const c = this.condition(st, cc);
               const yes: Stmt[] = [];
-              this.walk(yes, target, clone(st), new Set(seen));
+              this.walk(yes, target, clone(st), new Set(seen), false);
               const no: Stmt[] = [];
               const after = clone(st);
               if ((cc === 'nb' || cc === 'ae') && c.k === 'c' && isNum(c.b)) after.bound = c.b.v;
               else if (cc === 'a' && c.k === 'c' && isNum(c.b)) after.bound = c.b.v + 1;
-              this.walk(no, next, after, seen);
+              this.walk(no, next, after, seen, false);
               this.emit(out, { k: 'if', c, yes, no });
               return;
             }

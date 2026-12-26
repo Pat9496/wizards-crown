@@ -21,6 +21,14 @@ export interface Host {
 
 export class ScriptError extends Error {}
 
+type Flow = { r: number } | { c: number } | { h: true } | undefined;
+
+interface Frame {
+  args: readonly number[];
+  temps: number[];
+  vars: number[];
+}
+
 const signed = (value: number, width: 1 | 2): number => (width === 1 ? (value << 24) >> 24 : (value << 16) >> 16);
 
 export function libraryProvides(name: string): boolean {
@@ -29,6 +37,7 @@ export function libraryProvides(name: string): boolean {
 
 export class Runner {
   private steps = 0;
+  halted = false;
 
   constructor(
     private readonly script: Script,
@@ -54,12 +63,13 @@ export class Runner {
   private callFunction(name: string, args: readonly number[]): number {
     const fn = this.script.functions[name];
     if (!fn) throw new ScriptError(`Unknown function ${name}`);
-    const temps: number[] = [];
-    const result = this.block(fn.body, args, temps);
-    return result === undefined ? 0 : result;
+    const frame: Frame = { args, temps: [], vars: [] };
+    const flow = this.block(fn.body, frame);
+    return flow !== undefined && 'r' in flow ? flow.r : 0;
   }
 
-  private evaluate(e: Expr, args: readonly number[], temps: number[]): number {
+  private evaluate(e: Expr, frame: Frame): number {
+    const { args, temps } = frame;
     switch (e.k) {
       case 'n':
         return e.v & MASK;
@@ -67,13 +77,15 @@ export class Runner {
         return (args[e.i] ?? 0) & MASK;
       case 't':
         return temps[e.i] ?? 0;
+      case 'v':
+        return frame.vars[e.i] ?? 0;
       case 'not':
-        return ~this.evaluate(e.a, args, temps) & MASK;
+        return ~this.evaluate(e.a, frame) & MASK;
       case 'neg':
-        return -this.evaluate(e.a, args, temps) & MASK;
+        return -this.evaluate(e.a, frame) & MASK;
       case 'a': {
-        const a = this.evaluate(e.a, args, temps);
-        const b = this.evaluate(e.b, args, temps);
+        const a = this.evaluate(e.a, frame);
+        const b = this.evaluate(e.b, frame);
         switch (e.o) {
           case 'add':
             return (a + b) & MASK;
@@ -97,8 +109,8 @@ export class Runner {
       }
       case 'c': {
         const mask = e.w === 1 ? 0xff : MASK;
-        const a = this.evaluate(e.a, args, temps) & mask;
-        const b = this.evaluate(e.b, args, temps) & mask;
+        const a = this.evaluate(e.a, frame) & mask;
+        const b = this.evaluate(e.b, frame) & mask;
         const sa = signed(a, e.w);
         const sb = signed(b, e.w);
         switch (e.o) {
@@ -127,34 +139,56 @@ export class Runner {
     }
   }
 
-  private block(body: readonly Stmt[], args: readonly number[], temps: number[]): number | undefined {
+  private block(body: readonly Stmt[], frame: Frame): Flow {
+    const { temps } = frame;
     for (const s of body) {
       if (++this.steps > STEP_LIMIT) throw new ScriptError('Script ran too long');
       switch (s.k) {
         case 'load':
-          temps[s.t] = this.read(this.evaluate(s.at, args, temps), s.w);
+          temps[s.t] = this.read(this.evaluate(s.at, frame), s.w);
           break;
         case 'store':
-          this.write(this.evaluate(s.at, args, temps), s.w, this.evaluate(s.v, args, temps));
+          this.write(this.evaluate(s.at, frame), s.w, this.evaluate(s.v, frame));
           break;
         case 'call': {
-          const values = s.args.map((a) => this.evaluate(a, args, temps));
+          const values = s.args.map((a) => this.evaluate(a, frame));
           temps[s.t] = libraryProvides(s.fn) ? this.library(s.fn, values) : this.callFunction(s.fn, values);
+          if (this.halted) return { h: true };
           break;
         }
         case 'if': {
-          const r = this.block(this.evaluate(s.c, args, temps) !== 0 ? s.yes : s.no, args, temps);
+          const r = this.block(this.evaluate(s.c, frame) !== 0 ? s.yes : s.no, frame);
           if (r !== undefined) return r;
           break;
         }
         case 'switch': {
-          const v = this.evaluate(s.v, args, temps);
-          const r = this.block(v < s.cases.length ? s.cases[v] : s.otherwise, args, temps);
+          const v = this.evaluate(s.v, frame);
+          const r = this.block(v < s.cases.length ? s.cases[v] : s.otherwise, frame);
           if (r !== undefined) return r;
           break;
         }
+        case 'assign': {
+          const values = s.e.map((e) => this.evaluate(e, frame));
+          s.v.forEach((v, k) => {
+            frame.vars[v] = values[k];
+          });
+          break;
+        }
+        case 'loop':
+          for (;;) {
+            if (++this.steps > STEP_LIMIT) throw new ScriptError('Script ran too long');
+            const r = this.block(s.body, frame);
+            if (r !== undefined && 'c' in r && r.c === s.id) continue;
+            if (r === undefined) return { r: 0 };
+            return r;
+          }
+        case 'continue':
+          return { c: s.id };
+        case 'halt':
+          this.halted = true;
+          return { h: true };
         case 'ret':
-          return s.v ? this.evaluate(s.v, args, temps) : 0;
+          return { r: s.v ? this.evaluate(s.v, frame) : 0 };
       }
     }
     return undefined;

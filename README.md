@@ -46,7 +46,7 @@ needs a starting party, which only the DOS and Atari ST versions are read for so
   most of its items and leaves the dungeon, as in the original; the "Lost fights rob the party" box turns that off). With the box off a fight is played in a separate Tactical battle or by the Ported battle, and `M` opens the camp
   controls. The program's own picture of the view is drawn beside the messages, and when you leave a dungeon or take its
   stairs, its changed map is kept (in a saved game too) and found again when you enter it; after the stairs the page shows
-  the new dungeon's map and messages. The moves, `<`, `>`, `A`, `C`,
+  the new dungeon's map and messages. The "Check the engine alongside" box (on by default) runs the ported dungeon engine on the same keys beside the program and lists any difference below the messages; it does not change how the dungeon plays. The moves, `<`, `>`, `A`, `C`,
   `E`, `F`, `M`, `N`, `O`, `S`, `T`, `W` and `?` have been seen to work in the tests; there is no shopping yet.
 
 - Reading every kind of media above, and telling which versions a set of files holds (`web/src/data/images.ts` in the

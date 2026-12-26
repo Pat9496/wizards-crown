@@ -75,6 +75,7 @@ import { CGA_HEIGHT, CGA_WIDTH, cgaRgba } from '../game/cga.ts';
 import { keepChange, withChanges } from '../game/dungeonChanges.ts';
 import { DungeonLoop, type LoopSnapshot } from '../game/dungeonLoop.ts';
 import { DungeonMachine, type BattlePositions } from '../game/dungeonMachine.ts';
+import { Shadow, frameOf } from './dungeonShadow.ts';
 import { nearSquares } from '../game/formation.ts';
 import { SCREEN_HEIGHT, SCREEN_WIDTH, TacticalBattle } from '../game/tacticalBattle.ts';
 import {
@@ -135,6 +136,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   let session: Session | undefined;
   const fightLines: string[] = [];
   let tactical: TacticalBattle | undefined;
+  let shadow: Shadow | undefined;
   let pendingBattle: { monsters: number[]; sizes: number[]; positions: BattlePositions } | undefined;
   let delve:
     | {
@@ -410,7 +412,11 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
         settings: startSettings.slice(),
         records: kept.records,
         header: start.header,
-        random,
+        random: (most) => {
+          const value = random(most);
+          shadow?.record(most, value);
+          return value;
+        },
         files: withChosenMonsters(files, chosenMonsterStats),
         entry,
         inline: inlineBox.checked,
@@ -450,6 +456,8 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
       ...(loop ? { loop } : {}),
     };
     delveLog.textContent = '';
+    shadow = undefined;
+    showShadow();
     showParty();
     apply();
     if (loop) {
@@ -457,6 +465,14 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
       fightLines.length = 0;
       try {
         loop.start();
+        const watched = loop;
+        const party = kept.records.length;
+        shadow = new Shadow({
+          capture: () => frameOf(watched, party),
+          extras: (dungeon) => data.dungeons[dungeon]?.extras.dos,
+          dungeon: index,
+        });
+        showShadow();
         afterLoop(loop.snapshot());
       } catch (error) {
         if (delve) delve.log = [error instanceof Error ? error.message : 'The dungeon loop failed.'];
@@ -633,8 +649,29 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   delvePanel.style.display = 'flex';
   delvePanel.style.gap = '1em';
   delvePanel.style.alignItems = 'flex-start';
-  delvePanel.append(delveCanvas, delveLog);
-  controls.append(delveLabel, inlineLabel, tacticalLabel, robbedLabel, field('Battle look', battleLookSelect));
+  const shadowBox = element('input', '', { type: 'checkbox' });
+  shadowBox.checked = true;
+  const shadowLabel = element('label');
+  shadowLabel.append(shadowBox, ' Check the engine alongside');
+  shadowLabel.title =
+    'Runs the ported dungeon engine on the same keys and shows where it differs from the DOS program; play is not changed';
+  const shadowStatus = element('p');
+  const shadowLog = element('pre');
+  shadowLog.style.maxHeight = '12em';
+  shadowLog.style.overflow = 'auto';
+  const shadowView = element('div');
+  shadowView.append(shadowStatus, shadowLog);
+  const showShadow = () => {
+    shadowView.hidden = !shadowBox.checked || !shadow;
+    shadowStatus.textContent = shadow?.summary() ?? '';
+    shadowLog.textContent = shadow?.lines().join('\n') ?? '';
+  };
+  shadowBox.addEventListener('change', () => {
+    if (shadowBox.checked) shadow?.resume();
+    showShadow();
+  });
+  delvePanel.append(delveCanvas, delveLog, shadowView);
+  controls.append(delveLabel, inlineLabel, shadowLabel, tacticalLabel, robbedLabel, field('Battle look', battleLookSelect));
 
   const encounterRules = Object.values(data.encounterRules)[0];
   const encounterZones = Object.values(data.encounterZones)[0];
@@ -953,8 +990,12 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     fightLines.length = 0;
     const held = delve.held;
     delve.loop.robbery = robbedBox.checked;
+    const checking = shadowBox.checked ? shadow : undefined;
+    checking?.begin(code);
     delve.loop.press(code);
     const snapshot = delve.loop.snapshot();
+    checking?.finish(snapshot);
+    showShadow();
     if (savesDungeon(held, snapshot.events)) keepDungeon(held.dungeon, machine);
     afterLoop(snapshot);
   };

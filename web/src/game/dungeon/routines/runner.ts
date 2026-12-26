@@ -1,4 +1,5 @@
 import type { Event } from '../../dungeonMachine.ts';
+import { ENGINE_LIBRARY, heapFree } from './library.ts';
 import { LIBRARY_NAMES, type Expr, type Script, type Stmt } from './script.ts';
 
 const MASK = 0xffff;
@@ -8,7 +9,7 @@ const GROUP_SLOTS = 4;
 const BATTLE_RESULT = 0x82ca;
 const KEYBOARD = 0x16;
 const RETURN_FLAGS = 0x0242;
-const STEP_LIMIT = 100_000;
+const STEP_LIMIT = 5_000_000;
 
 export interface Host {
   memory: Uint8Array;
@@ -32,12 +33,13 @@ interface Frame {
 const signed = (value: number, width: 1 | 2): number => (width === 1 ? (value << 24) >> 24 : (value << 16) >> 16);
 
 export function libraryProvides(name: string): boolean {
-  return (LIBRARY_NAMES as readonly string[]).includes(name);
+  return (LIBRARY_NAMES as readonly string[]).includes(name) || name in ENGINE_LIBRARY;
 }
 
 export class Runner {
   private steps = 0;
   halted = false;
+  readonly calls = new Map<string, number>();
 
   constructor(
     private readonly script: Script,
@@ -152,6 +154,7 @@ export class Runner {
           break;
         case 'call': {
           const values = s.args.map((a) => this.evaluate(a, frame));
+          if (libraryProvides(s.fn)) this.calls.set(s.fn, (this.calls.get(s.fn) ?? 0) + 1);
           temps[s.t] = libraryProvides(s.fn) ? this.library(s.fn, values) : this.callFunction(s.fn, values);
           if (this.halted) return { h: true };
           break;
@@ -253,6 +256,10 @@ export class Runner {
       case 'camp':
         host.events.push({ kind: 'camp' });
         return 0;
+      case 'heap_free':
+        return heapFree(this, a[0], a[1]);
+      case 'fatal':
+        throw new ScriptError('Fatal error');
       case 'battle': {
         const at = a[0];
         const monsters: number[] = [];
@@ -269,6 +276,8 @@ export class Runner {
         return BATTLE_RESULT;
       }
     }
+    const provided = ENGINE_LIBRARY[name];
+    if (provided) return provided(this, a);
     throw new ScriptError(`Unknown library function ${name}`);
   }
 }

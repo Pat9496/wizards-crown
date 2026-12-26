@@ -8,8 +8,10 @@ import { decode } from './disasm86.ts';
 export const ROUTINE_COUNTS = [30, 10, 30, 19, 24, 32, 15, 15, 9, 27, 5, 15];
 
 const FRAME_HELPER = 0x1558;
-const STMT_LIMIT = 4000;
-const DEPTH_LIMIT = 6;
+const HEAP_FREE = 0x21bac;
+const FATAL_ERROR = 0x18ef7;
+const STMT_LIMIT = 60000;
+const DEPTH_LIMIT = 12;
 const WORD = 0xffff;
 
 const LIBRARY = new Map<number, LibraryName>([
@@ -30,6 +32,8 @@ const LIBRARY = new Map<number, LibraryName>([
   [HOOK_ADDRESSES.interrupt, 'interrupt'],
   [HOOK_ADDRESSES.battle, 'battle'],
   [HOOK_ADDRESSES.afterBattle, 'camp'],
+  [HEAP_FREE, 'heap_free'],
+  [FATAL_ERROR, 'fatal'],
 ]);
 
 const HOOKED = new Set<number>(Object.values(HOOK_ADDRESSES));
@@ -456,7 +460,10 @@ class Lifter {
       }
       const count = this.arity(at);
       const adjusted = count !== undefined && consumedSegment ? count - 1 : count;
-      args = this.takePushes(st, adjusted);
+      if (adjusted === undefined && callee && callee.params > 0 && st.pushes.length >= callee.params) {
+        args = this.takePushes(st, callee.params);
+        st.pushes = st.pushes.filter((p) => p.saved);
+      } else args = this.takePushes(st, adjusted);
       if (callee && args.length < callee.params) fail(`callee ${fn} takes ${callee.params} arguments, ${args.length} pushed`);
     }
     const t = this.newTemp();

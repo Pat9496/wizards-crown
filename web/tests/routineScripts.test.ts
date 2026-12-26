@@ -33,6 +33,7 @@ describe('routines of the DOS program as scripts', () => {
     expect(Object.keys(script.entries).length + Object.keys(failures).length).toBe(total);
     const compared = new Set<string>();
     const needs = new Map<string, number>();
+    const exercised = new Map<string, number>();
     const mismatches: string[] = [];
     ROUTINE_COUNTS.forEach((count, letter) => {
       const name = String.fromCharCode(97 + letter);
@@ -66,6 +67,16 @@ describe('routines of the DOS program as scripts', () => {
           const story = new Uint8Array(18).map((_, k) => (trial % 4 === 0 ? 0 : trial % 4 === 1 ? 1 : noise() & (k % 2 ? 3 : 0xff)));
           machine.loadStory(story);
           if (trial % 4 >= 2) machine.loadCounters(new Uint8Array(105).map(() => noise() & 7));
+          if (trial % 4 >= 2)
+            records.forEach((record, k) => {
+              const changed = record.slice();
+              for (let slot = 0; slot < 10; slot++) {
+                const roll = noise();
+                changed[0x52 + slot * 8] = roll % 3 === 0 ? 0xff : roll % 0x40;
+                changed[0x52 + slot * 8 + 7] = (roll >> 8) & 0xff;
+              }
+              machine.writeRecord(k, changed);
+            });
           machine.place(5, 5, 0);
           const copy = machine.cpu.memory.slice();
           try {
@@ -95,6 +106,7 @@ describe('routines of the DOS program as scripts', () => {
           if (copy[DS_BASE + 0x7311] === 0) events.push({ kind: 'leave' });
           if (runner.halted) events.push({ kind: 'ending' });
           compared.add(label);
+          for (const name of runner.calls.keys()) exercised.set(name, (exercised.get(name) ?? 0) + 1);
           const after = machine.cpu.memory;
           let differs = -1;
           for (let k = 0; k < SEGMENT_SIZE; k++) {
@@ -109,7 +121,12 @@ describe('routines of the DOS program as scripts', () => {
         }
       }
     });
-    console.log(`scripts compared ${compared.size}, missing library ${[...needs].map(([k, v]) => `${k}:${v}`).join(' ')}`);
+    console.log(
+      `scripts compared ${compared.size}, missing library ${[...needs].map(([k, v]) => `${k}:${v}`).join(' ')}, exercised ${[...exercised]
+        .filter(([k]) => k.startsWith('lib_') || k === 'heap_free')
+        .map(([k, v]) => `${k}:${v}`)
+        .join(' ')}`,
+    );
     expect(mismatches.slice(0, 20)).toEqual([]);
     expect(compared.size).toBeGreaterThan(0);
   }, 120_000);

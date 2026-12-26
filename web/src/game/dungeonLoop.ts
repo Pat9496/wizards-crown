@@ -138,8 +138,10 @@ export class DungeonLoop {
         this.call = this.stage === 'init' ? beginFar(cpu, INIT_SEGMENT, INIT_OFFSET, []) : beginFar(cpu, LOOP_SEGMENT, LOOP_OFFSET, []);
       if (!continueFar(cpu, this.call, STEP_LIMIT)) return;
       this.call = undefined;
-      if (this.stage === 'init') this.stage = 'loop';
-      else {
+      if (this.stage === 'init') {
+        this.machine.placeParty();
+        this.stage = 'loop';
+      } else {
         this.returned = cpu.r[0];
         this.stage = 'done';
       }

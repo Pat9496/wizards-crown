@@ -52,6 +52,13 @@ const HEADER_MAP: readonly (readonly [number, number, number])[] = [
   [400, 0x7319, 144],
 ];
 const IN_USE = 31;
+const OBJECT_INDEX = 0x7b68;
+const OBJECT_CATEGORY = 0x7b24;
+const PLACE_OBJECT = 0x0743;
+const PARTY_SLOTS = 8;
+const RECORD_COLUMN = 79;
+const RECORD_ROW = 80;
+const EMPTY_OBJECT = 0xff;
 const COLUMN = 0x78e4;
 const ROW = 0x78e6;
 const EXTRAS_AT = 0xa000;
@@ -269,6 +276,21 @@ export class DungeonMachine {
     this.cpu.write16(DS, COLUMN, column);
     this.cpu.write16(DS, ROW, row);
     this.cpu.write16(DS, PARTY_LEADER, leader);
+  }
+
+  placeParty(): void {
+    const cpu = this.cpu;
+    for (let k = 0; k < PARTY_SLOTS; k++) {
+      const record = this.record(k);
+      if (record[IN_USE] === 0) continue;
+      cpu.write8(DS, 4 * k, EMPTY_OBJECT);
+      cpu.write8(DS, 4 * k + 1, EMPTY_OBJECT);
+      cpu.write16(DS, OBJECT_INDEX, k);
+      cpu.write16(DS, OBJECT_CATEGORY, 0);
+      cpu.write16(DS, COLUMN, record[RECORD_COLUMN]);
+      cpu.write16(DS, ROW, record[RECORD_ROW]);
+      callFar(cpu, 0, PLACE_OBJECT, []);
+    }
   }
 
   run(routine: number, tile: number, character: number): void {

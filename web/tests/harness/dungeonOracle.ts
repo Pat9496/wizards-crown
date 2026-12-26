@@ -283,6 +283,7 @@ export interface WalkFrame {
   settings: Uint8Array;
   occupied: number[];
   records: Uint8Array[];
+  trail: Uint8Array;
   texts: string[];
   routines: number[];
   asked: number[];
@@ -302,6 +303,7 @@ const FACING_AT = 81;
 const LIFE_AT = 0x19;
 const AREA_BYTES = 160;
 const OCCUPIED = 0x80;
+const TRAIL_POINTER = 0x8bc8;
 const CPU_FIELDS = ['ip', 'flags', 'halted', 'waiting', 'steps', 'prefixSegment', 'repeat', 'instructionStart'];
 const LOOP_FIELDS = ['stage', 'started', 'seen', 'returned'];
 
@@ -370,7 +372,7 @@ export function buildWalk(data: GameData, files: FileSource, setup: WalkSetup): 
     header: start.header,
     random: (most) => {
       asked.push(most);
-      return Math.min(draws[next++] ?? 0, most);
+      return (draws[next++] ?? 0) % (most + 1);
     },
     files,
     entry: { columns: [setup.column], rows: [setup.row], facing: [setup.facing] },
@@ -390,6 +392,10 @@ export function buildWalk(data: GameData, files: FileSource, setup: WalkSetup): 
     cpu.hooks.set(at, () => {
       routines.push(routine);
     });
+  const trail = (): Uint8Array => {
+    const at = cpu.read16(SEGMENT, TRAIL_POINTER);
+    return Uint8Array.from({ length: GRID_SIZE * GRID_SIZE }, (_, k) => cpu.read8(SEGMENT, at + k));
+  };
   const frame = (texts: string[] = []): WalkFrame => {
     const active = cpu.read8(SEGMENT, 0x6deb);
     const record = loop.machine.record(active);
@@ -411,6 +417,7 @@ export function buildWalk(data: GameData, files: FileSource, setup: WalkSetup): 
       settings: loop.settings().slice(0, AREA_BYTES),
       occupied,
       records: start.characters.slice(0, setup.party).map((_, k) => loop.machine.record(k)),
+      trail: trail(),
       texts,
       routines: [...routines],
       asked: [...asked],

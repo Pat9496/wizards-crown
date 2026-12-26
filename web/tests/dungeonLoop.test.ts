@@ -24,7 +24,7 @@ const IDLE_KEYS = [0x66, 0x6f, 0x73, 0x74, 0x31, 0x33, 0x34, 0x35, 0x39, 0x62, 0
 
 const data = dos ? loadGameData(images) : undefined;
 
-function build(letter = 'A', entry?: DungeonEntry): DungeonLoop {
+function build(letter = 'A', entry?: DungeonEntry, party?: number): DungeonLoop {
   const files = dos!;
   const start = data!.startParty.dos!;
   const index = letter.charCodeAt(0) - 65;
@@ -35,7 +35,7 @@ function build(letter = 'A', entry?: DungeonEntry): DungeonLoop {
     map: files.read(`dmap${lower}.src`).slice(0, 900),
     extras: files.read(`hardata${lower}.src`),
     settings: files.read(index === 0 ? 'ddata.src' : `ddat${lower}.src`),
-    records: start.characters.map((c) => c.record),
+    records: start.characters.slice(0, party).map((c) => c.record),
     header: start.header,
     random: () => 0,
     files,
@@ -72,17 +72,28 @@ function alone(
   });
 }
 
-function standing(letter: string, column: number, row: number, facing: number): DungeonLoop {
+function standing(letter: string, column: number, row: number, facing: number, party?: number): DungeonLoop {
   const base = data!.dungeonEntries.dos![letter][0];
-  return build(letter, {
-    columns: base.columns.map(() => column),
-    rows: base.rows.map(() => row),
-    facing: base.facing.map(() => facing),
-  });
+  return build(
+    letter,
+    {
+      columns: base.columns.map(() => column),
+      rows: base.rows.map(() => row),
+      facing: base.facing.map(() => facing),
+    },
+    party,
+  );
 }
 
-function at(letter: string, column: number, row: number, facing: number, active = 'a'): { loop: DungeonLoop; at: LoopSnapshot } {
-  const loop = standing(letter, column, row, facing);
+function at(
+  letter: string,
+  column: number,
+  row: number,
+  facing: number,
+  active = 'a',
+  party?: number,
+): { loop: DungeonLoop; at: LoopSnapshot } {
+  const loop = standing(letter, column, row, facing, party);
   loop.start();
   loop.snapshot();
   return { loop, at: press(loop, active.charCodeAt(0)) };
@@ -121,8 +132,8 @@ function entranceOf(letter: string): [number, number, number] {
   return [entry.columns[0], entry.rows[0], entry.facing[0]];
 }
 
-function ready(): { loop: DungeonLoop; at: LoopSnapshot } {
-  const loop = build();
+function ready(party?: number): { loop: DungeonLoop; at: LoopSnapshot } {
+  const loop = build('A', undefined, party);
   loop.start();
   loop.snapshot();
   return { loop, at: press(loop, KEY_A) };
@@ -232,9 +243,9 @@ describe.skipIf(!dos)('the original dungeon command loop run in the interpreter'
   });
 
   it('moves one square in the direction of a digit and faces that way', () => {
-    expect(press(ready().loop, 0x38)).toMatchObject({ column: 2, row: 13, facing: 0 });
-    expect(press(ready().loop, 0x32)).toMatchObject({ column: 2, row: 15, facing: 4 });
-    const { loop } = ready();
+    expect(press(ready(1).loop, 0x38)).toMatchObject({ column: 2, row: 13, facing: 0 });
+    expect(press(ready(1).loop, 0x32)).toMatchObject({ column: 2, row: 15, facing: 4 });
+    const { loop } = ready(1);
     const stepped = press(loop, 0x36);
     expect(stepped).toMatchObject({ column: 3, row: 14, facing: 2 });
     expect(stepped.events.some((event) => event.kind === 'message' && event.index === 18)).toBe(true);
@@ -598,7 +609,7 @@ describe.skipIf(!dos)('the original dungeon command loop run in the interpreter'
       [13, 14],
       [15, 16],
     ] as const) {
-      const { loop } = at('A', 0, from, 0);
+      const { loop } = at('A', 0, from, 0, 'a', 1);
       const asked = press(loop, 0x38);
       expect([asked.column, asked.row]).toEqual([0, row]);
       expect(clean(asked)).toEqual(expect.arrayContaining(['Are you leaving the Rusty Nail']));

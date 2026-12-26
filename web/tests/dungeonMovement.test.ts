@@ -5,8 +5,9 @@ import { BLOCKING_TILES } from '../src/game/board.ts';
 import {
   COLUMN_BYTE,
   FACING_BYTE,
-  IN_USE_BYTE,
   LIFE_BYTE,
+  ROW_BYTE,
+  STATUS_BYTE,
   MOVEMENT_TEXTS,
   keyDirection,
   press,
@@ -29,13 +30,11 @@ interface Tally {
   cases: number;
   presses: number;
   mismatches: string[];
-  followers: Record<string, number>;
+  covered: Record<string, number>;
 }
 
-const FOLLOWER_EFFECTS = ['map flags', 'area bytes', 'routines', 'draws', 'water text', 'stepped onto a follower'];
-
 function fresh(): Tally {
-  return { cases: 0, presses: 0, mismatches: [], followers: {} };
+  return { cases: 0, presses: 0, mismatches: [], covered: {} };
 }
 
 function text(values: ArrayLike<number>): string {
@@ -65,6 +64,7 @@ describe.skipIf(!dos)('dungeon movement parity against the DOS program', () => {
     },
     records: frame.records.map((record) => record.slice()),
     active: frame.active,
+    trail: frame.trail.slice(),
   });
 
   function check(
@@ -75,49 +75,48 @@ describe.skipIf(!dos)('dungeon movement parity against the DOS program', () => {
     list: number[],
     tally: Tally,
     label: string,
-    party: number,
   ): [WalkFrame, MovementState] {
     const asked: number[] = [];
     let next = 0;
     const step = press(state, key, (most) => {
       asked.push(most);
-      return Math.min(list[next++] ?? 0, most);
+      return (list[next++] ?? 0) % (most + 1);
     });
     const after = oracle.press(key, list);
     tally.presses++;
-    const mover = step.state.records[step.state.active];
+    const cover = (name: string, amount: number): void => {
+      tally.covered[name] = (tally.covered[name] ?? 0) + amount;
+    };
+    for (const event of step.events) {
+      if (event.kind === 'moved' && event.character !== state.active) cover('follower steps', 1);
+      if (event.kind === 'routine' && event.character !== state.active) cover('follower routines', 1);
+      if (event.kind === 'water' && event.character !== state.active) cover('follower water', 1);
+      if (event.kind === 'uncovered' && event.character !== state.active) cover('follower area uncovers', 1);
+    }
+    cover('tie-break draws', asked.filter((most) => most === 1).length);
     const problems: string[] = [];
     if (step.state.active !== after.active) problems.push(`active ${step.state.active} oracle ${after.active}`);
-    if (after.active === before.active && mover) {
-      const got = [mover[COLUMN_BYTE], mover[COLUMN_BYTE + 1], mover[FACING_BYTE], mover[LIFE_BYTE]];
-      const want = [after.column, after.row, after.facing, after.life];
-      const stacked = before.records.some(
-        (record, k) =>
-          k !== before.active && record[IN_USE_BYTE] !== 0 && record[COLUMN_BYTE] === after.column && record[COLUMN_BYTE + 1] === after.row,
-      );
-      if (!same(got, want))
-        problems.push(
-          stacked && (after.column !== before.column || after.row !== before.row)
-            ? 'stepped onto a follower'
-            : `record engine ${text(got)} oracle ${text(want)}`,
-        );
-    }
+    step.state.records.forEach((record, k) => {
+      const got = [record[COLUMN_BYTE], record[ROW_BYTE], record[FACING_BYTE], record[LIFE_BYTE], record[STATUS_BYTE]];
+      const other = after.records[k];
+      const want = [other[COLUMN_BYTE], other[ROW_BYTE], other[FACING_BYTE], other[LIFE_BYTE], other[STATUS_BYTE]];
+      if (!same(got, want)) problems.push(`character ${k} engine ${text(got)} oracle ${text(want)}`);
+    });
     if (!same(step.state.world.tiles, after.tiles)) problems.push('map flags');
     if (!same(step.state.world.settings.slice(0, after.settings.length), after.settings)) problems.push('area bytes');
+    if (!same(step.state.trail, after.trail)) problems.push('trail');
     if (!same(after.clock, before.clock)) problems.push(`clock oracle ${text(before.clock)} to ${text(after.clock)}`);
     const routines = step.events.flatMap((event) => (event.kind === 'routine' ? [oracle.canon[event.routine]] : []));
     if (!same(routines, after.routines)) problems.push(`routines engine ${text(routines)} oracle ${text(after.routines)}`);
-    const water = step.events.some((event) => event.kind === 'text' && event.text === MOVEMENT_TEXTS.water);
-    if (water !== after.texts.some((text) => text === MOVEMENT_TEXTS.water.trim())) problems.push('water text');
+    const water = step.events.filter((event) => event.kind === 'text' && event.text === MOVEMENT_TEXTS.water).length;
+    if (water !== after.texts.filter((text) => text === MOVEMENT_TEXTS.water.trim()).length) problems.push('water text');
     if (!same(asked, after.asked)) problems.push(`draws engine ${text(asked)} oracle ${text(after.asked)}`);
-    const kept = party === 1 ? problems : problems.filter((problem) => !FOLLOWER_EFFECTS.some((name) => problem.startsWith(name)));
-    for (const problem of problems.filter((item) => !kept.includes(item))) {
-      const name = FOLLOWER_EFFECTS.find((item) => problem.startsWith(item))!;
-      tally.followers[name] = (tally.followers[name] ?? 0) + 1;
-    }
-    if (kept.length > 0 && tally.mismatches.length < 40) tally.mismatches.push(`${label} key ${key}: ${kept.join('; ')}`);
-    else if (kept.length > 0) tally.mismatches.push('');
-    return [after, { ...step.state, records: after.records.map((record) => record.slice()), active: after.active }];
+    if (problems.length > 0 && tally.mismatches.length < 40) tally.mismatches.push(`${label} key ${key}: ${problems.join('; ')}`);
+    else if (problems.length > 0) tally.mismatches.push('');
+    return [
+      after,
+      { ...step.state, records: after.records.map((record) => record.slice()), active: after.active, trail: after.trail.slice() },
+    ];
   }
 
   function sequence(setup: WalkSetup, keys: number[], tally: Tally, label: string, seed = 1): void {
@@ -128,7 +127,7 @@ describe.skipIf(!dos)('dungeon movement parity against the DOS program', () => {
     let state = worldOf(oracle, setup.letter, before);
     tally.cases++;
     keys.forEach((key, k) => {
-      [before, state] = check(oracle, before, state, key, draws(next), tally, `${label} #${k}`, setup.party);
+      [before, state] = check(oracle, before, state, key, draws(next), tally, `${label} #${k}`);
     });
   }
 
@@ -156,7 +155,7 @@ describe.skipIf(!dos)('dungeon movement parity against the DOS program', () => {
           `walk ${site.letter} ${site.column},${site.row} x${party}`,
         );
     console.log(
-      `entrance walks: ${tally.cases} cases, ${tally.presses} presses, ${tally.mismatches.length} mismatches, follower effects ${JSON.stringify(tally.followers)}`,
+      `entrance walks: ${tally.cases} cases, ${tally.presses} presses, ${tally.mismatches.length} mismatches, ${JSON.stringify(tally.covered)}`,
     );
     expect(tally.mismatches.filter((line) => line !== '')).toEqual([]);
   }, 120_000);
@@ -188,14 +187,13 @@ describe.skipIf(!dos)('dungeon movement parity against the DOS program', () => {
                 draws(next),
                 tally,
                 `sweep ${String.fromCharCode(65 + letter)} ${setup.column},${setup.row} x${party}`,
-                party,
               );
             }
           }
         }
       }
       console.log(
-        `sweeps: ${tally.cases} squares, ${tally.presses} presses, ${tally.mismatches.length} mismatches, follower effects ${JSON.stringify(tally.followers)}`,
+        `sweeps: ${tally.cases} squares, ${tally.presses} presses, ${tally.mismatches.length} mismatches, ${JSON.stringify(tally.covered)}`,
       );
       expect(tally.mismatches.filter((line) => line !== '')).toEqual([]);
     },
@@ -208,18 +206,18 @@ describe.skipIf(!dos)('dungeon movement parity against the DOS program', () => {
     const walks = FULL ? 50 : 12;
     const steps = FULL ? 200 : 100;
     const pool = [...MOVES, ...MOVES, ...MOVES, ...TURNS, ...EXTENDED, 0x57, 0x77];
-    const single = [...pool, 0x4e, 0x6e];
+    const withNext = [...pool, 0x4e, 0x6e];
     for (let seed = 0; seed < walks; seed++) {
       const next = seeded();
       for (let k = 0; k <= seed; k++) next(1);
       const site = sites[next(sites.length - 1)];
       const party = FORMATIONS[seed % FORMATIONS.length];
-      const keyset = party === 1 ? single : pool;
+      const keyset = withNext;
       const keys = Array.from({ length: steps }, () => keyset[next(keyset.length - 1)]);
       sequence({ ...site, party }, keys, tally, `random ${seed}`, seed + 5);
     }
     console.log(
-      `random walks: ${tally.cases} walks, ${tally.presses} presses, ${tally.mismatches.length} mismatches, follower effects ${JSON.stringify(tally.followers)}`,
+      `random walks: ${tally.cases} walks, ${tally.presses} presses, ${tally.mismatches.length} mismatches, ${JSON.stringify(tally.covered)}`,
     );
     expect(tally.mismatches.filter((line) => line !== '')).toEqual([]);
   }, 120_000);
@@ -228,7 +226,7 @@ describe.skipIf(!dos)('dungeon movement parity against the DOS program', () => {
     const tally = fresh();
     for (const site of entrances()) sequence({ ...site, party: 1 }, IDLE, tally, `idle ${site.letter}`);
     console.log(
-      `idle keys: ${tally.cases} cases, ${tally.presses} presses, ${tally.mismatches.length} mismatches, follower effects ${JSON.stringify(tally.followers)}`,
+      `idle keys: ${tally.cases} cases, ${tally.presses} presses, ${tally.mismatches.length} mismatches, ${JSON.stringify(tally.covered)}`,
     );
     expect(tally.mismatches.filter((line) => line !== '')).toEqual([]);
   }, 120_000);

@@ -75,7 +75,8 @@ import { CGA_HEIGHT, CGA_WIDTH, cgaRgba } from '../game/cga.ts';
 import { keepChange, withChanges } from '../game/dungeonChanges.ts';
 import { DungeonLoop, type LoopSnapshot } from '../game/dungeonLoop.ts';
 import { DungeonMachine, type BattlePositions } from '../game/dungeonMachine.ts';
-import { Shadow, frameOf } from './dungeonShadow.ts';
+import { RoutineWatch, Shadow, frameOf } from './dungeonShadow.ts';
+import { routineScripts } from './routineScripts.ts';
 import { nearSquares } from '../game/formation.ts';
 import { SCREEN_HEIGHT, SCREEN_WIDTH, TacticalBattle } from '../game/tacticalBattle.ts';
 import {
@@ -467,10 +468,13 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
         loop.start();
         const watched = loop;
         const party = kept.records.length;
+        const scripts = routineScripts(exe, start);
         shadow = new Shadow({
           capture: () => frameOf(watched, party),
           extras: (dungeon) => data.dungeons[dungeon]?.extras.dos,
           dungeon: index,
+          routines: new RoutineWatch(watched, party, index),
+          ...(scripts ? { scripts } : {}),
         });
         showShadow();
         afterLoop(loop.snapshot());

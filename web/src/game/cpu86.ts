@@ -52,6 +52,8 @@ export class Cpu {
   waiting = false;
   steps = 0;
   readonly hooks = new Map<number, Hook>();
+  readonly watches = new Map<number, Hook>();
+  readonly landings = new Map<number, Hook>();
   interrupt: ((cpu: Cpu, number: number) => void) | undefined;
   ports: { read: (port: number, wide: boolean) => number; write: (port: number, value: number, wide: boolean) => void } | undefined;
   private prefixSegment = -1;
@@ -335,7 +337,9 @@ export class Cpu {
   }
 
   private farCall(segment: number, offset: number): void {
-    const hook = this.hooks.get(this.physical(segment, offset));
+    const target = this.physical(segment, offset);
+    this.watches.get(target)?.(this);
+    const hook = this.hooks.get(target);
     if (hook) {
       hook(this);
       return;
@@ -410,6 +414,14 @@ export class Cpu {
   }
 
   step(): void {
+    if (this.landings.size > 0) {
+      const at = this.physical(this.s[CS], this.ip);
+      const landing = this.landings.get(at);
+      if (landing) {
+        this.landings.delete(at);
+        landing(this);
+      }
+    }
     this.steps++;
     this.prefixSegment = -1;
     this.repeat = 0;

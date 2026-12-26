@@ -381,7 +381,7 @@ function roster(state: MovementState, letters = false, excluded?: number): Movem
   return events;
 }
 
-function order(state: MovementState): MovementEvent[] {
+export function order(state: MovementState): MovementEvent[] {
   const dark = state.light ? pickDrawHalved(state.light, state.records[state.active]) : false;
   return [
     { kind: 'text', text: nameOf(state.records[state.active]) },

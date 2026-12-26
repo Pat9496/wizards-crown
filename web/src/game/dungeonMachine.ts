@@ -266,9 +266,9 @@ export class DungeonMachine {
     });
   }
 
-  handler(routine: number): { segment: number; offset: number } {
+  handler(routine: number, letter = this.setup.letter): { segment: number; offset: number } {
     const cpu = this.cpu;
-    const entry = cpu.read16(DS, HANDLER_TABLE + this.setup.letter * HANDLER_ROW + routine * 2);
+    const entry = cpu.read16(DS, HANDLER_TABLE + letter * HANDLER_ROW + routine * 2);
     return { offset: cpu.read16(DS, entry), segment: cpu.read16(DS, entry + 2) };
   }
 

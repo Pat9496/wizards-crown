@@ -50,6 +50,8 @@ type Stage = 'init' | 'loop' | 'done';
 export class DungeonLoop {
   readonly machine: DungeonMachine;
   private readonly keys: number[] = [];
+  keyLog: number[] | undefined;
+  waitLog: number[] | undefined;
   private stage: Stage = 'init';
   private call: Call | undefined;
   private started = false;
@@ -106,13 +108,21 @@ export class DungeonLoop {
       this.machine.cpu.retryInstruction();
       return 0;
     }
+    this.keyLog?.push(key);
     return key;
   }
 
   private nextAnswer(): boolean {
     const key = this.keys.shift();
-    if (key === KEY_Y || key === (KEY_Y & ~0x20)) return true;
-    if (key === KEY_N || key === (KEY_N & ~0x20)) return false;
+    if (key === KEY_Y || key === (KEY_Y & ~0x20)) {
+      this.keyLog?.push(key);
+      return true;
+    }
+    if (key === KEY_N || key === (KEY_N & ~0x20)) {
+      this.keyLog?.push(key);
+      return false;
+    }
+    this.waitLog?.push(this.machine.events.length);
     this.machine.cpu.retryInstruction();
     return false;
   }

@@ -89,7 +89,7 @@ The loops that run the DOS program's own code in the Interpreter (the dungeon co
 
 1. Doors and locks (`web/src/game/dungeon/doors.ts`; done, not yet wired in).
 2. Movement and turning (`web/src/game/dungeon/movement.ts`; done for parties of 1, 3 and 8 including the followers' steps, not yet wired in).
-3. Examine, search and character commands (`search.ts` and the command layer in `movement.ts`; done except the spell screen, the sheet pages and `T`, which are handed to the Interpreter).
+3. Examine, search and character commands (`search.ts` and the command layer in `movement.ts`; done except the character sheet (`C`, a letter), which is handed to the Interpreter; the `S` spell screen and `T` are engine code).
 4. Stairs, exits and `save`.
 5. The 231 per-square routines (extract their scripts, or port by hand).
 6. Camp inside dungeons.
@@ -130,7 +130,9 @@ Parity for `A` (`web/tests/dungeonCommands.test.ts`, shared helpers in `web/test
 
 Parity: `web/tests/dungeonSearch.test.ts` stands the party in front of every trap square (kinds 1 to 5) of the 12 dungeons and a sample of other squares, with seven record variants (skill and item bonus, penalty byte, night vision, zero skill) and five draw lists, and presses `E` with answers and stray keys; `web/tests/dungeonCommandLayer.test.ts` presses the help, `C`, `S`, `T`, `F` and `O` scripts in front of every special tile, door and openable square and compares the hand-overs by hooking the program's entry points for `S` (`0x1A358`) and `T` (`0x1A3FF`). The check helper now compares the clock and the light word after every key. Both files also run seeded random walks over every command.
 
-Still not ported: the spell screen of `S` ("Foxfire, Night Vision or eXit", described in `file-formats.md`), the character sheet and its item and trade pages, `T`, Escape's main menu, and `M` (camp, milestone 6). The `F`, `O` and trap routines are the per-square routines of milestone 5. `O` runs with the crowbar flag from the data slots absent, and the midnight effect on record byte `0x21` is still unknown.
+**Spell screen and `T`** (`movement.ts`, `tests/dungeonCommandLayer.test.ts`): `S` is a dialog step (`spell`) with the program's texts, one `random(99)` draw per cast and the Foxfire and Night Vision effects; `T` runs the routine of a kind 10 square ahead and otherwise prints "There is no response.". Both are compared key by key, including every other key while the spell screen shows. Full run of the command-layer test (`WC_PARITY_FULL=1`, about 17 minutes): 65,847 cases, 162,516 presses and 120 random walks (9,609 presses) with 0 mismatches. The command-layer test now also compares the Foxfire flag, the spell points (byte `0x20`), Night Vision (byte `0x30`) and the byte at `DS:0x8B36` that casting, unlocking, picking and forcing set when their skill is not 0 and that decides the rare follower step described in `file-formats.md`.
+
+Still not ported: the character sheet and its item and trade pages (what was measured of them is in the `C` row of `file-formats.md`; the item rows need the modifier names and the size class, and the numbers are not in the text log), Escape's main menu, and `M` (camp, milestone 6). The `F`, `O` and trap routines are the per-square routines of milestone 5. `O` runs with the crowbar flag from the data slots absent, and the midnight effect on record byte `0x21` is still unknown.
 
 ## Shadow mode
 

@@ -12,8 +12,6 @@ const dos = images.dos;
 const FULL = process.env.WC_PARITY_FULL === '1';
 const PARTY_BASE = 0x6df7;
 const RECORD_SIZE = 162;
-const SPELL_ENTRY = 0x1a358;
-const TALK_ENTRY = 0x1a3ff;
 const keys = (text: string): number[] => [...text].map((key) => key.charCodeAt(0));
 const FACING_STEPS = [
   [0, -1],
@@ -58,6 +56,15 @@ const SCRIPTS = [
   'O',
   'Oy',
   'sf',
+  'sx',
+  'sn',
+  'sz',
+  'sfs',
+  'snsf',
+  'SFSN',
+  'sXs',
+  's\rfs',
+  'ssx',
   'tf',
   'fo',
 ].map(keys);
@@ -99,8 +106,6 @@ describe.skipIf(!dos)('command layer against the DOS program', () => {
     for (let character = 0; character < party; character++)
       for (const [offset, value] of mutation) cpu.memory[cpu.physical(SEGMENT, PARTY_BASE + character * RECORD_SIZE + offset)] = value;
     const entered: string[] = [];
-    cpu.hooks.set(SPELL_ENTRY, () => entered.push('spell'));
-    cpu.hooks.set(TALK_ENTRY, () => entered.push('talk'));
     return { oracle, entered };
   }
 

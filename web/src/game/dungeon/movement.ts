@@ -14,7 +14,7 @@ import {
   type DoorWorld,
   type Light,
 } from './doors.ts';
-import { answerTrap, beginSearch, type SearchStep, type SearchSubject } from './search.ts';
+import { answerTrap, beginSearch, FIRST_PLAIN_KIND, NO_TRAP_KIND, type SearchStep, type SearchSubject } from './search.ts';
 
 export const COLUMN_BYTE = 79;
 export const ROW_BYTE = 80;
@@ -50,6 +50,8 @@ export const ALTER_TEXTS = {
 const TILE_MASK = 0x3f;
 const FACINGS = 8;
 const TURN = 2;
+const BEFORE_TABLE = -2;
+const STAY: readonly [number, number] = [0, 0];
 const STEPS: readonly (readonly [number, number])[] = [
   [0, -1],
   [1, -1],
@@ -84,8 +86,17 @@ const KEY_TALK = 0x74;
 const KEYS_HELP = [0x3f, 0x2f];
 const KEY_RETURN = 0x0d;
 const SPELL_POINTS_BYTE = 0x20;
+const NIGHT_VISION_BYTE = 0x30;
+const CAST_SPELL_BYTE = 0x4c;
+const PICKLOCK_BYTE = 0x43;
+const STRENGTH_BYTE = 0x15;
+const SEARCH_BYTE = 0x41;
+const SPELL_DRAW = 99;
+const KEY_FOXFIRE = 0x66;
+const KEY_NIGHT_VISION = 0x6e;
 const OPENABLE_KINDS: readonly number[] = [2, 4, 6, 7];
 const SPECIAL_TILE_FROM = 0x3b;
+const TALK_KIND = 10;
 const FIGHT_ROUTINE = 1;
 const FIGHT_ARGUMENT = 1;
 const HELP_PAGE = 3;
@@ -106,6 +117,9 @@ export const HELP_LINES: readonly (readonly [string, string])[] = [
 export const COMMAND_TEXTS = {
   helpFooter: 'Press Esc for the main menu,a command   letter to order or <cr> for more help.',
   checkWho: 'Select which character (a-h) or eXit',
+  spells: 'Foxfire, Night Vision or eXit',
+  spellFails: 'The spell fails.',
+  noResponse: 'There is no response.',
 } as const;
 const KEY_ALTER = 0x61;
 const KEY_ACTIVE = 0x61;
@@ -127,7 +141,8 @@ export type AlterDialog =
   | { step: 'trap'; routine: number; tile: number }
   | { step: 'door'; door: DoorState }
   | { step: 'check' }
-  | { step: 'sheet'; character: number };
+  | { step: 'sheet'; character: number }
+  | { step: 'spell' };
 
 export interface MovementState {
   world: MovementWorld;
@@ -138,6 +153,7 @@ export interface MovementState {
   clock?: Clock | undefined;
   help?: number | undefined;
   dialog?: AlterDialog | undefined;
+  passageLead?: number | undefined;
 }
 
 export function freshTrail(): Uint8Array {
@@ -257,8 +273,10 @@ function followerDirection(
   while (state.trail[cell] === TRAIL_UNSET && search(state, leader, budget)) budget <<= 2;
   const heading = state.trail[cell];
   if (heading === TRAIL_UNSET) return undefined;
-  const passable = (direction: number): boolean =>
-    direction >= 0 && open(state, follower[COLUMN_BYTE] + STEPS[direction][0], follower[ROW_BYTE] + STEPS[direction][1]);
+  const passable = (direction: number): boolean => {
+    if (direction === BEFORE_TABLE) return (state.passageLead ?? 0) !== 0;
+    return direction >= 0 && open(state, follower[COLUMN_BYTE] + STEPS[direction][0], follower[ROW_BYTE] + STEPS[direction][1]);
+  };
   if (passable(heading)) return heading;
   const turn = random(1) !== 0 ? 1 : -1;
   const aside = modulo(heading + turn);
@@ -285,8 +303,9 @@ function arrive(
   events: MovementEvent[],
 ): void {
   const mover = state.records[index];
-  const x = mover[COLUMN_BYTE] + STEPS[direction][0];
-  const y = mover[ROW_BYTE] + STEPS[direction][1];
+  const [dx, dy] = STEPS[direction] ?? STAY;
+  const x = mover[COLUMN_BYTE] + dx;
+  const y = mover[ROW_BYTE] + dy;
   const cell = y * GRID_SIZE + x;
   if (leading) state.trail.fill(TRAIL_UNSET);
   mover[COLUMN_BYTE] = x;
@@ -459,6 +478,9 @@ function searchAhead(previous: MovementState, random: (most: number) => number):
   const state = copy(previous);
   const subject = subjectOf(state);
   const record = state.records[state.active];
+  const [x, y] = ahead(record[COLUMN_BYTE], record[ROW_BYTE], record[FACING_BYTE]);
+  const kind = kindAhead(state, x, y);
+  if (kind !== NO_TRAP_KIND && kind < FIRST_PLAIN_KIND && record[SEARCH_BYTE] !== 0) state.passageLead = NO_DIRECTION;
   return searched(state, subject, beginSearch(subject, record[COLUMN_BYTE], record[ROW_BYTE], record[FACING_BYTE], random));
 }
 
@@ -561,6 +583,9 @@ function answerOpen(previous: MovementState, key: number, random: (most: number)
   const letter = key | LOWER;
   if (dialog?.step !== 'door' || (letter !== KEY_YES && letter !== KEY_NO)) return { state: previous, events: [] };
   const state = copy(previous);
+  const skilled = dialog.door.asking === 'spell' ? CAST_SPELL_BYTE : dialog.door.asking === 'pick' ? PICKLOCK_BYTE : STRENGTH_BYTE;
+  if (letter === KEY_YES && skilled !== undefined && dialog.door.records[dialog.door.active][skilled] !== 0)
+    state.passageLead = NO_DIRECTION;
   return opened(state, answerDoor(dialog.door, letter === KEY_YES, random));
 }
 
@@ -576,16 +601,52 @@ function command(previous: MovementState, letter: number, random: (most: number)
     const step = beginDoor(state, x, y);
     return step ? opened(state, step) : ignored;
   }
-  const screen = letter === KEY_SPELL ? 'spell' : letter === KEY_TALK ? 'talk' : undefined;
-  const events: MovementEvent[] = screen
-    ? [{ kind: 'handover', screen, character: previous.active }]
-    : [{ kind: 'routine', routine: FIGHT_ROUTINE, tile: FIGHT_ARGUMENT, character: previous.active }];
+  if (letter === KEY_SPELL) {
+    const state = copy(previous);
+    state.dialog = { step: 'spell' };
+    return { state, events: [{ kind: 'text', text: COMMAND_TEXTS.spells }] };
+  }
+  if (letter === KEY_TALK) {
+    const cell = y * GRID_SIZE + x;
+    const type = previous.world.extras.layers[0][cell];
+    const routine = previous.world.settings[TYPE_TABLE + type];
+    const talking = kindAhead(previous, x, y) === TALK_KIND;
+    const events: MovementEvent[] = talking
+      ? [{ kind: 'routine', routine, tile: type, character: previous.active }]
+      : [{ kind: 'text', text: COMMAND_TEXTS.noResponse }];
+    return { state: previous, events: [...events, ...order(previous)] };
+  }
+  const events: MovementEvent[] = [{ kind: 'routine', routine: FIGHT_ROUTINE, tile: FIGHT_ARGUMENT, character: previous.active }];
   return { state: previous, events: [...events, ...order(previous)] };
+}
+
+function spell(previous: MovementState, key: number, random: (most: number) => number): MovementStep {
+  const letter = key | LOWER;
+  if (letter === KEY_EXIT) {
+    const state = copy(previous);
+    state.dialog = undefined;
+    return { state, events: order(state) };
+  }
+  if (letter !== KEY_FOXFIRE && letter !== KEY_NIGHT_VISION) return { state: previous, events: [] };
+  const state = copy(previous);
+  state.dialog = undefined;
+  const record = state.records[state.active];
+  record[SPELL_POINTS_BYTE]--;
+  const events: MovementEvent[] = [];
+  if (record[CAST_SPELL_BYTE] !== 0) state.passageLead = NO_DIRECTION;
+  if (random(SPELL_DRAW) <= record[CAST_SPELL_BYTE]) {
+    if (letter === KEY_FOXFIRE) state.light = { ...(state.light ?? { word: 1, foxfire: false, unknown: [] }), foxfire: true };
+    else record[NIGHT_VISION_BYTE] = 1;
+  } else {
+    events.push({ kind: 'text', text: COMMAND_TEXTS.spellFails });
+  }
+  return { state, events: [...events, ...order(state)] };
 }
 
 function pressKey(previous: MovementState, key: number, random: (most: number) => number): MovementStep {
   if (previous.dialog?.step === 'trap') return trap(previous, key, random);
   if (previous.dialog?.step === 'door') return answerOpen(previous, key, random);
+  if (previous.dialog?.step === 'spell') return spell(previous, key, random);
   if (previous.dialog?.step === 'check' || previous.dialog?.step === 'sheet') return check(previous, key);
   if (previous.dialog) return alter(previous, key);
   if (KEYS_HELP.includes(key) || key === KEY_RETURN) return help(previous, key);

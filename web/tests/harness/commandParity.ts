@@ -13,7 +13,7 @@ import {
   type MovementEvent,
   type MovementState,
 } from '../../src/game/dungeon/movement.ts';
-import { buildWalk, seeded, type WalkFrame, type WalkOracle, type WalkSetup } from './dungeonOracle.ts';
+import { buildWalk, SEGMENT, seeded, type WalkFrame, type WalkOracle, type WalkSetup } from './dungeonOracle.ts';
 
 export interface Tally {
   cases: number;
@@ -40,6 +40,11 @@ export function draws(next: (most: number) => number): number[] {
   return [next(120), next(120), next(120), next(120)];
 }
 
+export function leadOf(oracle: WalkOracle): number {
+  const cpu = oracle.loop.machine.cpu;
+  return cpu.memory[cpu.physical(SEGMENT, 0x8b36)];
+}
+
 export function engineTexts(events: MovementEvent[]): string[] {
   return events.flatMap((event) => (event.kind === 'text' ? [event.text.trim()] : []));
 }
@@ -62,6 +67,7 @@ export function worldOf(data: GameData, oracle: WalkOracle, letter: number, fram
     light: { word: frame.light.word, foxfire: frame.light.foxfire, unknown: [...frame.light.unknown] },
     clock: clockOf(frame),
     dialog: undefined,
+    passageLead: leadOf(oracle),
   };
 }
 
@@ -86,7 +92,16 @@ export function check(
   const problems: string[] = [];
   if (step.state.active !== after.active) problems.push(`active ${step.state.active} oracle ${after.active}`);
   step.state.records.forEach((record, k) => {
-    const pick = (r: Uint8Array): number[] => [r[COLUMN_BYTE], r[ROW_BYTE], r[FACING_BYTE], r[LIFE_BYTE], r[STATUS_BYTE], r[IN_USE_BYTE]];
+    const pick = (r: Uint8Array): number[] => [
+      r[COLUMN_BYTE],
+      r[ROW_BYTE],
+      r[FACING_BYTE],
+      r[LIFE_BYTE],
+      r[STATUS_BYTE],
+      r[IN_USE_BYTE],
+      r[0x20],
+      r[0x30],
+    ];
     const got = pick(record);
     const want = pick(after.records[k]);
     if (!same(got, want)) problems.push(`character ${k} engine ${text(got)} oracle ${text(want)}`);
@@ -105,6 +120,10 @@ export function check(
   if (!same(after.clock, expected)) problems.push(`clock engine ${text(expected)} oracle ${text(before.clock)} to ${text(after.clock)}`);
   if (step.state.light && step.state.light.word !== after.light.word)
     problems.push(`light engine ${step.state.light.word} oracle ${after.light.word}`);
+  if (step.state.light && step.state.light.foxfire !== after.light.foxfire)
+    problems.push(`foxfire engine ${step.state.light.foxfire} oracle ${after.light.foxfire}`);
+  if ((step.state.passageLead ?? 0) !== leadOf(oracle))
+    problems.push(`lead byte engine ${step.state.passageLead ?? 0} oracle ${leadOf(oracle)}`);
   const routines = step.events.flatMap((event) => (event.kind === 'routine' ? [oracle.canon[event.routine]] : []));
   if (!same(routines, after.routines)) problems.push(`routines engine ${text(routines)} oracle ${text(after.routines)}`);
   const mine = engineTexts(step.events);
@@ -123,6 +142,7 @@ export function check(
       trail: after.trail.slice(),
       light: { word: after.light.word, foxfire: after.light.foxfire, unknown: [...after.light.unknown] },
       clock: clockOf(after),
+      passageLead: leadOf(oracle),
     },
   ];
 }

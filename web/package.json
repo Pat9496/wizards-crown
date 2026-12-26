@@ -18,7 +18,9 @@
     "tiles": "node tools/tiles.ts",
     "bundle": "node tools/bundle.ts",
     "disasm": "node tools/disasm.ts",
-    "disasm86": "node tools/disasm86.ts"
+    "disasm86": "node tools/disasm86.ts",
+    "extract-routines": "node --experimental-transform-types --no-warnings tools/extractRoutines.ts",
+    "survey-routines": "node --experimental-transform-types --no-warnings tools/surveyRoutines.ts"
   },
   "devDependencies": {
     "@capacitor/android": "^8.7.2",

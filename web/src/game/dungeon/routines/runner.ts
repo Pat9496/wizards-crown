@@ -1,0 +1,240 @@
+import type { Event } from '../../dungeonMachine.ts';
+import { LIBRARY_NAMES, type Expr, type Script, type Stmt } from './script.ts';
+
+const MASK = 0xffff;
+const MESSAGE_BASE = 0xb000;
+const MESSAGE_LIMIT = 60;
+const GROUP_SLOTS = 4;
+const BATTLE_RESULT = 0x82ca;
+const KEYBOARD = 0x16;
+const RETURN_FLAGS = 0x0242;
+const STEP_LIMIT = 100_000;
+
+export interface Host {
+  memory: Uint8Array;
+  base: number;
+  events: Event[];
+  random(most: number): number;
+  ask(): boolean;
+  key(): number;
+}
+
+export class ScriptError extends Error {}
+
+const signed = (value: number, width: 1 | 2): number => (width === 1 ? (value << 24) >> 24 : (value << 16) >> 16);
+
+export function libraryProvides(name: string): boolean {
+  return (LIBRARY_NAMES as readonly string[]).includes(name);
+}
+
+export class Runner {
+  private steps = 0;
+
+  constructor(
+    private readonly script: Script,
+    private readonly host: Host,
+  ) {}
+
+  read(offset: number, width: 1 | 2): number {
+    const at = this.host.base + (offset & MASK);
+    return width === 1 ? this.host.memory[at] : this.host.memory[at] | (this.host.memory[this.host.base + ((offset + 1) & MASK)] << 8);
+  }
+
+  write(offset: number, width: 1 | 2, value: number): void {
+    this.host.memory[this.host.base + (offset & MASK)] = value & 0xff;
+    if (width === 2) this.host.memory[this.host.base + ((offset + 1) & MASK)] = (value >> 8) & 0xff;
+  }
+
+  run(label: string, args: readonly number[]): number {
+    const name = this.script.entries[label];
+    if (name === undefined) throw new ScriptError(`Unknown routine ${label}`);
+    return this.callFunction(name, args);
+  }
+
+  private callFunction(name: string, args: readonly number[]): number {
+    const fn = this.script.functions[name];
+    if (!fn) throw new ScriptError(`Unknown function ${name}`);
+    const temps: number[] = [];
+    const result = this.block(fn.body, args, temps);
+    return result === undefined ? 0 : result;
+  }
+
+  private evaluate(e: Expr, args: readonly number[], temps: number[]): number {
+    switch (e.k) {
+      case 'n':
+        return e.v & MASK;
+      case 'arg':
+        return (args[e.i] ?? 0) & MASK;
+      case 't':
+        return temps[e.i] ?? 0;
+      case 'not':
+        return ~this.evaluate(e.a, args, temps) & MASK;
+      case 'neg':
+        return -this.evaluate(e.a, args, temps) & MASK;
+      case 'a': {
+        const a = this.evaluate(e.a, args, temps);
+        const b = this.evaluate(e.b, args, temps);
+        switch (e.o) {
+          case 'add':
+            return (a + b) & MASK;
+          case 'sub':
+            return (a - b) & MASK;
+          case 'and':
+            return a & b;
+          case 'or':
+            return a | b;
+          case 'xor':
+            return a ^ b;
+          case 'shl':
+            return (a << (b & 31)) & MASK;
+          case 'shr':
+            return a >>> (b & 31);
+          case 'sar':
+            return (signed(a, 2) >> (b & 31)) & MASK;
+          default:
+            return (signed(a, 2) * signed(b, 2)) & MASK;
+        }
+      }
+      case 'c': {
+        const mask = e.w === 1 ? 0xff : MASK;
+        const a = this.evaluate(e.a, args, temps) & mask;
+        const b = this.evaluate(e.b, args, temps) & mask;
+        const sa = signed(a, e.w);
+        const sb = signed(b, e.w);
+        switch (e.o) {
+          case 'eq':
+            return a === b ? 1 : 0;
+          case 'ne':
+            return a !== b ? 1 : 0;
+          case 'lt':
+            return sa < sb ? 1 : 0;
+          case 'le':
+            return sa <= sb ? 1 : 0;
+          case 'gt':
+            return sa > sb ? 1 : 0;
+          case 'ge':
+            return sa >= sb ? 1 : 0;
+          case 'ult':
+            return a < b ? 1 : 0;
+          case 'ule':
+            return a <= b ? 1 : 0;
+          case 'ugt':
+            return a > b ? 1 : 0;
+          case 'uge':
+            return a >= b ? 1 : 0;
+        }
+      }
+    }
+  }
+
+  private block(body: readonly Stmt[], args: readonly number[], temps: number[]): number | undefined {
+    for (const s of body) {
+      if (++this.steps > STEP_LIMIT) throw new ScriptError('Script ran too long');
+      switch (s.k) {
+        case 'load':
+          temps[s.t] = this.read(this.evaluate(s.at, args, temps), s.w);
+          break;
+        case 'store':
+          this.write(this.evaluate(s.at, args, temps), s.w, this.evaluate(s.v, args, temps));
+          break;
+        case 'call': {
+          const values = s.args.map((a) => this.evaluate(a, args, temps));
+          temps[s.t] = libraryProvides(s.fn) ? this.library(s.fn, values) : this.callFunction(s.fn, values);
+          break;
+        }
+        case 'if': {
+          const r = this.block(this.evaluate(s.c, args, temps) !== 0 ? s.yes : s.no, args, temps);
+          if (r !== undefined) return r;
+          break;
+        }
+        case 'switch': {
+          const v = this.evaluate(s.v, args, temps);
+          const r = this.block(v < s.cases.length ? s.cases[v] : s.otherwise, args, temps);
+          if (r !== undefined) return r;
+          break;
+        }
+        case 'ret':
+          return s.v ? this.evaluate(s.v, args, temps) : 0;
+      }
+    }
+    return undefined;
+  }
+
+  private library(name: string, a: readonly number[]): number {
+    const host = this.host;
+    switch (name) {
+      case 'message':
+        host.events.push({ kind: 'message', index: a[0] });
+        return 0;
+      case 'message_text': {
+        const pointer = a[0];
+        if (pointer > MESSAGE_BASE && pointer <= MESSAGE_BASE + MESSAGE_LIMIT) {
+          host.events.push({ kind: 'message', index: pointer - MESSAGE_BASE });
+          return 0;
+        }
+        let text = '';
+        for (let at = pointer, n = 0; n < 500; at++, n++) {
+          const byte = this.read(at, 1) & 0x7f;
+          if (byte === 0) break;
+          text += String.fromCharCode(byte);
+        }
+        host.events.push({ kind: 'text', text });
+        return 0;
+      }
+      case 'message_pair':
+        host.events.push({ kind: 'message', index: a[0] }, { kind: 'message', index: a[0] + 1 });
+        return 0;
+      case 'clear':
+        host.events.push({ kind: 'clear' });
+        return 0;
+      case 'yes_no': {
+        const answer = host.ask();
+        host.events.push({ kind: 'question', answer });
+        return answer ? 1 : 0;
+      }
+      case 'random':
+        return host.random(a[0]);
+      case 'save':
+        host.events.push({ kind: 'save' });
+        return 0;
+      case 'load_file':
+        host.events.push({ kind: 'file', at: a[0] });
+        return 0;
+      case 'wait_key':
+        return 0;
+      case 'read_key':
+        return host.key() & 0xff;
+      case 'interrupt': {
+        const number = a[0] & 0xff;
+        const at = a[1];
+        const regs = Array.from({ length: 6 }, (_, k) => this.read(at + 2 * k, 2));
+        if (number === KEYBOARD && regs[0] >> 8 === 0) {
+          const key = host.key() & 0xff;
+          regs[0] = (key << 8) | key;
+        }
+        regs.forEach((value, k) => this.write(at + 2 * k, 2, value));
+        host.events.push({ kind: 'interrupt', number });
+        return RETURN_FLAGS;
+      }
+      case 'camp':
+        host.events.push({ kind: 'camp' });
+        return 0;
+      case 'battle': {
+        const at = a[0];
+        const monsters: number[] = [];
+        const sizes: number[] = [];
+        for (let k = 0; k < GROUP_SLOTS; k++) {
+          const monster = this.read(at + GROUP_SLOTS - 1 - k, 1);
+          if ((monster & 0x80) === 0) {
+            monsters.push(monster);
+            sizes.push(this.read(at + 2 * GROUP_SLOTS - 1 - k, 1));
+          }
+        }
+        host.events.push({ kind: 'battle', monsters, sizes });
+        this.write(BATTLE_RESULT, 1, 0);
+        return BATTLE_RESULT;
+      }
+    }
+    throw new ScriptError(`Unknown library function ${name}`);
+  }
+}

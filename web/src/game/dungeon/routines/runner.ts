@@ -2,7 +2,7 @@ import type { Event } from '../../dungeonMachine.ts';
 import { ENGINE_LIBRARY, heapFree } from './library.ts';
 import { SIGHT_LIBRARY } from './sight.ts';
 import { emitText, ScriptError, type Environment } from './screens.ts';
-import { LIBRARY_NAMES, type Expr, type Script, type Stmt } from './script.ts';
+import { LIBRARY_NAMES, type CallFrame, type Expr, type Script, type ScriptFunction, type Stmt } from './script.ts';
 
 const MASK = 0xffff;
 const GROUP_SLOTS = 4;
@@ -20,6 +20,7 @@ export interface Host {
   ask(): boolean;
   key(): number;
   paint?: ((offset: number, value: number) => void) | undefined;
+  stackBase?: number | undefined;
   randomItem?: (() => void) | undefined;
 }
 
@@ -31,6 +32,8 @@ interface Frame {
   args: readonly number[];
   temps: number[];
   vars: number[];
+  entry: number | undefined;
+  bp: number | undefined;
 }
 
 const signed = (value: number, width: 1 | 2): number => (width === 1 ? (value << 24) >> 24 : (value << 16) >> 16);
@@ -66,21 +69,76 @@ export class Runner implements Environment {
     return width === 1 ? this.host.memory[at] : this.host.memory[at] | (this.host.memory[this.host.base + ((offset + 1) & MASK)] << 8);
   }
 
+  peek(segment: number, offset: number): number | undefined {
+    const absolute = ((segment << 4) + (offset & MASK)) & 0xfffff;
+    return this.host.memory.length >= 0x100000 ? this.host.memory[absolute] : undefined;
+  }
+
   write(offset: number, width: 1 | 2, value: number): void {
     this.host.memory[this.host.base + (offset & MASK)] = value & 0xff;
     if (width === 2) this.host.memory[this.host.base + ((offset + 1) & MASK)] = (value >> 8) & 0xff;
   }
 
-  run(label: string, args: readonly number[]): number {
+  run(label: string, args: readonly number[], entry?: number, bp?: number): number {
     const name = this.script.entries[label];
     if (name === undefined) throw new ScriptError(`Unknown routine ${label}`);
-    return this.callFunction(name, args);
+    const fn = this.script.functions[name];
+    if (fn?.stack && entry !== undefined && this.host.stackBase !== undefined) {
+      const returnSize = fn.far ? 4 : 2;
+      args.forEach((value, k) => this.writeStack(entry + returnSize + 2 * k, 2, value));
+      this.writeStack(entry, 2, 0);
+      if (fn.far) this.writeStack(entry + 2, 2, 0);
+      if (bp !== undefined && fn.bp !== undefined) this.writeStack(entry - 2, 2, bp);
+    }
+    return this.callFunction(name, args, entry);
   }
 
-  private callFunction(name: string, args: readonly number[]): number {
+  private stackAt(offset: number): number {
+    if (this.host.stackBase === undefined) throw new ScriptError('The stack segment is not known');
+    return this.host.stackBase + (offset & MASK);
+  }
+
+  private readStack(offset: number, width: 1 | 2): number {
+    const memory = this.host.memory;
+    const low = memory[this.stackAt(offset)];
+    return width === 1 ? low : low | (memory[this.stackAt(offset + 1)] << 8);
+  }
+
+  private writeStack(offset: number, width: 1 | 2, value: number): void {
+    this.host.memory[this.stackAt(offset)] = value & 0xff;
+    if (width === 2) this.host.memory[this.stackAt(offset + 1)] = (value >> 8) & 0xff;
+  }
+
+  private enter(fn: ScriptFunction, args: readonly number[], entry: number | undefined, caller: number | undefined): number[] {
+    const filled = [...args];
+    if (entry === undefined || this.host.stackBase === undefined) return filled;
+    const returnSize = fn.far ? 4 : 2;
+    for (let k = filled.length; k < fn.params; k++) filled.push(this.readStack(entry + returnSize + 2 * k, 2));
+    if (fn.stack) {
+      args.forEach((value, k) => this.writeStack(entry + returnSize + 2 * k, 2, value));
+      if (fn.bp !== undefined && caller !== undefined) this.writeStack(entry - 2, 2, caller);
+    }
+    return filled;
+  }
+
+  private callee(name: string, args: readonly number[], frame: Frame, at: CallFrame | undefined): number {
     const fn = this.script.functions[name];
     if (!fn) throw new ScriptError(`Unknown function ${name}`);
-    const frame: Frame = { args, temps: [], vars: [] };
+    const entry = frame.entry !== undefined && at ? (frame.entry - at.depth) & MASK : undefined;
+    if (fn.stack && (entry === undefined || this.host.stackBase === undefined))
+      throw new ScriptError(`Function ${name} needs the stack of its caller`);
+    if (fn.stack && at && entry !== undefined) {
+      this.writeStack(entry, 2, at.ret);
+      if (fn.far) this.writeStack(entry + 2, 2, at.seg);
+    }
+    return this.callFunction(name, this.enter(fn, args, entry, frame.bp), entry);
+  }
+
+  private callFunction(name: string, args: readonly number[], entry?: number): number {
+    const fn = this.script.functions[name];
+    if (!fn) throw new ScriptError(`Unknown function ${name}`);
+    const bp = entry !== undefined && fn.bp !== undefined ? (entry - fn.bp) & MASK : undefined;
+    const frame: Frame = { args, temps: [], vars: [], entry, bp };
     const flow = this.block(fn.body, frame);
     return flow !== undefined && 'r' in flow ? flow.r : 0;
   }
@@ -96,6 +154,12 @@ export class Runner implements Environment {
         return temps[e.i] ?? 0;
       case 'v':
         return frame.vars[e.i] ?? 0;
+      case 'bp':
+        if (frame.bp === undefined) throw new ScriptError('The frame pointer is not known');
+        return frame.bp;
+      case 'entry':
+        if (frame.entry === undefined) throw new ScriptError('The stack pointer is not known');
+        return frame.entry;
       case 'not':
         return ~this.evaluate(e.a, frame) & MASK;
       case 'neg':
@@ -167,10 +231,24 @@ export class Runner implements Environment {
         case 'store':
           this.write(this.evaluate(s.at, frame), s.w, this.evaluate(s.v, frame));
           break;
+        case 'sload':
+          temps[s.t] = this.readStack(this.evaluate(s.at, frame), s.w);
+          break;
+        case 'sstore':
+          this.writeStack(this.evaluate(s.at, frame), s.w, this.evaluate(s.v, frame));
+          break;
         case 'call': {
           const values = s.args.map((a) => this.evaluate(a, frame));
+          if (s.cont) {
+            const continuation = this.script.functions[s.fn];
+            if (!continuation) throw new ScriptError(`Unknown function ${s.fn}`);
+            const flow = this.block(continuation.body, { args: values, temps: [], vars: frame.vars, entry: frame.entry, bp: frame.bp });
+            if (flow !== undefined) return flow;
+            if (this.halted) return { h: true };
+            break;
+          }
           if (libraryProvides(s.fn)) this.calls.set(s.fn, (this.calls.get(s.fn) ?? 0) + 1);
-          temps[s.t] = libraryProvides(s.fn) ? this.library(s.fn, values) : this.callFunction(s.fn, values);
+          temps[s.t] = libraryProvides(s.fn) ? this.library(s.fn, values) : this.callee(s.fn, values, frame, s.frame);
           if (this.halted) return { h: true };
           break;
         }
@@ -180,7 +258,7 @@ export class Runner implements Environment {
           const physical = ((this.read(at + 2, 2) << 4) + this.read(at, 2)) & 0xfffff;
           const name = s.targets[physical];
           if (name === undefined) throw new ScriptError(`Indirect call to 0x${physical.toString(16)}`);
-          temps[s.t] = libraryProvides(name) ? this.library(name, values) : this.callFunction(name, values);
+          temps[s.t] = libraryProvides(name) ? this.library(name, values) : this.callee(name, values, frame, s.frame);
           if (this.halted) return { h: true };
           break;
         }

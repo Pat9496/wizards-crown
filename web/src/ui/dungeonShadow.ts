@@ -4,7 +4,7 @@ import type { Event } from '../game/dungeonMachine.ts';
 import { ROUTINE_COUNTS } from '../game/dungeon/routines/extract.ts';
 import type { LiveRoutines } from '../game/dungeon/routines/live.ts';
 import { Runner, ScriptError } from '../game/dungeon/routines/runner.ts';
-import type { Script } from '../game/dungeon/routines/script.ts';
+import { usesStack, type Script } from '../game/dungeon/routines/script.ts';
 import { GRID_SIZE, type DungeonExtras } from '../game/model.ts';
 import {
   COLUMN_BYTE,
@@ -613,6 +613,7 @@ export class Shadow {
       return { found };
     }
     if (!scripts.script.entries[label]) return { skip: `routine ${label} not lifted` };
+    if (usesStack(scripts.script, label)) return { skip: `routine ${label} uses the program stack` };
     if (entry.tile !== event.tile) add('square routine tile', String(event.tile), String(entry.tile));
     if (entry.character !== event.character) add('square routine character', String(event.character), String(entry.character));
     found.push(...compare(this.key, step.state, before, entry.frameBefore));

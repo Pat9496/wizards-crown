@@ -32,7 +32,8 @@ describe('routines of the DOS program as scripts', () => {
     const { script, failures } = extractDos(exe, records, start.header, (name) => dos.read(name));
     const total = ROUTINE_COUNTS.reduce((a, b) => a + b, 0);
     expect(Object.keys(script.entries).length + Object.keys(failures).length).toBe(total);
-    expect(Object.keys(failures).sort()).toEqual(['A27', 'E19', 'G6', 'H4', 'H6', 'I6', 'J4']);
+    expect(failures).toEqual({});
+    const framed = new Set<string>();
     const compared = new Set<string>();
     const needs = new Map<string, number>();
     const exercised = new Map<string, number>();
@@ -85,6 +86,9 @@ describe('routines of the DOS program as scripts', () => {
           for (let type = 0; type < 256; type++) if (settings[TYPE_TABLE + type] === routine) tiles.push(type);
           const tile = tiles.length ? tiles[trial % tiles.length] : 3;
           const copy = machine.cpu.memory.slice();
+          const entry = (machine.cpu.r[4] - 2 * 2 - 4) & 0xffff;
+          const stackBase = machine.cpu.s[2] * 16;
+          const callerBp = machine.cpu.r[5];
           try {
             machine.run(routine, tile, 0);
           } catch {
@@ -95,13 +99,14 @@ describe('routines of the DOS program as scripts', () => {
           const runner = new Runner(script, {
             memory: copy,
             base: DS_BASE,
+            stackBase,
             events,
             random: mirror.random,
             ask: mirror.ask,
             key: mirror.key,
           });
           try {
-            runner.run(label, [tile, PARTY_BASE]);
+            runner.run(label, [tile, PARTY_BASE], entry, callerBp);
           } catch (error) {
             if (!(error instanceof ScriptError)) throw error;
             const missing = /^Unknown function (\w+)$/.exec(error.message)?.[1];
@@ -112,6 +117,20 @@ describe('routines of the DOS program as scripts', () => {
           if (copy[DS_BASE + 0x7311] === 0) events.push({ kind: 'leave' });
           if (runner.halted) events.push({ kind: 'ending' });
           compared.add(label);
+          const fn = script.functions[script.entries[label]];
+          if (fn.stack && fn.bp !== undefined) {
+            framed.add(label);
+            const low = stackBase + ((entry - fn.bp) & 0xffff);
+            const high = stackBase + entry + 4 + 4;
+            for (let k = low; k < high; k++) {
+              if (machine.cpu.memory[k] !== copy[k]) {
+                mismatches.push(
+                  `${label} trial ${trial}: stack differs at ${k - stackBase}: program ${machine.cpu.memory[k]} engine ${copy[k]}`,
+                );
+                break;
+              }
+            }
+          }
           for (const name of runner.calls.keys()) exercised.set(name, (exercised.get(name) ?? 0) + 1);
           const after = machine.cpu.memory;
           let differs = -1;
@@ -123,7 +142,10 @@ describe('routines of the DOS program as scripts', () => {
           }
           if (JSON.stringify(events) !== JSON.stringify(machine.events))
             mismatches.push(`${label} trial ${trial}: events ${JSON.stringify(events)} against ${JSON.stringify(machine.events)}`);
-          else if (differs >= 0) mismatches.push(`${label} trial ${trial}: memory differs at 0x${differs.toString(16)}`);
+          else if (differs >= 0)
+            mismatches.push(
+              `${label} trial ${trial}: memory differs at 0x${differs.toString(16)}: program ${after[DS_BASE + differs]} engine ${copy[DS_BASE + differs]}`,
+            );
         }
       }
     });
@@ -133,6 +155,7 @@ describe('routines of the DOS program as scripts', () => {
         .map(([k, v]) => `${k}:${v}`)
         .join(' ')}`,
     );
+    console.log(`framed routines compared ${[...framed].sort().join(' ')}`);
     expect(mismatches.slice(0, 20)).toEqual([]);
     expect(compared.size).toBeGreaterThan(0);
   }, 120_000);

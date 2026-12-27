@@ -1,7 +1,7 @@
 import { DATA_SEGMENT, DungeonMachine, HOOK_ADDRESSES } from '../../dungeonMachine.ts';
-import type { Arithmetic, Compare, Expr, LibraryName, Script, ScriptFunction, Stmt } from './script.ts';
+import type { Arithmetic, CallFrame, Compare, Expr, LibraryName, Script, ScriptFunction, Stmt } from './script.ts';
 import { decode } from './disasm.ts';
-import { Runner, ScriptError } from './runner.ts';
+import { Runner, ScriptError, libraryProvides } from './runner.ts';
 
 export const ROUTINE_COUNTS = [30, 10, 30, 19, 24, 32, 15, 15, 9, 27, 5, 15];
 
@@ -11,6 +11,9 @@ const FATAL_ERROR = 0x18ef7;
 const STMT_LIMIT = 60000;
 const DEPTH_LIMIT = 12;
 const WORD = 0xffff;
+let lifters = 0;
+const NEEDS_STACK =
+  /too large|address of the frame|indexed frame access|takes \d+ arguments|read of an unset local|frame slot out of range/;
 
 const LIBRARY = new Map<number, LibraryName>([
   [HOOK_ADDRESSES.message, 'message'],
@@ -149,11 +152,13 @@ interface Context {
   memory: Uint8Array;
   memories: readonly Uint8Array[];
   opaque: Map<string, string>;
-  liftFunction(physical: number, segmentBase: number, far: boolean, depth: number): ScriptFunction;
+  liftFunction(physical: number, segmentBase: number, far: boolean, depth: number, stack: boolean): ScriptFunction;
+  register(name: string, fn: ScriptFunction): void;
 }
 
 const hex = (value: number, digits = 5): string => value.toString(16).padStart(digits, '0');
 const functionName = (physical: number): string => `f_${hex(physical)}`;
+const stackName = (physical: number): string => `s_${hex(physical)}`;
 
 interface Operand {
   kind: 'reg' | 'imm' | 'mem';
@@ -177,7 +182,7 @@ function parseOperand(text: string, wide: boolean): Operand {
   const memoryWide = m[2] ? m[2] === 'word' : wide;
   const absolute = /^0x([0-9a-f]+)$/.exec(inner);
   if (absolute) return { kind: 'mem', wide: memoryWide, segment: m[1] ?? '', disp: parseInt(absolute[1], 16) };
-  const based = /^(bx|si|di|bp)(?:([+-])0x([0-9a-f]+))?$/.exec(inner);
+  const based = /^(bx\+si|bx\+di|bp\+si|bp\+di|bx|si|di|bp)(?:([+-])0x([0-9a-f]+))?$/.exec(inner);
   if (!based) return fail(`address ${inner}`);
   const disp = based[3] ? (based[2] === '-' ? -parseInt(based[3], 16) : parseInt(based[3], 16)) : 0;
   return { kind: 'mem', wide: memoryWide, segment: m[1] ?? '', base: based[1], disp };
@@ -193,12 +198,18 @@ class Lifter {
   private readonly headers = new Set<number>();
   private variables = 0;
   private loopCount = 0;
+  private frameBytes = 0;
+  private readonly id = lifters++;
+  private readonly joins = new Set<number>();
+  private readonly signatures = new Set<string>();
+  private bpOffset: number | undefined;
 
   constructor(
     private readonly context: Context,
     private readonly segmentBase: number,
     private readonly far: boolean,
     private readonly depth: number,
+    private readonly stack = false,
   ) {
     this.frame.argBase = far ? 6 : 4;
   }
@@ -235,10 +246,40 @@ class Lifter {
   }
 
   private address(st: State, o: Operand): Expr {
+    if (this.isStack(o)) return this.stackAddress(st, o);
     if (o.segment && o.segment !== 'ds') fail(`segment ${o.segment}`);
     if (!o.base) return num(o.disp ?? 0);
     if (o.base === 'bp') return fail('address of the frame');
-    return arith('add', this.reg(st, o.base as Reg), num(o.disp ?? 0));
+    return arith('add', this.indexed(st, o.base), num(o.disp ?? 0));
+  }
+
+  private isStack(o: Operand): boolean {
+    return o.segment === 'ss' || (o.base !== undefined && o.base.startsWith('bp') && o.segment !== 'ds');
+  }
+
+  private indexed(st: State, base: string): Expr {
+    const parts = base.split('+') as Reg[];
+    return parts.slice(1).reduce<Expr>((sum, part) => arith('add', sum, this.reg(st, part)), this.reg(st, parts[0]));
+  }
+
+  private stackAddress(st: State, o: Operand): Expr {
+    if (!this.stack) return fail(o.base === 'bp' ? 'address of the frame' : 'indexed frame access');
+    const disp = num(o.disp ?? 0);
+    if (!o.base) return disp;
+    if (o.base.startsWith('bp')) {
+      if (this.bpOffset === undefined) return fail('bp without a frame');
+      const rest = o.base.slice(3);
+      const frame: Expr = { k: 'bp' };
+      return arith('add', rest ? arith('add', frame, this.reg(st, rest as Reg)) : frame, disp);
+    }
+    return arith('add', this.indexed(st, o.base), disp);
+  }
+
+  private noteArgument(o: Operand): void {
+    const f = this.frame;
+    if (!f.seen || o.base !== 'bp') return;
+    const k = o.disp ?? 0;
+    if (k >= f.argBase && (k - f.argBase) % 2 === 0) this.params.value = Math.max(this.params.value, (k - f.argBase) / 2 + 1);
   }
 
   private frameSlot(o: Operand): { key: number; arg?: number } {
@@ -256,6 +297,13 @@ class Lifter {
   }
 
   private load(st: State, out: Stmt[], o: Operand): Expr {
+    if (this.stack && this.isStack(o)) {
+      this.noteArgument(o);
+      const t = this.newTemp();
+      this.emit(out, { k: 'sload', t, w: o.wide ? 2 : 1, at: this.stackAddress(st, o) });
+      if (!o.wide) st.bytes.add(t);
+      return { k: 't', i: t };
+    }
     if (o.base === 'bp' || o.segment === 'ss') {
       if (o.base !== 'bp') fail('stack segment access');
       const slot = this.frameSlot(o);
@@ -272,6 +320,11 @@ class Lifter {
   }
 
   private storeMem(st: State, out: Stmt[], o: Operand, value: Expr): void {
+    if (this.stack && this.isStack(o)) {
+      this.noteArgument(o);
+      this.emit(out, { k: 'sstore', w: o.wide ? 2 : 1, at: this.stackAddress(st, o), v: o.wide ? value : arith('and', value, num(0xff)) });
+      return;
+    }
     if (o.base === 'bp' || o.segment === 'ss') {
       if (o.base !== 'bp') fail('stack segment access');
       const slot = this.frameSlot(o);
@@ -353,6 +406,8 @@ class Lifter {
         this.frame.high = n;
         this.frame.argBase = n + (this.far ? 6 : 4);
         this.frame.seen = true;
+        this.frameBytes = 2 + n;
+        this.bpOffset = 2 + n;
       } else {
         if (second.text !== 'mov bp, sp') fail('prologue');
         start = at + decode(memory, at).length + second.length;
@@ -366,11 +421,17 @@ class Lifter {
         this.frame.low = -n;
         this.frame.high = 0;
         this.frame.seen = true;
+        this.frameBytes = 2 + n;
+        this.bpOffset = 2;
       }
     }
     this.scan(start);
+    if (this.stack) this.slots.clear();
     this.walk(body, start, st, new Set(), false);
-    return { params: this.params.value, body };
+    const result: ScriptFunction = { params: this.params.value, body, far: this.far, segment: this.segmentBase >> 4 };
+    if (this.bpOffset !== undefined) result.bp = this.bpOffset;
+    if (this.stack) result.stack = true;
+    return result;
   }
 
   private scan(start: number): void {
@@ -380,6 +441,8 @@ class Lifter {
     let compare = 0;
     let index = 0;
     let search = 0;
+    const edges = new Map<number, number>();
+    const edge = (to: number): void => void edges.set(to, (edges.get(to) ?? 0) + 1);
     while (pending.length) {
       let at = pending.pop()!;
       while (!seen.has(at) && seen.size < STMT_LIMIT) {
@@ -405,7 +468,9 @@ class Lifter {
           if (text.includes('near')) to = this.nearTarget(next, to);
           if (to < at || (to === at && jump[1] !== 'jmp')) this.headers.add(to);
           pending.push(to);
+          edge(to);
           if (jump[1] === 'jmp') break;
+          edge(next);
         } else if (search && text === `jmp cs:word [si+0x${search.toString(16).padStart(4, '0')}]`) {
           for (let k = 0; k < index; k += 4) {
             const entry = this.segmentBase + search + k;
@@ -418,9 +483,44 @@ class Lifter {
             pending.push(this.segmentBase + (memory[table + 2 * k] | (memory[table + 2 * k + 1] << 8)));
           break;
         } else if (/^jmp /.test(text) || text === 'hlt') break;
+        else edge(next);
         at = next;
       }
     }
+    if (this.stack) for (const [to, count] of edges) if (count >= 2 && !this.headers.has(to)) this.joins.add(to);
+  }
+
+  private outline(out: Stmt[], at: number, st: State): boolean {
+    const first = decode(this.context.memory, at).text;
+    if (/^(j[a-z]+|adc|sbb|cmc)\b/.test(first) && !first.startsWith('jmp')) return false;
+    const regs = (Object.keys(REG16) as Reg[]).filter((r) => st.regs[r] !== null);
+    const mask = regs.join('');
+    const within = [...st.loops.values()].map((l) => l.id).join('_');
+    const name = `j_${hex(at)}_${this.id}_${mask}${within ? `_l${within}` : ''}`;
+    if (!this.signatures.has(name)) {
+      this.signatures.add(name);
+      const inside: State = {
+        regs: { ax: null, cx: null, dx: null, bx: null, si: null, di: null },
+        locals: new Map(),
+        pushes: [],
+        flags: null,
+        bound: -1,
+        lowOk: false,
+        bytes: st.bytes,
+        loops: new Map(st.loops),
+      };
+      regs.forEach((r, i) => {
+        inside.regs[r] = { k: 'arg', i };
+      });
+      const body: Stmt[] = [];
+      this.walk(body, at, inside, new Set(), true);
+      const fn: ScriptFunction = { params: regs.length, body, far: this.far, stack: true };
+      if (this.bpOffset !== undefined) fn.bp = this.bpOffset;
+      this.context.register(name, fn);
+    }
+    const t = this.newTemp();
+    this.emit(out, { k: 'call', t, fn: name, args: regs.map((r) => st.regs[r]!), cont: true });
+    return true;
   }
 
   private nearTarget(next: number, target16: number): number {
@@ -464,8 +564,20 @@ class Lifter {
       this.frame.high = n;
       this.frame.argBase = n + (this.far ? 6 : 4);
       this.frame.seen = true;
+      this.frameBytes = 2 + n;
+      this.bpOffset = 2 + n;
+      if (this.stack) {
+        const ip = num(at + decode(this.context.memory, at).length - this.segmentBase);
+        const cs = num(this.segmentBase >> 4);
+        const frame: Expr = { k: 'bp' };
+        const below = (distance: number): Expr => arith('add', frame, num(distance));
+        this.emit(out, { k: 'sstore', w: 2, at: below(this.bpOffset - 4), v: ip });
+        this.emit(out, { k: 'sstore', w: 2, at: below(-2), v: cs });
+        this.emit(out, { k: 'sstore', w: 2, at: below(-4), v: ip });
+      }
       return;
     }
+    const pending = st.pushes.length;
     let consumedSegment = false;
     if (!far && st.pushes.length && st.pushes[st.pushes.length - 1].segment) {
       st.pushes.pop();
@@ -491,7 +603,15 @@ class Lifter {
         this.context.opaque.set(fn, 'provided by the engine');
       } else {
         try {
-          callee = this.context.liftFunction(physical, segmentBase, isFar, this.depth + 1);
+          if (this.stack) {
+            try {
+              callee = this.context.liftFunction(physical, segmentBase, isFar, this.depth + 1, true);
+              fn = stackName(physical);
+            } catch (error) {
+              if (!(error instanceof Unsupported)) throw error;
+              callee = this.context.liftFunction(physical, segmentBase, isFar, this.depth + 1, false);
+            }
+          } else callee = this.context.liftFunction(physical, segmentBase, isFar, this.depth + 1, false);
         } catch (error) {
           if (!(error instanceof Unsupported)) throw error;
           fn = `lib_${hex(physical)}`;
@@ -504,15 +624,27 @@ class Lifter {
         args = this.takePushes(st, callee.params);
         st.pushes = st.pushes.filter((p) => p.saved);
       } else args = this.takePushes(st, adjusted);
-      if (callee && args.length < callee.params) fail(`callee ${fn} takes ${callee.params} arguments, ${args.length} pushed`);
+      if (callee && args.length < callee.params && !this.stack)
+        fail(`callee ${fn} takes ${callee.params} arguments, ${args.length} pushed`);
     }
     const t = this.newTemp();
-    this.emit(out, { k: 'call', t, fn, args });
+    const statement: Stmt = { k: 'call', t, fn, args };
+    if (!library) statement.frame = this.callFrame(at, pending, isFar && !consumedSegment);
+    this.emit(out, statement);
     st.regs.ax = { k: 't', i: t };
     st.regs.cx = null;
     st.regs.dx = null;
     st.regs.bx = null;
     st.flags = null;
+  }
+
+  private callFrame(at: number, pending: number, farReturn: boolean): CallFrame {
+    const call = decode(this.context.memory, at);
+    return {
+      depth: this.frameBytes + 2 * pending + (farReturn ? 4 : 2),
+      ret: (at + call.length - this.segmentBase) & WORD,
+      seg: (this.segmentBase >> 4) & WORD,
+    };
   }
 
   private staticValues(e: Expr): number[] {
@@ -557,13 +689,14 @@ class Lifter {
       const physical = ((segment << 4) + offset) & 0xfffff;
       if (targets[physical] !== undefined) return;
       if (physical >= this.context.memory.length) fail('indirect target outside memory');
-      this.context.liftFunction(physical, segment << 4, true, this.depth + 1);
+      this.context.liftFunction(physical, segment << 4, true, this.depth + 1, false);
       targets[physical] = functionName(physical);
     });
     const count = this.arity(at);
+    const pending = st.pushes.length;
     const args = this.takePushes(st, count);
     const t = this.newTemp();
-    this.emit(out, { k: 'calltable', t, at: address, targets, args });
+    this.emit(out, { k: 'calltable', t, at: address, targets, args, frame: this.callFrame(at, pending, true) });
     st.regs.ax = { k: 't', i: t };
     st.regs.cx = null;
     st.regs.dx = null;
@@ -668,6 +801,7 @@ class Lifter {
     let skip = entered;
     for (;;) {
       if (!skip && this.headers.has(at) && this.searchSwitch(out, at, st, seen)) return;
+      if (this.stack && !skip && this.joins.has(at) && st.pushes.length === 0 && this.outline(out, at, st)) return;
       if (this.headers.has(at) && !skip) {
         const active = st.loops.get(at);
         if (active) {
@@ -831,7 +965,21 @@ class Lifter {
             break;
           }
           case 'div': {
-            if (/\bbyte\b/.test(rest) || REG8[rest]) fail('byte div');
+            if (/\bbyte\b/.test(rest) || REG8[rest]) {
+              const dividend = this.reg(st, 'ax');
+              const divisor = this.source(st, out, parseOperand(rest, false));
+              const quotient = this.newTemp();
+              this.emit(out, { k: 'call', t: quotient, fn: 'udivide', args: [dividend, divisor] });
+              const remainder = this.newTemp();
+              this.emit(out, { k: 'call', t: remainder, fn: 'uremainder', args: [dividend, divisor] });
+              st.regs.ax = arith(
+                'or',
+                arith('and', { k: 't', i: quotient }, num(0xff)),
+                arith('shl', arith('and', { k: 't', i: remainder }, num(0xff)), num(8)),
+              );
+              st.flags = null;
+              break;
+            }
             const ax = this.reg(st, 'ax');
             const high = this.reg(st, 'dx');
             if (!isNum(high) || high.v !== 0) fail('div of a wide dividend');
@@ -854,13 +1002,18 @@ class Lifter {
             st.regs.dx = arith('sar', this.reg(st, 'ax'), num(15));
             break;
           case 'push': {
-            if (rest === 'cs') st.pushes.push({ e: num(0), saved: false, segment: true });
+            const before = st.pushes.length;
+            if (rest === 'cs') st.pushes.push({ e: num(this.segmentBase >> 4), saved: false, segment: true });
             else if (rest === 'bp') break;
             else if (REG16[rest]) st.pushes.push({ e: this.reg(st, REG16[rest]), saved: rest === 'si' || rest === 'di', segment: false });
             else if (/^0x[0-9a-f]+$/.test(rest)) st.pushes.push({ e: num(parseInt(rest, 16)), saved: false, segment: false });
             else {
               const o = parseOperand(rest, true);
               st.pushes.push({ e: this.source(st, out, o), saved: false, segment: false });
+            }
+            if (this.stack) {
+              const at = arith('add', { k: 'entry' }, num(-(this.frameBytes + 2 * (before + 1))));
+              this.emit(out, { k: 'sstore', w: 2, at, v: st.pushes[st.pushes.length - 1].e });
             }
             break;
           }
@@ -978,6 +1131,8 @@ export interface Extraction {
 
 class Extractor {
   readonly functions = new Map<number, ScriptFunction | Unsupported>();
+  readonly frames = new Map<number, ScriptFunction | Unsupported>();
+  readonly extras = new Map<string, ScriptFunction>();
   readonly active = new Set<number>();
   readonly opaque = new Map<string, string>();
   readonly context: Context;
@@ -987,26 +1142,43 @@ class Extractor {
       memory: memories[0],
       memories,
       opaque: this.opaque,
-      liftFunction: (physical, segmentBase, far, depth) => this.lift(physical, segmentBase, far, depth),
+      liftFunction: (physical, segmentBase, far, depth, stack) => this.lift(physical, segmentBase, far, depth, stack),
+      register: (name, fn) => {
+        this.extras.set(name, fn);
+      },
     };
   }
 
-  lift(physical: number, segmentBase: number, far: boolean, depth: number): ScriptFunction {
-    const cached = this.functions.get(physical);
+  lift(physical: number, segmentBase: number, far: boolean, depth: number, stack = false): ScriptFunction {
+    const cache = stack ? this.frames : this.functions;
+    const cached = cache.get(physical);
     if (cached instanceof Unsupported) throw new Unsupported(`callee ${functionName(physical)}: ${cached.message}`);
     if (cached) return cached;
-    if (this.active.has(physical)) fail('recursion');
+    const key = stack ? -physical - 1 : physical;
+    if (this.active.has(key)) fail('recursion');
     if (depth > DEPTH_LIMIT) fail('callee depth');
-    this.active.add(physical);
+    this.active.add(key);
     try {
-      const fn = new Lifter(this.context, segmentBase, far, depth).lift(physical);
-      this.functions.set(physical, fn);
+      let fn: ScriptFunction;
+      const provided = libraryProvides(`lib_${hex(physical)}`);
+      if (stack) {
+        if (provided) fail('provided by the engine');
+        fn = new Lifter(this.context, segmentBase, far, depth, true).lift(physical);
+      } else {
+        try {
+          fn = new Lifter(this.context, segmentBase, far, depth).lift(physical);
+        } catch (error) {
+          if (provided || !(error instanceof Unsupported) || !NEEDS_STACK.test(error.message)) throw error;
+          fn = new Lifter(this.context, segmentBase, far, depth, true).lift(physical);
+        }
+      }
+      cache.set(physical, fn);
       return fn;
     } catch (error) {
-      if (error instanceof Unsupported) this.functions.set(physical, error);
+      if (error instanceof Unsupported) cache.set(physical, error);
       throw error;
     } finally {
-      this.active.delete(physical);
+      this.active.delete(key);
     }
   }
 }
@@ -1061,6 +1233,8 @@ export function extractFunctions(
   }
   const functions: Record<string, ScriptFunction> = {};
   for (const [physical, fn] of extractor.functions) if (!(fn instanceof Unsupported)) functions[functionName(physical)] = fn;
+  for (const [physical, fn] of extractor.frames) if (!(fn instanceof Unsupported)) functions[stackName(physical)] = fn;
+  for (const [name, fn] of extractor.extras) functions[name] = fn;
   return { script: { entries, functions }, failures, opaque: Object.fromEntries(extractor.opaque) };
 }
 
@@ -1092,5 +1266,7 @@ export function extractDos(
     }
   });
   for (const [physical, fn] of extractor.functions) if (!(fn instanceof Unsupported)) functions[functionName(physical)] = fn;
+  for (const [physical, fn] of extractor.frames) if (!(fn instanceof Unsupported)) functions[stackName(physical)] = fn;
+  for (const [name, fn] of extractor.extras) functions[name] = fn;
   return { script: { entries, functions }, failures, opaque: Object.fromEntries(extractor.opaque) };
 }

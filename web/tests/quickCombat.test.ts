@@ -6,12 +6,14 @@ import { callFar } from '../src/game/dosMachine.ts';
 import { DungeonLoop } from '../src/game/dungeonLoop.ts';
 import { DungeonMachine, HOOK_ADDRESSES, type Event } from '../src/game/dungeonMachine.ts';
 import {
-  blockedQuickCombat,
   liftQuickCombat,
+  liftQuickStack,
   QUICK_ENTRIES,
+  QUICK_STACK,
   runQuickCombat,
   type QuickEntry,
   type QuickScripts,
+  type QuickStack,
 } from '../src/game/dungeon/quickCombat.ts';
 import { ScriptError } from '../src/game/dungeon/routines/screens.ts';
 import type { Host } from '../src/game/dungeon/routines/runner.ts';
@@ -76,8 +78,39 @@ function screenDifference(a: Uint8Array, b: Uint8Array): number {
   return -1;
 }
 
-const PHYSICAL: Record<QuickEntry, number> = { opponent: 0x14670, monsterFighter: 0x14ff8, partyFighter: 0x150e3, bonus: 0x1523e };
+const PHYSICAL: Record<QuickEntry | QuickStack, number> = {
+  opponent: 0x14670,
+  monsterFighter: 0x14ff8,
+  partyFighter: 0x150e3,
+  bonus: 0x1523e,
+  start: 0x13cd6,
+  monsters: 0x13f5c,
+  party: 0x141e6,
+  list: 0x143f4,
+  round: 0x1471a,
+  draw: 0x14b7c,
+  finish: 0x14dc0,
+};
+const STACK_LIMIT = 3_000_000;
+const RETURN_BYTES = 4;
 const CODE_SEGMENT = 0x13cd;
+
+function frameDifference(
+  scripts: QuickScripts,
+  which: string,
+  a: Uint8Array,
+  b: Uint8Array,
+  stackBase: number,
+  entry: number,
+  count: number,
+): number {
+  const fn = scripts.script.functions[scripts.script.entries[which]];
+  if (fn.bp === undefined || !fn.stack) return -1;
+  const low = (entry - fn.bp) & 0xffff;
+  const high = entry + RETURN_BYTES + 2 * count;
+  for (let k = low; k < high; k++) if (a[stackBase + k] !== b[stackBase + k]) return k;
+  return -1;
+}
 
 const ITEM_CHOICES = [0xff, 0xff, 0x19, 0x1a, 0x25, 0x30, 0x31, 0x32, 0x33, 0x36, 0x39, 0x3a, 0x0b, 0x40, 0x02];
 
@@ -88,6 +121,9 @@ describe.skipIf(!findImages().dos)('the quick combat helpers against the DOS pro
   const exe = dos?.read('wc.exe');
   const records = start?.characters.map((c) => c.record) ?? [];
   const lifted: QuickScripts | undefined = dos ? liftQuickCombat(exe!, records, start!.header, (name) => dos.read(name)) : undefined;
+  const stacked: QuickScripts | undefined = dos
+    ? liftQuickStack(exe!, records, start!.header, (name: string) => dos.read(name))
+    : undefined;
 
   const build = (): DungeonMachine =>
     new DungeonMachine({
@@ -149,10 +185,13 @@ describe.skipIf(!findImages().dos)('the quick combat helpers against the DOS pro
 
   const check = (
     name: string,
-    which: QuickEntry,
+    which: string,
     args: () => number[],
     prepare: (n: () => number) => void,
     compareResult: boolean,
+    scripts: QuickScripts | undefined = lifted,
+    limit = STEP_LIMIT,
+    count = TRIALS,
   ): { mismatches: string[]; tally: Tally } => {
     const mismatches: string[] = [];
     const tally: Tally = { trials: 0, draws: 0, stopped: 0, texts: 0 };
@@ -160,8 +199,12 @@ describe.skipIf(!findImages().dos)('the quick combat helpers against the DOS pro
     base.placeParty();
     const snapshot = base.cpu.memory.slice();
     const sp = base.cpu.r[4];
-    const target = { segment: CODE_SEGMENT, offset: PHYSICAL[which] - CODE_SEGMENT * 16 };
-    for (let trial = 0; trial < TRIALS; trial++) {
+    const known = PHYSICAL[which as QuickEntry | QuickStack];
+    const compiled = scripts!.script.functions[scripts!.script.entries[which]];
+    const segment = known === undefined ? compiled.segment! : CODE_SEGMENT;
+    const physical = known ?? parseInt(scripts!.script.entries[which].slice(2), 16);
+    const target = { segment, offset: physical - segment * 16 };
+    for (let trial = 0; trial < count; trial++) {
       const next = sequence(trial + 1);
       base.cpu.memory.set(snapshot);
       base.cpu.r[4] = sp;
@@ -185,13 +228,34 @@ describe.skipIf(!findImages().dos)('the quick combat helpers against the DOS pro
         c.r[0] = key & 0xff;
       });
       base.cpu.hooks.set(0xfef4, () => undefined);
+      base.cpu.hooks.set(HOOK_ADDRESSES.interrupt, (c) => {
+        const number = c.argument(0) & 0xff;
+        const at = c.argument(1);
+        const regs = Array.from({ length: 6 }, (_, k) => c.read16(DS, at + 2 * k));
+        if (number === 0x16 && regs[0] >> 8 === 0) {
+          const key = interpretedKey();
+          interpretedKeys.push(key);
+          regs[0] = ((key & 0xff) << 8) | (key & 0xff);
+        }
+        regs.forEach((value, k) => c.write16(DS, at + 2 * k, value));
+        base.events.push({ kind: 'interrupt', number });
+        c.r[0] = 0x0242;
+      });
       const copy = base.cpu.memory.slice();
       let stopped = false;
       let expected = 0;
+      const given = args();
+      const entryPoint = (sp - 2 * given.length - RETURN_BYTES) & 0xffff;
+      const callerBp = base.cpu.r[5];
+      const stackBase = base.cpu.s[2] * 16;
       try {
-        expected = callFar(base.cpu, target.segment, target.offset, args(), STEP_LIMIT);
+        expected = callFar(base.cpu, target.segment, target.offset, given, limit);
       } catch (error) {
         if (!(error instanceof CpuError)) throw error;
+        if (/did not finish/.test(error.message)) {
+          tally.trials++;
+          continue;
+        }
         stopped = true;
       }
       base.cpu.r[4] = sp;
@@ -203,6 +267,7 @@ describe.skipIf(!findImages().dos)('the quick combat helpers against the DOS pro
       const host: Host = {
         memory: copy,
         base: DS_BASE,
+        stackBase,
         events,
         random: (most) => {
           const value = engineRandom(most);
@@ -223,11 +288,13 @@ describe.skipIf(!findImages().dos)('the quick combat helpers against the DOS pro
         },
       };
       let outcome: { ax: number; over: boolean };
+      let reason = '';
       try {
-        const result = runQuickCombat(lifted!, which, host, args());
+        const result = runQuickCombat(scripts!, which, host, given, entryPoint, callerBp);
         outcome = { ax: result.value, over: result.halted };
       } catch (error) {
         if (!(error instanceof ScriptError)) throw error;
+        reason = error.message;
         outcome = { ax: 0, over: true };
       }
       tally.trials++;
@@ -236,13 +303,23 @@ describe.skipIf(!findImages().dos)('the quick combat helpers against the DOS pro
       tally.texts += events.filter((event) => event.kind === 'text').length;
       const differs = firstDifference(base.cpu.memory, copy);
       const painted = screenDifference(base.cpu.memory, copy);
-      if (stopped !== outcome.over) mismatches.push(`${name} trial ${trial}: the program ${stopped ? 'stopped' : 'went on'}`);
+      if (stopped !== outcome.over) mismatches.push(`${name} trial ${trial}: the program ${stopped ? 'stopped' : 'went on'} ${reason}`);
       else if (stopped) continue;
-      else if (differs >= 0) mismatches.push(`${name} trial ${trial}: memory differs at 0x${differs.toString(16)}`);
+      else if (differs >= 0)
+        mismatches.push(
+          `${name} trial ${trial}: memory differs at 0x${differs.toString(16)} (program ${base.cpu.memory[DS_BASE + differs]}, engine ${copy[DS_BASE + differs]}, args ${given.join(',')})`,
+        );
       else if (painted >= 0) mismatches.push(`${name} trial ${trial}: screen differs at 0x${painted.toString(16)}`);
       else if (JSON.stringify(events) !== JSON.stringify(base.events)) mismatches.push(`${name} trial ${trial}: events differ`);
-      else if (JSON.stringify(engineDraws) !== JSON.stringify(interpretedDraws)) mismatches.push(`${name} trial ${trial}: draws differ`);
+      else if (JSON.stringify(engineDraws) !== JSON.stringify(interpretedDraws))
+        mismatches.push(
+          `${name} trial ${trial}: draws differ ${JSON.stringify(engineDraws)} against ${JSON.stringify(interpretedDraws)} args ${given.join(',')}`,
+        );
       else if (JSON.stringify(engineKeys) !== JSON.stringify(interpretedKeys)) mismatches.push(`${name} trial ${trial}: keys differ`);
+      else if (frameDifference(scripts!, which, base.cpu.memory, copy, stackBase, entryPoint, given.length) >= 0)
+        mismatches.push(
+          `${name} trial ${trial}: stack frame differs at 0x${frameDifference(scripts!, which, base.cpu.memory, copy, stackBase, entryPoint, given.length).toString(16)} (program ${base.cpu.memory[stackBase + frameDifference(scripts!, which, base.cpu.memory, copy, stackBase, entryPoint, given.length)]}, engine ${copy[stackBase + frameDifference(scripts!, which, base.cpu.memory, copy, stackBase, entryPoint, given.length)]}, args ${given.join(',')})`,
+        );
       else if (compareResult && !stopped && outcome.ax !== expected)
         mismatches.push(`${name} trial ${trial}: returned ${outcome.ax} against ${expected}`);
       if (mismatches.length >= 5) break;
@@ -251,7 +328,7 @@ describe.skipIf(!findImages().dos)('the quick combat helpers against the DOS pro
   };
 
   it('lifts the four helpers that do not depend on stale stack bytes', () => {
-    for (const which of Object.keys(PHYSICAL) as QuickEntry[]) {
+    for (const which of Object.keys(QUICK_ENTRIES) as QuickEntry[]) {
       expect(QUICK_ENTRIES[which].segment).toBe(CODE_SEGMENT);
       expect(QUICK_ENTRIES[which].segment * 16 + QUICK_ENTRIES[which].offset).toBe(PHYSICAL[which]);
     }
@@ -260,18 +337,15 @@ describe.skipIf(!findImages().dos)('the quick combat helpers against the DOS pro
     expect(Object.keys(lifted!.script.entries).sort()).toEqual(Object.keys(QUICK_ENTRIES).sort());
   });
 
-  it('names what keeps the rest of the quick combat with the Interpreter', () => {
-    const blocked = blockedQuickCombat(exe!, records, start!.header, (name) => dos!.read(name));
-    expect(blocked.failures).toEqual({
-      start: '@13ea0 mov al, byte [bp+si+0x08]: address bp+si+0x08',
-      monsters: 'callee f_13f5c: @13ffb lea bx, [bp+0x06]: address of the frame',
-      party: 'callee f_141e6: @14297 lea bx, [bp+0x0e]: address of the frame',
-      list: 'callee f_143f4: @14404 call far 0x0594:0x0824: callee f_06164 takes 1 arguments, 0 pushed',
-      round: '@14ae1 jns 0x14ae6: too large',
-    });
-    expect(blocked.opaque['lib_05edf']).toBe('callee f_05edf: address of the frame');
-    expect(blocked.opaque['lib_01276']).toBe('register cx is undefined');
-    expect(blocked.opaque['lib_152f6']).toBe('callee f_152f6: byte div');
+  it('lifts the rest of the quick combat as functions that keep their frames in the stack segment', () => {
+    expect(stacked).toBeDefined();
+    expect(stacked!.failures).toEqual({});
+    expect(Object.keys(stacked!.script.entries).sort()).toEqual(Object.keys(QUICK_STACK).sort());
+    for (const which of Object.keys(QUICK_STACK) as QuickStack[]) {
+      expect(QUICK_STACK[which].segment * 16 + QUICK_STACK[which].offset).toBe(PHYSICAL[which]);
+    }
+    const bound = Object.keys(QUICK_STACK).filter((which) => stacked!.script.functions[stacked!.script.entries[which]].stack);
+    expect(bound.sort()).toEqual(['list', 'monsters', 'party', 'round', 'start']);
   }, 300_000);
 
   it('picks an opponent for a fighter like the program, draw for draw', () => {
@@ -336,6 +410,61 @@ describe.skipIf(!findImages().dos)('the quick combat helpers against the DOS pro
     expect(mismatches).toEqual([]);
     expect(tally.trials).toBe(TRIALS);
   }, 300_000);
+
+  const STACK_CASES: Array<[QuickStack, (n: () => number) => number[]]> = [
+    ['list', () => []],
+    ['monsters', () => []],
+    ['party', () => []],
+    ['finish', () => []],
+    ['draw', (n) => [n() % 32]],
+    ['round', (n) => [n() % 32, n() % 32]],
+    ['start', (n) => [n() % 4]],
+  ];
+
+  for (const [which, make] of STACK_CASES) {
+    it(`runs the stack function ${which} like the program, frame and all`, () => {
+      let given: number[] = [];
+      const { mismatches, tally } = check(
+        which,
+        which,
+        () => given,
+        (next) => {
+          given = make(next);
+        },
+        false,
+        stacked,
+        STACK_LIMIT,
+      );
+      console.log(`${which}: ${tally.trials} trials, ${tally.draws} draws, ${tally.stopped} stopped, ${tally.texts} texts`);
+      expect(mismatches).toEqual([]);
+      expect(tally.trials).toBe(TRIALS);
+    }, 900_000);
+  }
+
+  it('runs every stack-mode helper of the quick combat like the program, frame and all', () => {
+    const names = Object.keys(stacked!.script.functions).filter((name) => name.startsWith('s_'));
+    expect(names.length).toBeGreaterThan(20);
+    const trouble: string[] = [];
+    for (const name of names) {
+      const fn = stacked!.script.functions[name];
+      stacked!.script.entries[name] = name;
+      let given: number[] = [];
+      const { mismatches } = check(
+        name,
+        name,
+        () => given,
+        (next) => {
+          given = Array.from({ length: fn.params }, () => [next() % 32, next() % 8, next() & 0xff, next() & 0xffff][next() % 4]);
+        },
+        false,
+        stacked,
+        STACK_LIMIT,
+        Math.max(50, TRIALS / 8),
+      );
+      if (mismatches.length > 0) trouble.push(`${name}: ${mismatches[0]}`);
+    }
+    expect(trouble).toEqual([]);
+  }, 1_800_000);
 
   describe('inside the dungeon loop', () => {
     const data = dos ? loadGameData(images) : undefined;

@@ -1,10 +1,12 @@
 import type { Environment } from './screens.ts';
-import { callVideo, chooseLeader, fightResult, reloadLevel, renameLevelFiles, setVideoMode } from './screens.ts';
+import { callVideo, chooseLeader, fightResult, reloadLevel, renameLevelFiles, ScriptError, setVideoMode } from './screens.ts';
+import { DATA_SEGMENT } from '../../dungeonMachine.ts';
 
 export interface DataSegment {
   read(offset: number, width: 1 | 2): number;
   write(offset: number, width: 1 | 2, value: number): void;
   readonly paint?: ((offset: number, value: number) => void) | undefined;
+  peek?(segment: number, offset: number): number | undefined;
 }
 
 const WORD = 0xffff;
@@ -571,6 +573,16 @@ export function giveCoins(ds: DataSegment, who: number, low: number, high: numbe
   return RETURN_MINUS_ONE;
 }
 
+function copyBytes(ds: DataSegment, segment: number, from: number, to: number, count: number): number {
+  for (let k = 0; k < (count & WORD); k++) {
+    const at = (from + k) & WORD;
+    const value = segment === DATA_SEGMENT ? ds.read(at, 1) : ds.peek?.(segment, at);
+    if (value === undefined) throw new ScriptError('A copy from another segment is left to the program');
+    ds.write((to + k) & WORD, 1, value);
+  }
+  return 0;
+}
+
 export const ENGINE_LIBRARY: Record<string, (env: Environment, args: readonly number[]) => number> = {
   lib_00790: (ds) => removeObject(ds),
   lib_009d5: (ds) => stepCursor(ds),
@@ -583,6 +595,9 @@ export const ENGINE_LIBRARY: Record<string, (env: Environment, args: readonly nu
   lib_01154: (ds) => centerView(ds),
   lib_01276: (env, args) => drawGlyph(env, args[0], args[1], args[2]),
   lib_0fef4: () => 0,
+  lib_00378: (ds) => drawSquare(ds),
+  lib_0158c: (ds, args) => copyBytes(ds, args[0], args[1], args[2], args[3]),
+  lib_01580: (_, args) => (args[1] ?? 0) & 0xffff,
   lib_01c30: (env, args) => fightResult(env, args[0]),
   lib_10355: (env) => chooseLeader(env),
   lib_189bd: () => reloadLevel(),

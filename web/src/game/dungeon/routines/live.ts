@@ -2,7 +2,7 @@ import type { Cpu } from '../../cpu86.ts';
 import { DATA_SEGMENT, HOOK_ADDRESSES, type DungeonMachine, type Event } from '../../dungeonMachine.ts';
 import { ROUTINE_COUNTS } from './extract.ts';
 import { Runner, libraryProvides } from './runner.ts';
-import type { Script, Stmt } from './script.ts';
+import { usesStack, type Script, type Stmt } from './script.ts';
 
 const SEGMENT_BYTES = 0x10000;
 const CASE_BIT = 0x20;
@@ -68,6 +68,7 @@ interface Waiting {
 export function refusal(script: Script, label: string, refused: readonly string[] = REFUSED): string | undefined {
   const entry = script.entries[label];
   if (entry === undefined) return 'not lifted';
+  if (usesStack(script, label)) return 'uses the program stack';
   const seen = new Set<string>();
   const visit = (name: string): string | undefined => {
     if (seen.has(name)) return undefined;

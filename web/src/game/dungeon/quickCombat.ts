@@ -13,7 +13,7 @@ export const QUICK_ENTRIES = {
   bonus: entry(0x1523e),
 } as const;
 
-export const QUICK_BLOCKED = {
+export const QUICK_STACK = {
   start: entry(0x13cd6),
   monsters: entry(0x13f5c),
   party: entry(0x141e6),
@@ -24,7 +24,7 @@ export const QUICK_BLOCKED = {
 } as const;
 
 export type QuickEntry = keyof typeof QUICK_ENTRIES;
-export type QuickBlocked = keyof typeof QUICK_BLOCKED;
+export type QuickStack = keyof typeof QUICK_STACK;
 
 export interface QuickScripts {
   script: Script;
@@ -46,18 +46,25 @@ export function liftQuickCombat(
   return Object.keys(failures).length === 0 && script.entries.opponent !== undefined ? { script, failures } : undefined;
 }
 
-export function blockedQuickCombat(
+export function liftQuickStack(
   exe: Uint8Array,
   records: readonly Uint8Array[],
   header: Uint8Array | undefined,
   dungeon: (name: string) => Uint8Array,
-): { failures: Record<string, string>; opaque: Record<string, string> } {
-  const { failures, opaque } = extractFunctions(exe, records, header, dungeon, QUICK_BLOCKED);
-  return { failures, opaque };
+): QuickScripts {
+  const { script, failures } = extractFunctions(exe, records, header, dungeon, QUICK_STACK);
+  return { script, failures };
 }
 
-export function runQuickCombat(scripts: QuickScripts, which: QuickEntry, host: Host, args: readonly number[] = []): QuickRun {
+export function runQuickCombat(
+  scripts: QuickScripts,
+  which: string,
+  host: Host,
+  args: readonly number[] = [],
+  entry?: number,
+  bp?: number,
+): QuickRun {
   const runner = new Runner(scripts.script, host);
-  const value = runner.run(which, args);
+  const value = runner.run(which, args, entry, bp);
   return { value, halted: runner.halted };
 }

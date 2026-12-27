@@ -677,8 +677,8 @@ describe.skipIf(!dos)('square routines run by the engine inside the dungeon loop
       });
       return counts;
     };
-    expect(reasons(REFUSED_WITH_CAMP_HOOK)).toEqual({ taken: 164, battle: 59, load_file: 1, 'not lifted': 7 });
-    expect(reasons(REFUSED)).toEqual({ taken: 161, battle: 59, load_file: 1, camp: 3, 'not lifted': 7 });
+    expect(reasons(REFUSED_WITH_CAMP_HOOK)).toEqual({ taken: 164, battle: 59, load_file: 1, 'uses the program stack': 7 });
+    expect(reasons(REFUSED)).toEqual({ taken: 161, battle: 59, load_file: 1, camp: 3, 'uses the program stack': 7 });
     const entry: Entry = { columns: [5], rows: [5], facing: [0] };
     for (const inline of [false, true]) {
       expect(build(3, entry, script, inline).live!.bypassed['D1']).toBe('battle');
@@ -686,10 +686,10 @@ describe.skipIf(!dos)('square routines run by the engine inside the dungeon loop
     }
   });
 
-  it('falls back to the program for the routines that are not lifted', () => {
+  it('falls back to the program for the routines that use the program stack', () => {
     const script = scripts();
     for (const label of UNLIFTED) {
-      expect(script.entries[label]).toBeUndefined();
+      expect(script.entries[label]).toBeDefined();
       const found = allOf(label).slice(0, 2);
       for (const site of found) {
         for (const follow of ['', 'y', 'n']) {

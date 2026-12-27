@@ -51,6 +51,9 @@ const FAILURES = 3;
 const TURN_KEYS = new Set([0x3c, 0x2c, 0x3e, 0x2e]);
 const COMMAND_KEYS = new Set(['w', 'n', 'a', 'e', 'o', 's', 't', 'f', 'c']);
 const STOPS = new Set(['battle', 'camp', 'leave', 'ending', 'save']);
+const CAMP_KEY = 0x6d;
+const POISON_AT = 0x7c83;
+const POISON_STRIDE = 50;
 
 export interface Frame {
   active: number;
@@ -61,6 +64,7 @@ export interface Frame {
   trail: Uint8Array;
   light: { word: number; foxfire: boolean; unknown: number[] };
   lead: number;
+  poison: number[];
 }
 
 export interface Draw {
@@ -96,6 +100,7 @@ export function frameOf(loop: DungeonLoop, party: number): Frame {
       unknown: Array.from({ length: LIGHT_BYTES }, (_, k) => cpu.read8(SEGMENT, LIGHT_BYTES_AT + k)),
     },
     lead: cpu.read8(SEGMENT, LEAD_AT),
+    poison: Array.from({ length: party }, (_, k) => cpu.read8(SEGMENT, POISON_AT + k * POISON_STRIDE)),
   };
 }
 
@@ -105,6 +110,7 @@ export function stateOf(
   extras: DungeonExtras,
   dialog: AlterDialog | undefined,
   help?: number,
+  camp?: 'hook' | 'menu',
 ): MovementState {
   return {
     world: { dungeon, tiles: frame.tiles.slice(), extras, settings: frame.settings.slice() },
@@ -116,14 +122,24 @@ export function stateOf(
     help,
     dialog,
     passageLead: frame.lead,
+    ...(camp ? { camp, poison: frame.poison } : {}),
   };
 }
 
-export function covers(key: number, atOrder: boolean, dialog: AlterDialog | undefined, helpKnown = true): boolean {
-  if (dialog) return key !== ESCAPE;
+export function covers(
+  key: number,
+  atOrder: boolean,
+  dialog: AlterDialog | undefined,
+  helpKnown = true,
+  camp = false,
+  helping = false,
+): boolean {
+  if (dialog) return key !== ESCAPE || dialog.step === 'camp' || dialog.step === 'leave' || dialog.step === 'active';
   if (!atOrder) return false;
+  if (key === ESCAPE) return helping && helpKnown;
   if (key === RETURN) return helpKnown;
   if (HELP_KEYS.has(key)) return true;
+  if (camp && key === CAMP_KEY) return true;
   return keyDirection(key) !== undefined || TURN_KEYS.has(key) || COMMAND_KEYS.has(String.fromCharCode(key).toLowerCase());
 }
 
@@ -343,6 +359,7 @@ export interface ShadowSetup {
   routines?: RoutineWatch;
   scripts?: RoutineScripts;
   live?: LiveRoutines;
+  camp?: 'hook' | 'menu';
 }
 
 interface PendingRoutine {
@@ -421,7 +438,11 @@ export class Shadow {
       this.mark = this.setup.routines?.eventCount() ?? 0;
       this.liveMark = this.setup.live?.engaged ?? 0;
       const known = this.setup.extras(this.dungeon) !== undefined;
-      this.covered = !this.pending && this.primed && known && covers(key, this.atOrder, this.dialog, this.helpKnown);
+      this.covered =
+        !this.pending &&
+        this.primed &&
+        known &&
+        covers(key, this.atOrder, this.dialog, this.helpKnown, this.setup.camp !== undefined, this.help !== undefined);
       this.reason = !this.primed ? 'first key' : 'uncovered key';
     } catch (error) {
       this.fail(error);
@@ -437,7 +458,8 @@ export class Shadow {
       const shown = programTexts(snapshot);
       const changing = (snapshot.selector & CHANGING) !== 0;
       const switched = changing || (snapshot.dungeon !== undefined && snapshot.dungeon !== this.dungeon);
-      const stopped = snapshot.events.some((event) => STOPS.has(event.kind));
+      const camping = this.setup.camp === 'hook' && this.covered && this.dialog === undefined && (this.key | CASE_BIT) === CAMP_KEY;
+      const stopped = snapshot.events.some((event) => STOPS.has(event.kind) && !(camping && event.kind === 'camp'));
       const asked = snapshot.events.some((event) => event.kind === 'question');
       const extras = this.setup.extras(this.dungeon);
       let next: AlterDialog | undefined;
@@ -450,8 +472,12 @@ export class Shadow {
       if (this.covered && !switched && !stopped && extras) {
         const after = this.setup.capture();
         const replayed = replay(this.drawn);
-        const step = press(stateOf(before, this.dungeon, extras, this.dialog, this.help), this.key, replayed.random);
-        const door = step.state.dialog?.step === 'door' || step.state.dialog?.step === 'trap';
+        const step = press(stateOf(before, this.dungeon, extras, this.dialog, this.help, this.setup.camp), this.key, replayed.random);
+        const door =
+          step.state.dialog?.step === 'door' ||
+          step.state.dialog?.step === 'trap' ||
+          step.state.dialog?.step === 'leave' ||
+          this.dialog?.step === 'leave';
         const routine = step.events.some((event) => event.kind === 'routine');
         let found: Difference[] | undefined;
         if (asked && !door && !routine) reason = 'fight, camp or stairs';

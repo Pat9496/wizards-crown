@@ -271,6 +271,7 @@ export interface WalkSetup {
   row: number;
   facing: number;
   party: number;
+  inline?: boolean;
 }
 
 export interface WalkFrame {
@@ -491,6 +492,7 @@ export function buildWalk(data: GameData, files: FileSource, setup: WalkSetup): 
     },
     files,
     entry: { columns: [setup.column], rows: [setup.row], facing: [setup.facing] },
+    inline: setup.inline ?? false,
   });
   const cpu = loop.machine.cpu;
   const characters = observeCharacters(loop);

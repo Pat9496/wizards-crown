@@ -14,6 +14,7 @@ import {
   type DoorWorld,
   type Light,
 } from './doors.ts';
+import { campKey, chooserSupported, openCamp, type CampDialog, type CampStep, type CampView } from './camp.ts';
 import { pressSheet, startSheet, type SheetContext, type SheetData, type SheetDialog, type SheetInn } from './sheet.ts';
 import { answerTrap, beginSearch, FIRST_PLAIN_KIND, NO_TRAP_KIND, type SearchStep, type SearchSubject } from './search.ts';
 
@@ -86,6 +87,8 @@ const KEY_SPELL = 0x73;
 const KEY_TALK = 0x74;
 const KEYS_HELP = [0x3f, 0x2f];
 const KEY_RETURN = 0x0d;
+const KEY_ESCAPE = 0x1b;
+const KEY_CAMP = 0x6d;
 const SPELL_POINTS_BYTE = 0x20;
 const NIGHT_VISION_BYTE = 0x30;
 const CAST_SPELL_BYTE = 0x4c;
@@ -145,6 +148,7 @@ export type AlterDialog =
   | { step: 'door'; door: DoorState }
   | { step: 'check' }
   | SheetDialog
+  | CampDialog
   | { step: 'spell' };
 
 export interface MovementState {
@@ -159,6 +163,8 @@ export interface MovementState {
   passageLead?: number | undefined;
   sheet?: SheetData | undefined;
   inn?: SheetInn | undefined;
+  camp?: 'hook' | 'menu' | undefined;
+  poison?: readonly number[] | undefined;
 }
 
 export function freshTrail(): Uint8Array {
@@ -176,7 +182,8 @@ export type MovementEvent =
   | { kind: 'next'; active: number }
   | { kind: 'waited' }
   | { kind: 'midnight' }
-  | { kind: 'handover'; screen: 'sheet' | 'spell' | 'talk'; character: number }
+  | { kind: 'camp' }
+  | { kind: 'handover'; screen: 'sheet' | 'spell' | 'talk' | 'camp'; character: number }
   | { kind: 'routine'; routine: number; tile: number; character: number };
 
 export interface MovementStep {
@@ -693,12 +700,62 @@ function spell(previous: MovementState, key: number, random: (most: number) => n
   return { state, events: [...events, ...order(state)] };
 }
 
+function textEvents(texts: readonly string[]): MovementEvent[] {
+  return texts.map((text): MovementEvent => ({ kind: 'text', text }));
+}
+
+function handedOver(previous: MovementState): MovementStep {
+  return { state: previous, events: [{ kind: 'handover', screen: 'camp', character: previous.active }] };
+}
+
+function campView(state: MovementState): CampView {
+  return { records: state.records, poison: state.poison, hours: (state.clock ?? ZERO_CLOCK).hours };
+}
+
+function chooser(state: MovementState, before: MovementEvent[]): MovementStep {
+  if (!chooserSupported(state.records)) return { state, events: [{ kind: 'handover', screen: 'camp', character: state.active }] };
+  for (const record of state.records) if (record[STATUS_BYTE] === ACTIVE_STATUS) record[STATUS_BYTE] = FOLLOWING;
+  state.dialog = { step: 'active' };
+  return { state, events: [...before, ...roster(state), { kind: 'text', text: ALTER_TEXTS.active }] };
+}
+
+function makeCamp(previous: MovementState): MovementStep {
+  const state = copy(previous);
+  state.trail.fill(TRAIL_UNSET);
+  if (previous.camp === 'hook') return chooser(state, [{ kind: 'camp' }]);
+  const step = openCamp(campView(state), ALTER_TEXTS.header);
+  return campStepped(previous, state, step);
+}
+
+function campStepped(previous: MovementState, state: MovementState, step: CampStep): MovementStep {
+  if (step.kind === 'handover') return handedOver(previous);
+  if (step.kind === 'leave') return chooser(state, []);
+  state.dialog = step.dialog;
+  return { state, events: textEvents(step.texts) };
+}
+
+function campPress(previous: MovementState, key: number): MovementStep {
+  const dialog = previous.dialog;
+  if (dialog?.step !== 'camp' && dialog?.step !== 'leave') return { state: previous, events: [] };
+  const state = copy(previous);
+  return campStepped(previous, state, campKey(campView(state), dialog, key, ALTER_TEXTS.header));
+}
+
+function escapeHelp(previous: MovementState): MovementStep {
+  const state = copy(previous);
+  state.help = undefined;
+  return { state, events: order(state) };
+}
+
 function pressKey(previous: MovementState, key: number, random: (most: number) => number): MovementStep {
   if (previous.dialog?.step === 'trap') return trap(previous, key, random);
   if (previous.dialog?.step === 'door') return answerOpen(previous, key, random);
   if (previous.dialog?.step === 'spell') return spell(previous, key, random);
   if (previous.dialog?.step === 'check' || previous.dialog?.step === 'sheet') return check(previous, key, random);
+  if (previous.dialog?.step === 'camp' || previous.dialog?.step === 'leave') return campPress(previous, key);
   if (previous.dialog) return alter(previous, key);
+  if (key === KEY_ESCAPE && previous.help !== undefined) return escapeHelp(previous);
+  if ((key | LOWER) === KEY_CAMP && previous.camp !== undefined) return makeCamp(previous);
   if (KEYS_HELP.includes(key) || key === KEY_RETURN) return help(previous, key);
   if ((key | LOWER) === KEY_CHECK) return check(previous, key, random);
   if ((key | LOWER) === KEY_ALTER) return alter(previous, key);

@@ -42,6 +42,7 @@ function frame(): Frame {
     trail: new Uint8Array(900).fill(8),
     light: { word: 0, foxfire: false, unknown: [0, 0, 0, 0, 0, 0, 0, 0] },
     lead: 0,
+    poison: [0],
   };
 }
 
@@ -156,7 +157,14 @@ describe('the engine check helpers', () => {
   });
 });
 
-function build(party: number, seed: number, watch: (most: number, value: number) => void, entry?: Entry, casting = false): DungeonLoop {
+function build(
+  party: number,
+  seed: number,
+  watch: (most: number, value: number) => void,
+  entry?: Entry,
+  casting = false,
+  inline = false,
+): DungeonLoop {
   const files = dos!;
   const start = data!.startParty.dos!;
   let state = seed;
@@ -183,15 +191,23 @@ function build(party: number, seed: number, watch: (most: number, value: number)
     },
     files,
     entry: entry ?? data!.dungeonEntries.dos!.A[0],
+    inline,
   });
 }
 
 type Entry = { columns: number[]; rows: number[]; facing: number[] };
 
-function drive(party: number, keys: string, tamper?: (taken: Frame) => void, entry?: Entry, casting = false): Shadow {
+function drive(
+  party: number,
+  keys: string,
+  tamper?: (taken: Frame) => void,
+  entry?: Entry,
+  casting = false,
+  camp?: 'hook' | 'menu',
+): Shadow {
   const loops: { loop?: DungeonLoop } = {};
   const shadow: { value?: Shadow } = {};
-  const loop = build(party, 7, (most, value) => shadow.value?.record(most, value), entry, casting);
+  const loop = build(party, 7, (most, value) => shadow.value?.record(most, value), entry, casting, camp === 'menu');
   loops.loop = loop;
   let calls = 0;
   shadow.value = new Shadow({
@@ -203,6 +219,7 @@ function drive(party: number, keys: string, tamper?: (taken: Frame) => void, ent
     },
     extras: (dungeon) => data!.dungeons[dungeon].extras.dos,
     dungeon: 0,
+    ...(camp ? { camp } : {}),
   });
   loop.start();
   loop.snapshot();
@@ -293,5 +310,53 @@ describe.skipIf(!dos)('the engine check against the DOS program', () => {
     expect(bad.differences).toBeGreaterThan(0);
     expect(bad.found[0].what).toContain('character 1');
     expect(bad.summary()).toMatch(/Engine check: \d+ keys compared, \d+ differences/);
+  });
+});
+
+describe.skipIf(!dos)('the engine check of the camp and Escape against the DOS program', () => {
+  const HOOK = ['amxxaa', 'amzaa8', 'a?\u001b8?\r\u001b8'];
+  const MENU = ['amxnxnxyaa', 'amttzttxnxyaa8', 'amvvxnxyb8', 'amzxyx8c8', 'amxyxzb<8'];
+  for (const party of [1, 3, 8]) {
+    for (const keys of HOOK) {
+      it(`compares the camp hook and Escape in ${JSON.stringify(keys)} with ${party} character${party === 1 ? '' : 's'}`, () => {
+        const shadow = drive(party, keys, undefined, undefined, false, 'hook');
+        expect(shadow.found).toEqual([]);
+        expect(shadow.differences).toBe(0);
+        expect(shadow.errors).toBe(0);
+        expect(shadow.reasons['fight, camp or stairs']).toBeUndefined();
+        expect(shadow.reasons['uncovered key']).toBeUndefined();
+        expect(shadow.compared).toBeGreaterThan(3);
+      });
+    }
+    for (const keys of MENU) {
+      it(`compares the program's camp menu in ${JSON.stringify(keys)} with ${party} character${party === 1 ? '' : 's'}`, () => {
+        const shadow = drive(party, keys, undefined, undefined, false, 'menu');
+        expect(shadow.found).toEqual([]);
+        expect(shadow.differences).toBe(0);
+        expect(shadow.errors).toBe(0);
+        expect(shadow.reasons['fight, camp or stairs']).toBeUndefined();
+        expect(shadow.compared).toBeGreaterThan(3);
+      });
+    }
+  }
+
+  it('hands the camp screens it does not port to the program and resumes at the order prompt', () => {
+    const shadow = drive(3, 'amsxyaa8', undefined, undefined, false, 'menu');
+    expect(shadow.differences).toBe(0);
+    expect(shadow.reasons['handover']).toBe(1);
+    expect(shadow.compared).toBeGreaterThan(0);
+  });
+
+  it('skips Escape at the order prompt as an uncovered key when the camp is not wired', () => {
+    const shadow = drive(3, 'a8\u001b8');
+    expect(shadow.reasons['uncovered key']).toBe(1);
+  });
+
+  it('reports a corrupted engine state in the camp keys', () => {
+    expect(drive(3, 'amxxa', undefined, undefined, false, 'hook').differences).toBe(0);
+    const bad = drive(3, 'amxxa', (taken) => (taken.records[0][0x30] ^= 1), undefined, false, 'hook');
+    expect(bad.differences).toBeGreaterThan(0);
+    const menu = drive(3, 'amxy', (taken) => (taken.records[1][0x20] ^= 1), undefined, false, 'menu');
+    expect(menu.differences).toBeGreaterThan(0);
   });
 });

@@ -407,6 +407,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
       );
     };
     let loop: DungeonLoop | undefined;
+    const inlineNow = inlineBox.checked;
     const draws = new Draws(random);
     try {
       loop = new DungeonLoop({
@@ -424,7 +425,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
         },
         files: withChosenMonsters(files, chosenMonsterStats),
         entry,
-        inline: inlineBox.checked,
+        inline: inlineNow,
         robbery: robbedBox.checked,
         battle: fightHere,
       });
@@ -489,6 +490,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
           capture: () => frameOf(watched, party),
           extras: (dungeon) => data.dungeons[dungeon]?.extras.dos,
           dungeon: index,
+          camp: inlineNow ? 'menu' : 'hook',
           routines: new RoutineWatch(watched, party, index),
           ...(scripts ? { scripts } : {}),
           ...(live ? { live } : {}),

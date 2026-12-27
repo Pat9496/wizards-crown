@@ -127,6 +127,15 @@ export class DungeonLoop {
     return false;
   }
 
+  pendingKeys(): readonly number[] {
+    return this.keys;
+  }
+
+  consumeKeys(count: number, used: readonly number[]): void {
+    this.keys.splice(0, count);
+    this.keyLog?.push(...used);
+  }
+
   start(): void {
     if (this.started) return;
     this.started = true;

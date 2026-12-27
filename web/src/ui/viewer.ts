@@ -54,6 +54,7 @@ import {
   characters,
   newSession,
   partyLost,
+  ROUTINES_DEFAULT,
   save,
   type CreatureRules,
   type Session,
@@ -75,6 +76,7 @@ import { CGA_HEIGHT, CGA_WIDTH, cgaRgba } from '../game/cga.ts';
 import { keepChange, withChanges } from '../game/dungeonChanges.ts';
 import { DungeonLoop, type LoopSnapshot } from '../game/dungeonLoop.ts';
 import { DungeonMachine, type BattlePositions } from '../game/dungeonMachine.ts';
+import { Draws, LiveRoutines } from '../game/dungeon/routines/live.ts';
 import { RoutineWatch, Shadow, frameOf } from './dungeonShadow.ts';
 import { routineScripts } from './routineScripts.ts';
 import { nearSquares } from '../game/formation.ts';
@@ -138,6 +140,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   const fightLines: string[] = [];
   let tactical: TacticalBattle | undefined;
   let shadow: Shadow | undefined;
+  let live: LiveRoutines | undefined;
   let pendingBattle: { monsters: number[]; sizes: number[]; positions: BattlePositions } | undefined;
   let delve:
     | {
@@ -404,6 +407,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
       );
     };
     let loop: DungeonLoop | undefined;
+    const draws = new Draws(random);
     try {
       loop = new DungeonLoop({
         exe: exe.read('wc.exe'),
@@ -414,7 +418,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
         records: kept.records,
         header: start.header,
         random: (most) => {
-          const value = random(most);
+          const value = draws.next(most);
           shadow?.record(most, value);
           return value;
         },
@@ -458,7 +462,9 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     };
     delveLog.textContent = '';
     shadow = undefined;
+    live = undefined;
     showShadow();
+    showLive();
     showParty();
     apply();
     if (loop) {
@@ -469,14 +475,26 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
         const watched = loop;
         const party = kept.records.length;
         const scripts = routineScripts(exe, start);
+        if (scripts) {
+          live = new LiveRoutines({
+            loop: watched,
+            script: scripts.script,
+            dungeon: index,
+            draws,
+            record: (most, value) => shadow?.record(most, value),
+          });
+          live.enabled = routinesBox.checked;
+        }
         shadow = new Shadow({
           capture: () => frameOf(watched, party),
           extras: (dungeon) => data.dungeons[dungeon]?.extras.dos,
           dungeon: index,
           routines: new RoutineWatch(watched, party, index),
           ...(scripts ? { scripts } : {}),
+          ...(live ? { live } : {}),
         });
         showShadow();
+        showLive();
         afterLoop(loop.snapshot());
       } catch (error) {
         if (delve) delve.log = [error instanceof Error ? error.message : 'The dungeon loop failed.'];
@@ -495,6 +513,17 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   inlineBox.addEventListener('change', () => {
     inlineWanted = inlineBox.checked;
   });
+  const routinesBox = element('input', '', { type: 'checkbox' });
+  let routinesWanted = ROUTINES_DEFAULT;
+  routinesBox.checked = routinesWanted && images.dos !== undefined;
+  routinesBox.addEventListener('change', () => {
+    routinesWanted = routinesBox.checked;
+    if (live) live.enabled = routinesBox.checked;
+    showLive();
+  });
+  const routinesLabel = element('label');
+  routinesLabel.append(routinesBox, ' Square routines in the engine');
+  routinesLabel.title = 'The ported engine runs the square routines it can; fights, camps, stairs and file loads stay with the DOS program';
   const inlineLabel = element('label');
   inlineLabel.append(inlineBox, ' Fights inside the dungeon loop');
   inlineLabel.title = 'Read when Explore is switched on';
@@ -674,8 +703,15 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     if (shadowBox.checked) shadow?.resume();
     showShadow();
   });
-  delvePanel.append(delveCanvas, delveLog, shadowView);
-  controls.append(delveLabel, inlineLabel, shadowLabel, tacticalLabel, robbedLabel, field('Battle look', battleLookSelect));
+  const liveStatus = element('p');
+  const showLive = () => {
+    liveStatus.hidden = !live || !routinesBox.checked;
+    if (!live) return;
+    const left = Object.values(live.declined).reduce((sum, count) => sum + count, 0);
+    liveStatus.textContent = `Square routines in the engine: ${live.ran} run${live.pending ? ', waiting for a key' : ''}${left > 0 ? `, ${left} left to the DOS program` : ''}.`;
+  };
+  delvePanel.append(delveCanvas, delveLog, shadowView, liveStatus);
+  controls.append(delveLabel, inlineLabel, routinesLabel, shadowLabel, tacticalLabel, robbedLabel, field('Battle look', battleLookSelect));
 
   const encounterRules = Object.values(data.encounterRules)[0];
   const encounterZones = Object.values(data.encounterZones)[0];
@@ -998,8 +1034,10 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     checking?.begin(code);
     delve.loop.press(code);
     const snapshot = delve.loop.snapshot();
+    live?.follow(snapshot);
     checking?.finish(snapshot);
     showShadow();
+    showLive();
     if (savesDungeon(held, snapshot.events)) keepDungeon(held.dungeon, machine);
     afterLoop(snapshot);
   };
@@ -1326,7 +1364,13 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   const loadButton = element('button', 'Load game', { type: 'button' });
   saveButton.addEventListener('click', () => {
     if (!session) return;
-    session.rules = { creatures: creatureRulesFrom, battle: battleRulesFrom, robbed: robbedBox.checked, inline: inlineWanted };
+    session.rules = {
+      creatures: creatureRulesFrom,
+      battle: battleRulesFrom,
+      robbed: robbedBox.checked,
+      inline: inlineWanted,
+      routines: routinesWanted,
+    };
     localStorage.setItem('wizards-crown-save', save(session));
     info.textContent = 'Game saved.';
   });
@@ -1350,6 +1394,9 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     robbedBox.checked = session.rules.robbed;
     inlineWanted = session.rules.inline;
     inlineBox.checked = inlineWanted && images.dos !== undefined;
+    routinesWanted = session.rules.routines;
+    routinesBox.checked = routinesWanted && images.dos !== undefined;
+    if (live) live.enabled = routinesBox.checked;
     battleRulesSelect.value = battleRulesFrom;
     itemTable = buildItemTable();
     drawRules();

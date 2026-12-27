@@ -2,6 +2,7 @@ import { dungeonLetter } from '../game/dungeonChanges.ts';
 import type { DungeonLoop, LoopSnapshot } from '../game/dungeonLoop.ts';
 import type { Event } from '../game/dungeonMachine.ts';
 import { ROUTINE_COUNTS } from '../game/dungeon/routines/extract.ts';
+import type { LiveRoutines } from '../game/dungeon/routines/live.ts';
 import { Runner, ScriptError } from '../game/dungeon/routines/runner.ts';
 import type { Script } from '../game/dungeon/routines/script.ts';
 import { GRID_SIZE, type DungeonExtras } from '../game/model.ts';
@@ -341,6 +342,7 @@ export interface ShadowSetup {
   dungeon: number;
   routines?: RoutineWatch;
   scripts?: RoutineScripts;
+  live?: LiveRoutines;
 }
 
 interface PendingRoutine {
@@ -356,6 +358,7 @@ interface PendingRoutine {
 type RoutineStart = { skip: string } | { found: Difference[]; pending?: PendingRoutine };
 
 const WAITING = 'routine waits for keys';
+const LIVE = 'routine run by the engine';
 const PENDING_LIMIT = 64;
 
 export class Shadow {
@@ -380,6 +383,7 @@ export class Shadow {
   private pending: PendingRoutine | undefined;
   private waited = 0;
   private mark = 0;
+  private liveMark = 0;
   private dungeon: number;
   private readonly setup: ShadowSetup;
 
@@ -415,6 +419,7 @@ export class Shadow {
     try {
       this.before = this.setup.capture();
       this.mark = this.setup.routines?.eventCount() ?? 0;
+      this.liveMark = this.setup.live?.engaged ?? 0;
       const known = this.setup.extras(this.dungeon) !== undefined;
       this.covered = !this.pending && this.primed && known && covers(key, this.atOrder, this.dialog, this.helpKnown);
       this.reason = !this.primed ? 'first key' : 'uncovered key';
@@ -539,6 +544,7 @@ export class Shadow {
     const watch = this.setup.routines;
     const scripts = this.setup.scripts;
     if (!watch) return { skip: 'routine event' };
+    if (this.setup.live && this.setup.live.engaged > this.liveMark) return { skip: LIVE };
     if (!scripts) return { skip: 'routine scripts unavailable' };
     if (watch.broken) return { skip: 'routine watch failed' };
     const events = step.events.filter((event): event is Extract<MovementEvent, { kind: 'routine' }> => event.kind === 'routine');

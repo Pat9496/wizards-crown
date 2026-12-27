@@ -25,12 +25,15 @@ export interface Rules {
   battle: Version;
   robbed: boolean;
   inline: boolean;
+  routines: boolean;
 }
 
 const RULE_VERSIONS: readonly string[] = ['dos', 'atari-st', 'c64'];
 
+export const ROUTINES_DEFAULT = true;
+
 export function defaultRules(): Rules {
-  return { creatures: 'default', battle: 'dos', robbed: true, inline: true };
+  return { creatures: 'default', battle: 'dos', robbed: true, inline: true, routines: ROUTINES_DEFAULT };
 }
 
 export interface Session {
@@ -125,13 +128,20 @@ function readDungeons(raw: unknown): DungeonChanges {
 function readRules(raw: unknown): Rules {
   if (raw === undefined) return defaultRules();
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new Error('A saved game holds damaged rules');
-  const { creatures, battle, robbed, inline } = raw as Record<string, unknown>;
+  const { creatures, battle, robbed, inline, routines } = raw as Record<string, unknown>;
   if (typeof creatures !== 'string' || (creatures !== 'default' && !RULE_VERSIONS.includes(creatures)))
     throw new Error('A saved game holds damaged rules');
   if (typeof battle !== 'string' || !RULE_VERSIONS.includes(battle)) throw new Error('A saved game holds damaged rules');
   if (robbed !== undefined && typeof robbed !== 'boolean') throw new Error('A saved game holds damaged rules');
   if (inline !== undefined && typeof inline !== 'boolean') throw new Error('A saved game holds damaged rules');
-  return { creatures: creatures as CreatureRules, battle: battle as Version, robbed: robbed ?? true, inline: inline ?? true };
+  if (routines !== undefined && typeof routines !== 'boolean') throw new Error('A saved game holds damaged rules');
+  return {
+    creatures: creatures as CreatureRules,
+    battle: battle as Version,
+    robbed: robbed ?? true,
+    inline: inline ?? true,
+    routines: routines ?? ROUTINES_DEFAULT,
+  };
 }
 
 function readClock(raw: unknown, legacyDay: unknown): Clock {

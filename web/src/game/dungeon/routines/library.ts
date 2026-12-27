@@ -528,6 +528,49 @@ export function payAmount(ds: DataSegment, who: number, top: number, amount: num
   return 0;
 }
 
+const COIN_KIND_COUNT = 4;
+const COIN_START_MULTIPLIER = 1000;
+const COIN_LIMIT = 250;
+const COIN_DIVISOR = 10;
+const RETURN_MINUS_ONE = 0xffff;
+
+interface LongDivision {
+  quotient: number;
+  remainder: number;
+}
+
+function longDivide(dividend: number, divisor: number): LongDivision {
+  if (divisor === 0 || dividend === 0) return { quotient: 0, remainder: 0 };
+  const top = BigInt.asIntN(32, BigInt(dividend));
+  const bottom = BigInt.asIntN(32, BigInt(divisor));
+  const quotient = BigInt.asIntN(32, top / bottom);
+  const remainder = BigInt.asIntN(32, top - quotient * bottom);
+  return { quotient: Number(BigInt.asUintN(32, quotient)), remainder: Number(BigInt.asUintN(32, remainder)) };
+}
+
+export function giveCoins(ds: DataSegment, who: number, low: number, high: number): number {
+  let carry = 0;
+  let amount = (((high & WORD) << 16) | (low & WORD)) >>> 0;
+  let multiplier = COIN_START_MULTIPLIER;
+  for (let level = COIN_KIND_COUNT - 1; level >= 0; level--) {
+    const address = (Math.imul(who & BYTE, RECORD_SIZE) + COIN_BYTES + level + PARTY_RECORDS) & WORD;
+    const wide = ((signed(multiplier) < 0 ? WORD : 0) << 16) | (multiplier & WORD);
+    const { quotient, remainder } = longDivide(amount, wide >>> 0);
+    const coin = ds.read(address, 1);
+    const total = (carry + coin + (quotient & WORD)) & WORD;
+    if (signed(total) > COIN_LIMIT) {
+      ds.write(address, 1, (COIN_LIMIT - total + coin + (quotient & WORD)) & BYTE);
+      carry = COIN_LIMIT;
+    } else {
+      ds.write(address, 1, (coin + (quotient & WORD)) & BYTE);
+      carry = total;
+    }
+    amount = remainder;
+    multiplier = signed(Math.trunc(signed(multiplier) / COIN_DIVISOR)) & WORD;
+  }
+  return RETURN_MINUS_ONE;
+}
+
 export const ENGINE_LIBRARY: Record<string, (env: Environment, args: readonly number[]) => number> = {
   lib_00790: (ds) => removeObject(ds),
   lib_009d5: (ds) => stepCursor(ds),
@@ -547,4 +590,5 @@ export const ENGINE_LIBRARY: Record<string, (env: Environment, args: readonly nu
   lib_066ec: (env, args) => callVideo(env, args[0]),
   lib_06196: (env, args) => setVideoMode(env, args[0]),
   lib_193ec: (ds, args) => payAmount(ds, args[0], args[1], args[2]),
+  lib_100de: (ds, args) => giveCoins(ds, args[0], args[1], args[2]),
 };

@@ -10,6 +10,7 @@ const BATTLE_RESULT = 0x82ca;
 const KEYBOARD = 0x16;
 const RETURN_FLAGS = 0x0242;
 const STEP_LIMIT = 5_000_000;
+const RANDOM_ITEM = 'lib_17435';
 
 export interface Host {
   memory: Uint8Array;
@@ -19,6 +20,7 @@ export interface Host {
   ask(): boolean;
   key(): number;
   paint?: ((offset: number, value: number) => void) | undefined;
+  randomItem?: (() => void) | undefined;
 }
 
 export { ScriptError };
@@ -34,7 +36,7 @@ interface Frame {
 const signed = (value: number, width: 1 | 2): number => (width === 1 ? (value << 24) >> 24 : (value << 16) >> 16);
 
 export function libraryProvides(name: string): boolean {
-  return (LIBRARY_NAMES as readonly string[]).includes(name) || name in ENGINE_LIBRARY || name in SIGHT_LIBRARY;
+  return (LIBRARY_NAMES as readonly string[]).includes(name) || name === RANDOM_ITEM || name in ENGINE_LIBRARY || name in SIGHT_LIBRARY;
 }
 
 export class Runner implements Environment {
@@ -279,6 +281,13 @@ export class Runner implements Environment {
         const quotient = Math.trunc(dividend / divisor);
         return (name === 'divide' ? quotient : dividend - quotient * divisor) & MASK;
       }
+      case 'udivide':
+      case 'uremainder': {
+        const divisor = a[1] & MASK;
+        if (divisor === 0) throw new ScriptError('Division by zero');
+        const dividend = a[0] & MASK;
+        return (name === 'udivide' ? Math.floor(dividend / divisor) : dividend % divisor) & MASK;
+      }
       case 'battle': {
         const at = a[0];
         const monsters: number[] = [];
@@ -294,6 +303,11 @@ export class Runner implements Environment {
         this.write(BATTLE_RESULT, 1, 0);
         return BATTLE_RESULT;
       }
+    }
+    if (name === RANDOM_ITEM) {
+      if (!host.randomItem) throw new ScriptError('The random item generator is left to the host');
+      host.randomItem();
+      return 0;
     }
     const provided = ENGINE_LIBRARY[name];
     if (provided) return provided(this, a);

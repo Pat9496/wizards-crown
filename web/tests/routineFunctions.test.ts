@@ -24,9 +24,20 @@ function sequence(seed: number): () => number {
   };
 }
 
-function divide(dividend: number, divisor: number): { quotient: number; remainder: number } {
+function divide(dividend: number, divisor: number, unsigned = false): { quotient: number; remainder: number } {
   const cpu = new Cpu();
-  cpu.memory.set([0xb8, dividend & 0xff, (dividend >> 8) & 0xff, 0xbb, divisor & 0xff, (divisor >> 8) & 0xff, 0x99, 0xf7, 0xfb], 0x1000);
+  cpu.memory.set(
+    [
+      0xb8,
+      dividend & 0xff,
+      (dividend >> 8) & 0xff,
+      0xbb,
+      divisor & 0xff,
+      (divisor >> 8) & 0xff,
+      ...(unsigned ? [0x31, 0xd2, 0xf7, 0xf3] : [0x99, 0xf7, 0xfb]),
+    ],
+    0x1000,
+  );
   cpu.s[1] = 0x100;
   cpu.s[2] = 0x200;
   cpu.s[3] = 0x300;
@@ -36,7 +47,7 @@ function divide(dividend: number, divisor: number): { quotient: number; remainde
   return { quotient: cpu.r[0], remainder: cpu.r[2] };
 }
 
-function scriptDivision(dividend: number, divisor: number): { quotient: number; remainder: number } {
+function scriptDivision(dividend: number, divisor: number, unsigned = false): { quotient: number; remainder: number } {
   const script: Script = {
     entries: { x: 'f' },
     functions: {
@@ -46,7 +57,7 @@ function scriptDivision(dividend: number, divisor: number): { quotient: number; 
           {
             k: 'call',
             t: 0,
-            fn: 'divide',
+            fn: unsigned ? 'udivide' : 'divide',
             args: [
               { k: 'arg', i: 0 },
               { k: 'arg', i: 1 },
@@ -55,7 +66,7 @@ function scriptDivision(dividend: number, divisor: number): { quotient: number; 
           {
             k: 'call',
             t: 1,
-            fn: 'remainder',
+            fn: unsigned ? 'uremainder' : 'remainder',
             args: [
               { k: 'arg', i: 0 },
               { k: 'arg', i: 1 },
@@ -87,6 +98,24 @@ describe('signed division in scripts', () => {
         continue;
       }
       expect(scriptDivision(a, b), `${a} / ${b}`).toEqual(divide(a, b));
+    }
+  });
+});
+
+describe('unsigned division in scripts', () => {
+  it('gives the quotient and remainder of the 8086 instruction', () => {
+    const next = sequence(11);
+    const edges = [0, 1, 0xffff, 0x7fff, 0x8000, 0x8001, 2, 0xfffe];
+    const pairs: [number, number][] = [];
+    for (const a of edges) for (const b of edges) pairs.push([a, b]);
+    for (let k = 0; k < 4000; k++) pairs.push([next() & 0xffff, [1, 2, 3, 4, 7, 0xffff, 0xfffc][next() % 7] ?? next() & 0xffff]);
+    for (let k = 0; k < 2000; k++) pairs.push([next() & 0xffff, next() & 0xffff]);
+    for (const [a, b] of pairs) {
+      if (b === 0) {
+        expect(() => scriptDivision(a, b, true)).toThrow(ScriptError);
+        continue;
+      }
+      expect(scriptDivision(a, b, true), `${a} / ${b}`).toEqual(divide(a, b, true));
     }
   });
 });

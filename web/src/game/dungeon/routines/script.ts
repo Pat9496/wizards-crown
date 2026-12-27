@@ -52,6 +52,8 @@ export const LIBRARY_NAMES = [
   'fatal',
   'divide',
   'remainder',
+  'udivide',
+  'uremainder',
 ] as const;
 
 export type LibraryName = (typeof LIBRARY_NAMES)[number];

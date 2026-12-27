@@ -830,6 +830,21 @@ class Lifter {
             st.flags = null;
             break;
           }
+          case 'div': {
+            if (/\bbyte\b/.test(rest) || REG8[rest]) fail('byte div');
+            const ax = this.reg(st, 'ax');
+            const high = this.reg(st, 'dx');
+            if (!isNum(high) || high.v !== 0) fail('div of a wide dividend');
+            const divisor = this.source(st, out, parseOperand(rest, true));
+            const quotient = this.newTemp();
+            this.emit(out, { k: 'call', t: quotient, fn: 'udivide', args: [ax, divisor] });
+            const remainder = this.newTemp();
+            this.emit(out, { k: 'call', t: remainder, fn: 'uremainder', args: [ax, divisor] });
+            st.regs.ax = { k: 't', i: quotient };
+            st.regs.dx = { k: 't', i: remainder };
+            st.flags = null;
+            break;
+          }
           case 'cbw': {
             const al = arith('and', this.reg(st, 'ax'), num(0xff));
             st.regs.ax = arith('sub', arith('xor', al, num(0x80)), num(0x80));
@@ -996,16 +1011,13 @@ class Extractor {
   }
 }
 
-export function extractDos(
+function dosMachines(
   exe: Uint8Array,
   records: readonly Uint8Array[],
   header: Uint8Array | undefined,
   dungeon: (name: string) => Uint8Array,
-): Extraction {
-  const functions: Record<string, ScriptFunction> = {};
-  const entries: Record<string, string> = {};
-  const failures: Record<string, string> = {};
-  const machines = ROUTINE_COUNTS.map((_, letter) => {
+): DungeonMachine[] {
+  return ROUTINE_COUNTS.map((_, letter) => {
     const name = String.fromCharCode(97 + letter);
     return new DungeonMachine({
       exe,
@@ -1019,6 +1031,49 @@ export function extractDos(
       ask: () => true,
     });
   });
+}
+
+export interface FunctionTarget {
+  segment: number;
+  offset: number;
+}
+
+export function extractFunctions(
+  exe: Uint8Array,
+  records: readonly Uint8Array[],
+  header: Uint8Array | undefined,
+  dungeon: (name: string) => Uint8Array,
+  targets: Readonly<Record<string, FunctionTarget>>,
+): Extraction {
+  const machines = dosMachines(exe, records, header, dungeon);
+  const extractor = new Extractor(machines.map((machine) => machine.cpu.memory));
+  const entries: Record<string, string> = {};
+  const failures: Record<string, string> = {};
+  for (const [label, target] of Object.entries(targets)) {
+    const physical = ((target.segment << 4) + target.offset) & 0xfffff;
+    try {
+      extractor.lift(physical, target.segment << 4, true, 0);
+      entries[label] = functionName(physical);
+    } catch (error) {
+      if (!(error instanceof Unsupported)) throw error;
+      failures[label] = error.message;
+    }
+  }
+  const functions: Record<string, ScriptFunction> = {};
+  for (const [physical, fn] of extractor.functions) if (!(fn instanceof Unsupported)) functions[functionName(physical)] = fn;
+  return { script: { entries, functions }, failures, opaque: Object.fromEntries(extractor.opaque) };
+}
+
+export function extractDos(
+  exe: Uint8Array,
+  records: readonly Uint8Array[],
+  header: Uint8Array | undefined,
+  dungeon: (name: string) => Uint8Array,
+): Extraction {
+  const functions: Record<string, ScriptFunction> = {};
+  const entries: Record<string, string> = {};
+  const failures: Record<string, string> = {};
+  const machines = dosMachines(exe, records, header, dungeon);
   const extractor = new Extractor(machines.map((machine) => machine.cpu.memory));
   ROUTINE_COUNTS.forEach((count, letter) => {
     const name = String.fromCharCode(97 + letter);

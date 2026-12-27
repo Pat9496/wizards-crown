@@ -4,6 +4,7 @@ import { callVideo, chooseLeader, fightResult, reloadLevel, renameLevelFiles, se
 export interface DataSegment {
   read(offset: number, width: 1 | 2): number;
   write(offset: number, width: 1 | 2, value: number): void;
+  readonly paint?: ((offset: number, value: number) => void) | undefined;
 }
 
 const WORD = 0xffff;
@@ -67,6 +68,16 @@ const SHADED_DRAWING = 0x7afe;
 const TILE_IMAGES = 0x7b7c;
 const TILE_LAST_WORD = 62;
 const SHADE_MASK = 0x5555;
+const SHADE_FIRST = 0x0040;
+const SHADE_SECOND = 0x0100;
+const CELL_ROW_BYTES = 0x50;
+const CELL_LINES = 8;
+const CELL_SOURCE_STRIDE = 8;
+const BANK_BYTES = 0x2000;
+const BANK_LAST = 0x1fff;
+const GLYPH_IMAGES = 0x18d8;
+const GLYPH_LINES = 4;
+const GLYPH_SOURCE_STRIDE = 4;
 const HEAP_HEAD = 0x6cf4;
 const HEAP_FREE_TOTAL = 0x6cf6;
 const MIN_BLOCK = 4;
@@ -160,6 +171,63 @@ function findObjects(ds: DataSegment): number {
   return ds.read(GROUP, 2);
 }
 
+function cellAddress(ds: DataSegment): number {
+  const rows = ((ds.read(CURSOR_Y, 2) - ds.read(VIEW_Y, 2)) & BYTE) * CELL_ROW_BYTES;
+  const columns = (ds.read(CURSOR_X, 2) - ds.read(VIEW_X, 2)) << 2;
+  return ((rows << 3) + columns) & WORD;
+}
+
+function blitCell(ds: DataSegment, image: number): void {
+  const paint = ds.paint;
+  if (!paint) return;
+  const shaded = ds.read(SHADED_DRAWING, 2) !== 0;
+  let start = cellAddress(ds);
+  let source = (ds.read(TILE_IMAGES, 2) + image) & WORD;
+  for (;;) {
+    let at = start;
+    let from = source;
+    for (let line = CELL_LINES; line > 0; line--) {
+      let first = ds.read(from, 2);
+      let second = ds.read((from + 2) & WORD, 2);
+      if (shaded) {
+        const bright = signed(at) > BANK_LAST ? line === 1 : line === CELL_LINES;
+        first |= bright ? SHADE_MASK : SHADE_FIRST;
+        second |= bright ? SHADE_MASK : SHADE_SECOND;
+      }
+      paint(at, first & BYTE);
+      paint((at + 1) & WORD, (first >> 8) & BYTE);
+      paint((at + 2) & WORD, second & BYTE);
+      paint((at + 3) & WORD, (second >> 8) & BYTE);
+      at = (at + CELL_ROW_BYTES) & WORD;
+      from = (from + CELL_SOURCE_STRIDE) & WORD;
+    }
+    if (signed(start) > BANK_LAST) return;
+    start = (start + BANK_BYTES) & WORD;
+    source = (source + 4) & WORD;
+  }
+}
+
+export function drawGlyph(ds: DataSegment, row: number, column: number, glyph: number): number {
+  const paint = ds.paint;
+  if (!paint) return 0;
+  let start = ((row << 6) + (row << 8) + (column << 1)) & WORD;
+  let source = (GLYPH_IMAGES + ((glyph & BYTE) << 4)) & WORD;
+  for (;;) {
+    let at = start;
+    let from = source;
+    for (let line = 0; line < GLYPH_LINES; line++) {
+      const word = ds.read(from, 2);
+      paint(at, word & BYTE);
+      paint((at + 1) & WORD, (word >> 8) & BYTE);
+      at = (at + CELL_ROW_BYTES) & WORD;
+      from = (from + GLYPH_SOURCE_STRIDE) & WORD;
+    }
+    if (signed(start) > BANK_LAST) return 0;
+    start = (start + BANK_BYTES) & WORD;
+    source = (source + 2) & WORD;
+  }
+}
+
 function drawSquare(ds: DataSegment): number {
   ds.write(GROUP, 2, 0);
   ds.write(SQUARE_FLAGS, 2, 0);
@@ -172,6 +240,7 @@ function drawSquare(ds: DataSegment): number {
   if (tile < 0) tile = readBytes(ds, ds.read(TILE_MAP, 2) + (value & 0x7f) * 4 + 3);
   const image = (tile << TILE_SHIFT) & WORD;
   if (ds.read(HIDDEN_DRAWING, 2) !== 0) return image;
+  blitCell(ds, image);
   if (ds.read(SHADED_DRAWING, 2) === 0) return VIDEO_SEGMENT;
   return ds.read(ds.read(TILE_IMAGES, 2) + image + TILE_LAST_WORD, 2) | SHADE_MASK;
 }
@@ -469,7 +538,7 @@ export const ENGINE_LIBRARY: Record<string, (env: Environment, args: readonly nu
   lib_008c9: (ds) => paintSquare(ds),
   lib_01410: (ds, args) => fillBytes(ds, args[0], args[1], args[2]),
   lib_01154: (ds) => centerView(ds),
-  lib_01276: () => 0,
+  lib_01276: (env, args) => drawGlyph(env, args[0], args[1], args[2]),
   lib_0fef4: () => 0,
   lib_01c30: (env, args) => fightResult(env, args[0]),
   lib_10355: (env) => chooseLeader(env),

@@ -1,5 +1,5 @@
 import type { Cpu } from '../../cpu86.ts';
-import { DATA_SEGMENT, type DungeonMachine, type Event } from '../../dungeonMachine.ts';
+import { DATA_SEGMENT, HOOK_ADDRESSES, type DungeonMachine, type Event } from '../../dungeonMachine.ts';
 import { ROUTINE_COUNTS } from './extract.ts';
 import { Runner, libraryProvides } from './runner.ts';
 import type { Script, Stmt } from './script.ts';
@@ -10,7 +10,9 @@ const KEY_YES = 0x79;
 const KEY_NO = 0x6e;
 const CODE_SEGMENT = 1;
 const CHANGING = 0x80;
-const REFUSED = ['battle', 'camp', 'load_file', 'save'] as const;
+const VIDEO_SEGMENT = 0xb800;
+export const REFUSED: readonly string[] = ['battle', 'camp', 'load_file'];
+export const REFUSED_WITH_CAMP_HOOK: readonly string[] = ['battle', 'load_file'];
 
 export interface Draw {
   most: number;
@@ -63,7 +65,7 @@ interface Waiting {
   emitted: number;
 }
 
-export function refusal(script: Script, label: string): string | undefined {
+export function refusal(script: Script, label: string, refused: readonly string[] = REFUSED): string | undefined {
   const entry = script.entries[label];
   if (entry === undefined) return 'not lifted';
   const seen = new Set<string>();
@@ -80,7 +82,7 @@ export function refusal(script: Script, label: string): string | undefined {
       switch (s.k) {
         case 'call':
           if (!libraryProvides(s.fn)) found = visit(s.fn);
-          else if ((REFUSED as readonly string[]).includes(s.fn)) found = s.fn;
+          else if (refused.includes(s.fn)) found = s.fn;
           break;
         case 'calltable':
           for (const target of Object.values(s.targets)) found ??= libraryProvides(target) ? undefined : visit(target);
@@ -126,6 +128,7 @@ export class LiveRoutines {
   private readonly script: Script;
   private readonly draws: Draws;
   private readonly record: ((most: number, value: number) => void) | undefined;
+  private readonly refused: readonly string[];
 
   constructor(setup: LiveSetup) {
     this.loop = setup.loop;
@@ -133,6 +136,7 @@ export class LiveRoutines {
     this.draws = setup.draws;
     this.record = setup.record;
     this.current = setup.dungeon;
+    this.refused = this.loop.machine.cpu.hooks.has(HOOK_ADDRESSES.afterBattle) ? REFUSED_WITH_CAMP_HOOK : REFUSED;
     this.retarget(setup.dungeon);
   }
 
@@ -166,7 +170,7 @@ export class LiveRoutines {
     for (const [address, group] of groups) {
       const label = group.labels.find((name) => this.script.entries[name] !== undefined);
       if (label === undefined) continue;
-      const reason = refusal(this.script, label);
+      const reason = refusal(this.script, label, this.refused);
       if (reason !== undefined) {
         for (const name of group.labels) this.bypassed[name] = reason;
         continue;
@@ -209,10 +213,14 @@ export class LiveRoutines {
     const from = c.physical(DATA_SEGMENT, 0);
     const memory = c.memory.slice(from, from + SEGMENT_BYTES);
     const events: Event[] = [];
+    const painted: number[] = [];
     const runner = new Runner(this.script, {
       memory,
       base: 0,
       events,
+      paint: (offset, value) => {
+        painted.push(offset, value);
+      },
       random: (most) => {
         const index = produced.length;
         const value = index < cached.length && cached[index].most === most ? cached[index].value : this.draws.fresh(most);
@@ -258,7 +266,7 @@ export class LiveRoutines {
       this.decline(c, segment, offset, 'ends the game', produced);
       return;
     }
-    const refused = REFUSED.find((name) => runner.calls.has(name));
+    const refused = this.refused.find((name) => runner.calls.has(name));
     if (refused) {
       this.decline(c, segment, offset, refused, produced);
       return;
@@ -268,6 +276,8 @@ export class LiveRoutines {
     this.ran++;
     const live = c.memory;
     for (let k = 0; k < SEGMENT_BYTES; k++) if (memory[k] !== live[from + k]) live[from + k] = memory[k];
+    const screen = c.physical(VIDEO_SEGMENT, 0);
+    for (let k = 0; k < painted.length; k += 2) live[screen + painted[k]] = painted[k + 1];
     this.loop.machine.events.push(...events.slice(waiting?.emitted ?? 0));
     this.loop.consumeKeys(taken, used);
     if (this.record) for (const draw of produced) this.record(draw.most, draw.value);

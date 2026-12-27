@@ -7,6 +7,7 @@ import { callFar } from '../src/game/dosMachine.ts';
 import {
   centerView,
   describeSquare,
+  drawGlyph,
   fillBytes,
   giveItem,
   heapFree,
@@ -36,6 +37,7 @@ import type { Event } from '../src/game/dungeonMachine.ts';
 
 const DS = 0x2225;
 const DS_BASE = DS * 16;
+const VIDEO_BASE = 0xb8000;
 const SEGMENT_SIZE = 0x10000;
 const TRIALS = process.env.WC_PARITY_FULL ? 3000 : 400;
 const CURSOR_X = 0x78e4;
@@ -49,6 +51,8 @@ const GROUP_COUNT = 0x20e6;
 const GROUP_SIZES = 0x226e;
 const OBJECT_TABLE = 0x7b7e;
 const HIDDEN = 0x20de;
+const SHADED_DRAWING = 0x7afe;
+const HIDDEN_DRAWING = 0x7b6c;
 const PLAYER_GROUP = 0x7b3e;
 const RECORD_SIZE = 162;
 const PARTY_BASE = 0x6df7;
@@ -74,7 +78,19 @@ function view(memory: Uint8Array): DataSegment {
       memory[DS_BASE + (offset & 0xffff)] = value & 0xff;
       if (width === 2) memory[DS_BASE + ((offset + 1) & 0xffff)] = (value >> 8) & 0xff;
     },
+    paint(offset, value) {
+      memory[VIDEO_BASE + (offset & 0xffff)] = value & 0xff;
+    },
   };
+}
+
+function scribble(memory: Uint8Array, next: () => number): void {
+  for (let k = 0; k < SEGMENT_SIZE; k++) memory[VIDEO_BASE + k] = next() & 0xff;
+}
+
+function screenDifference(a: Uint8Array, b: Uint8Array): number {
+  for (let k = 0; k < SEGMENT_SIZE; k++) if (a[VIDEO_BASE + k] !== b[VIDEO_BASE + k]) return k;
+  return -1;
 }
 
 function firstDifference(a: Uint8Array, b: Uint8Array, ignore: readonly number[] = []): number {
@@ -155,6 +171,8 @@ describe('square routine library against the DOS program', () => {
     const map = ds.read(0x7b82, 2);
     for (let k = 0; k < 900; k++) ds.write(map + k, 1, next() & 0xff);
     ds.write(HIDDEN, 2, next() % 3 === 0 ? 1 : 0);
+    ds.write(SHADED_DRAWING, 2, next() % 3 === 0 ? 1 : 0);
+    ds.write(HIDDEN_DRAWING, 2, next() % 7 === 0 ? 1 : 0);
     ds.write(PLAYER_GROUP, 2, next() % (groups + 1));
   };
 
@@ -200,11 +218,14 @@ describe('square routine library against the DOS program', () => {
       const next = sequence(trial + 1);
       base.cpu.memory.set(snapshot);
       prepare(base, next);
+      scribble(base.cpu.memory, next);
       const copy = base.cpu.memory.slice();
       const expected = callFar(base.cpu, segment, address, args());
       const actual = run(view(copy));
       const differs = firstDifference(base.cpu.memory, copy);
+      const painted = screenDifference(base.cpu.memory, copy);
       if (differs >= 0) mismatches.push(`${name} trial ${trial}: memory differs at 0x${differs.toString(16)}`);
+      else if (painted >= 0) mismatches.push(`${name} trial ${trial}: screen differs at 0x${painted.toString(16)}`);
       else if (actual !== expected) mismatches.push(`${name} trial ${trial}: returned ${actual} against ${expected}`);
       if (mismatches.length >= 5) break;
     }
@@ -237,6 +258,7 @@ describe('square routine library against the DOS program', () => {
     tail: readonly number[],
     ignore: readonly number[] = [],
     compareResult = true,
+    compareScreen = true,
   ) => {
     const mismatches: string[] = [];
     const base = build(0);
@@ -248,6 +270,7 @@ describe('square routine library against the DOS program', () => {
       base.events.length = 0;
       arrangeParty(base, next);
       prepare(base, next);
+      scribble(base.cpu.memory, next);
       const interpreted = keyStream(trial + 1, tail);
       base.cpu.hooks.set(READ_KEY, (c) => {
         c.r[0] = interpreted() & 0xff;
@@ -257,7 +280,9 @@ describe('square routine library against the DOS program', () => {
       const events: Event[] = [];
       const actual = run(environment(copy, events, keyStream(trial + 1, tail)));
       const differs = firstDifference(base.cpu.memory, copy, ignore);
+      const painted = compareScreen ? screenDifference(base.cpu.memory, copy) : -1;
       if (differs >= 0) mismatches.push(`${name} trial ${trial}: memory differs at 0x${differs.toString(16)}`);
+      else if (painted >= 0) mismatches.push(`${name} trial ${trial}: screen differs at 0x${painted.toString(16)}`);
       else if (compareResult && actual !== expected) mismatches.push(`${name} trial ${trial}: returned ${actual} against ${expected}`);
       else if (JSON.stringify(events) !== JSON.stringify(base.events)) mismatches.push(`${name} trial ${trial}: events differ`);
       if (mismatches.length >= 5) break;
@@ -283,6 +308,9 @@ describe('square routine library against the DOS program', () => {
         flag = [0, 1, 1, 2, 3, 5][next() % 6];
       },
       [0x78],
+      [],
+      true,
+      false,
     );
     const chosen = checkScreen(
       'choose',
@@ -296,6 +324,9 @@ describe('square routine library against the DOS program', () => {
         wanted = [0, 1, 1, 2, 3, 5][next() % 6];
       },
       [0x78],
+      [],
+      true,
+      false,
     );
     expect([...listed, ...chosen]).toEqual([]);
   }, 300_000);
@@ -317,6 +348,8 @@ describe('square routine library against the DOS program', () => {
       },
       [0x61, 0x35, 0x62, 0x37, 0x63, 0x31, 0x64, 0x39, 0x65, 0x32, 0x66, 0x33, 0x67, 0x34, 0x68, 0x36],
       [VIDEO_MODE, VIDEO_MODE + 1],
+      true,
+      false,
     );
     expect(mismatches).toEqual([]);
   }, 300_000);
@@ -709,16 +742,28 @@ describe('square routine library against the DOS program', () => {
     expect(single.blocked).toBeGreaterThan(0);
   }, 300_000);
 
-  it('draws sprites without touching the data segment', () => {
+  it('draws glyphs on the screen like the program and leaves the data segment alone', () => {
     if (!dos) return;
     const machine = build(0);
     machine.placeParty();
     const snapshot = machine.cpu.memory.slice();
-    for (let trial = 0; trial < 50; trial++) {
+    let changed = 0;
+    for (let trial = 0; trial < TRIALS; trial++) {
       const next = sequence(trial + 5);
       machine.cpu.memory.set(snapshot);
-      callFar(machine.cpu, 0, 0x1276, [next() % 20, next() % 20, next() % 16]);
-      expect(firstDifference(machine.cpu.memory, snapshot)).toBe(-1);
+      scribble(machine.cpu.memory, next);
+      const copy = machine.cpu.memory.slice();
+      const wide = trial % 7 === 0;
+      const row = wide ? next() & 0xffff : next() % 25;
+      const column = wide ? next() & 0xffff : next() % 40;
+      const glyph = next() & (trial % 5 === 0 ? 0xffff : 0xff);
+      callFar(machine.cpu, 0, 0x1276, [row, column, glyph]);
+      drawGlyph(view(copy), row, column, glyph);
+      expect(firstDifference(machine.cpu.memory, snapshot, [])).toBe(firstDifference(copy, snapshot, []));
+      expect(firstDifference(machine.cpu.memory, copy)).toBe(-1);
+      expect(screenDifference(machine.cpu.memory, copy)).toBe(-1);
+      if (screenDifference(machine.cpu.memory, snapshot) >= 0) changed++;
     }
-  });
+    expect(changed).toBeGreaterThan(TRIALS / 2);
+  }, 300_000);
 });

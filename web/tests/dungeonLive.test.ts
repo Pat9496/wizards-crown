@@ -3,17 +3,26 @@ import { findImages } from '../src/data/files.ts';
 import { loadGameData } from '../src/data/load.ts';
 import { BLOCKING_TILES, STEPS } from '../src/game/board.ts';
 import { beginFar, continueFar } from '../src/game/dosMachine.ts';
-import { DungeonLoop } from '../src/game/dungeonLoop.ts';
+import { DungeonLoop, type LoopSnapshot } from '../src/game/dungeonLoop.ts';
 import { DATA_SEGMENT, DungeonMachine } from '../src/game/dungeonMachine.ts';
 import { TILE_MASK } from '../src/game/dungeon/doors.ts';
 import { ROUTINE_COUNTS, extractDos } from '../src/game/dungeon/routines/extract.ts';
-import { Draws, LiveRoutines, refusal, type Draw, type LiveHost } from '../src/game/dungeon/routines/live.ts';
+import {
+  Draws,
+  LiveRoutines,
+  REFUSED,
+  REFUSED_WITH_CAMP_HOOK,
+  refusal,
+  type Draw,
+  type LiveHost,
+} from '../src/game/dungeon/routines/live.ts';
 import type { Script } from '../src/game/dungeon/routines/script.ts';
 import { keyDirection } from '../src/game/dungeon/movement.ts';
 import { dungeonLetter } from '../src/game/dungeonChanges.ts';
 import { TYPE_TABLE, squareRoutine } from '../src/game/dungeonSquares.ts';
 import { GRID_SIZE } from '../src/game/model.ts';
 import { RoutineWatch, Shadow, frameOf } from '../src/ui/dungeonShadow.ts';
+import { savesDungeon, trackDungeon, type Held } from '../src/ui/dungeonExplore.ts';
 
 const images = findImages();
 const dos = images.dos;
@@ -23,13 +32,18 @@ const FULL = process.env.WC_PARITY_FULL !== undefined;
 const PER_LABEL = FULL ? 6 : 1;
 const FOLLOW_UPS = FULL ? ['', 'y', 'n', ' ', '\r', 'yy', 'yn', 'ny', 'nn', 'xn', 'xy', '8', 'y8'] : ['', 'y', 'n', ' ', 'yn', 'xn', 'y8'];
 const STACK_FLOOR = 0xe800;
+const VIDEO_SEGMENT = 0xb800;
+const VIDEO_BYTES = 0x4000;
 const SEGMENT_BYTES = 0x10000;
 const UNLIFTED = ['A27', 'E19', 'G6', 'H4', 'H6', 'I6', 'J4'];
+const STAIRS = ['A25', 'B5', 'D2', 'E2', 'F29', 'G2', 'H2', 'I2', 'J2', 'K2', 'L2'];
+const CAMPS = ['H8', 'H12', 'L11'];
+const STAIR_FOLLOWS = FULL ? ['', 'y', 'n', ' ', 'yy', 'yn', 'ny', 'xy', 'xn', 'y8', 'n8'] : ['', 'y', 'n', 'xn', 'xy', 'y8'];
 
 const STUB_SEGMENT = 0x9000;
 const PARTY_BASE = 0x6df7;
 const TRIALS = FULL ? 12 : 2;
-const KEY_SETS = FULL ? ['', 'y', 'n', 'xy', 'yy', ' ', '\r', 'a1', 'yn', 'ny', 'xxn'] : ['', 'y', 'xn', 'ny'];
+const KEY_SETS = FULL ? ['', 'y', 'n', 'xy', 'yy', ' ', '\r', 'a1', 'yn', 'ny', 'xxn'] : ['', 'y', 'xn', 'ny', 'a'];
 
 function noise(seed: number): () => number {
   let state = (seed * 2654435761 + 12345) >>> 0;
@@ -168,6 +182,12 @@ class Rig implements LiveHost {
     const from = cpu.physical(DATA_SEGMENT, 0);
     return cpu.memory.slice(from, from + SEGMENT_BYTES);
   }
+
+  screen(): Uint8Array {
+    const cpu = this.machine.cpu;
+    const from = cpu.physical(VIDEO_SEGMENT, 0);
+    return cpu.memory.slice(from, from + VIDEO_BYTES);
+  }
 }
 
 function rigStep(plain: Rig, live: Rig, shown: string): string[] {
@@ -181,6 +201,7 @@ function rigStep(plain: Rig, live: Rig, shown: string): string[] {
   const two = live.memory();
   const at = one.findIndex((value, k) => value !== two[k]);
   if (at >= 0) found.push(`${shown}: memory at 0x${at.toString(16)}`);
+  if (differs(plain.screen(), live.screen())) found.push(`${shown}: screen`);
   return found;
 }
 
@@ -213,7 +234,7 @@ function scripts(): Script {
   ).script;
 }
 
-function build(index: number, entry: Entry, script: Script | undefined): Side {
+function build(index: number, entry: Entry, script: Script | undefined, inline = false): Side {
   const files = dos!;
   const start = data!.startParty.dos!;
   const lower = dungeonLetter(index)!.toLowerCase();
@@ -239,6 +260,7 @@ function build(index: number, entry: Entry, script: Script | undefined): Side {
     },
     files,
     entry,
+    inline,
   });
   loop.waitLog = [];
   loop.start();
@@ -280,10 +302,12 @@ function differs(a: Uint8Array, b: Uint8Array): boolean {
   return false;
 }
 
-function compareStep(plain: Side, live: Side, shown: string): string[] {
+function compareStep(plain: Side, live: Side, shown: string, trace?: { plain: LoopSnapshot[]; live: LoopSnapshot[] }): string[] {
   const found: string[] = [];
   const a = plain.loop.snapshot();
   const b = live.loop.snapshot();
+  trace?.plain.push(a);
+  trace?.live.push(b);
   const fields = (s: typeof a) => [s.column, s.row, s.facing, s.leader, s.selector, s.dungeon];
   if (JSON.stringify(fields(a)) !== JSON.stringify(fields(b)))
     found.push(`${shown}: snapshot ${JSON.stringify(fields(a))} ${JSON.stringify(fields(b))}`);
@@ -303,25 +327,36 @@ function compareStep(plain: Side, live: Side, shown: string): string[] {
   return found;
 }
 
+function savesOf(index: number, snapshots: readonly LoopSnapshot[]): boolean[] {
+  let held: Held = { dungeon: index, loading: false };
+  return snapshots.map((snapshot) => {
+    const saved = savesDungeon(held, snapshot.events);
+    held = trackDungeon(held, snapshot);
+    return saved;
+  });
+}
+
 function drive(
   index: number,
   entry: Entry,
   keys: string,
   script: Script | undefined,
-): { problems: string[]; live: LiveRoutines | undefined } {
-  const plain = build(index, entry, undefined);
-  const live = build(index, entry, script);
+  inline = false,
+): { problems: string[]; live: LiveRoutines | undefined; saved: { plain: boolean[]; live: boolean[] } } {
+  const plain = build(index, entry, undefined, inline);
+  const live = build(index, entry, script, inline);
   const problems: string[] = [];
+  const trace = { plain: [] as LoopSnapshot[], live: [] as LoopSnapshot[] };
   let shown = '';
   for (const key of keys) {
     shown += key;
     const code = key.charCodeAt(0);
     plain.loop.press(code);
     live.loop.press(code);
-    problems.push(...compareStep(plain, live, shown));
+    problems.push(...compareStep(plain, live, shown, trace));
     if (problems.length > 0) break;
   }
-  return { problems, live: live.live };
+  return { problems, live: live.live, saved: { plain: savesOf(index, trace.plain), live: savesOf(index, trace.live) } };
 }
 
 function watched(site: Site, script: Script, withLive: boolean): Shadow {
@@ -416,7 +451,7 @@ function sites(): Site[] {
   return found;
 }
 
-function allOf(label: string): Site[] {
+function allOf(label: string, loose = false): Site[] {
   const found: Site[] = [];
   const index = label.charCodeAt(0) - 65;
   const digits = new Map<number, string>();
@@ -438,12 +473,12 @@ function allOf(label: string): Site[] {
     for (const [direction, digit] of digits) {
       const fromX = x - STEPS[direction].x;
       const fromY = y - STEPS[direction].y;
-      if (!open(fromX, fromY) || squareRoutine(extras, settings, fromX, fromY, true) !== undefined) continue;
+      if (!open(fromX, fromY) || (!loose && squareRoutine(extras, settings, fromX, fromY, true) !== undefined)) continue;
       found.push({ index, entry: { columns: [fromX], rows: [fromY], facing: [direction] }, key: `a${digit}`, label });
       break;
     }
   }
-  return found;
+  return found.length === 0 && !loose ? allOf(label, true) : found;
 }
 
 describe.skipIf(!dos)('square routines run by the engine inside the dungeon loop', () => {
@@ -476,7 +511,7 @@ describe.skipIf(!dos)('square routines run by the engine inside the dungeon loop
       const letter = dungeonLetter(index)!;
       for (let routine = 0; routine < count; routine++) {
         const label = `${letter}${routine}`;
-        if (script.entries[label] === undefined || refusal(script, label) !== undefined) continue;
+        if (script.entries[label] === undefined || refusal(script, label, REFUSED_WITH_CAMP_HOOK) !== undefined) continue;
         for (let trial = 0; trial < TRIALS; trial++) {
           const probe = new Rig(index, routine, 0, trial, undefined);
           const settings = probe.machine.settings();
@@ -510,6 +545,7 @@ describe.skipIf(!dos)('square routines run by the engine inside the dungeon loop
     expect(problems.slice(0, 8)).toEqual([]);
     expect(ranLabels.size).toBeGreaterThan(100);
     expect(waited.size).toBeGreaterThan(10);
+    for (const label of [...STAIRS, ...CAMPS]) expect(ranLabels.has(label), label).toBe(true);
   }, 900_000);
 
   it('keeps the draws of a run that waits for keys, and hands back the draws of a run that fails', () => {
@@ -590,24 +626,64 @@ describe.skipIf(!dos)('square routines run by the engine inside the dungeon loop
     expect(compared).toBeGreaterThan(0);
   });
 
-  it('leaves stairs, fights, camps and file loads to the program', () => {
-    const stairs: Entry = { columns: [19], rows: [18], facing: [4] };
+  it('takes over the stairs squares over every answer, and the save reaches the session as before', () => {
     const script = scripts();
-    for (const keys of ['a2n', 'a2', 'a2xn', 'a2y', 'a2yn']) {
-      const result = drive(3, stairs, keys, script);
-      expect(result.problems).toEqual([]);
-      expect(result.live!.byLabel['D2']).toBeUndefined();
-      expect(result.live!.bypassed['D2']).toBe('save');
-      expect(result.live!.byLabel['D0']).toBe(1);
-    }
-    const reasons = new Set<string>();
-    ROUTINE_COUNTS.forEach((count, index) => {
-      for (let routine = 0; routine < count; routine++) {
-        const reason = refusal(script, `${dungeonLetter(index)}${routine}`);
-        if (reason !== undefined && reason !== 'not lifted') reasons.add(reason);
+    let engaged = 0;
+    let saved = 0;
+    let answered = 0;
+    for (const label of STAIRS) {
+      const found = allOf(label);
+      expect(found.length, label).toBeGreaterThan(0);
+      for (const site of FULL ? found : found.slice(0, 2)) {
+        for (const follow of STAIR_FOLLOWS) {
+          for (const inline of [false, true]) {
+            const result = drive(site.index, site.entry, `${site.key}${follow}`, script, inline);
+            expect(result.problems, `${label} ${site.key}${follow}`).toEqual([]);
+            expect(result.saved.live).toEqual(result.saved.plain);
+            expect(result.live!.bypassed[label]).toBeUndefined();
+            engaged += result.live!.byLabel[label] ?? 0;
+            if (result.saved.live.some(Boolean)) saved++;
+            if (follow.startsWith('y') && result.saved.live.some(Boolean)) answered++;
+          }
+        }
       }
-    });
-    expect([...reasons].sort()).toEqual(['camp', 'load_file', 'save']);
+    }
+    expect(engaged).toBeGreaterThan(STAIRS.length);
+    expect(saved).toBeGreaterThan(0);
+    expect(answered).toBeGreaterThan(0);
+  }, 900_000);
+
+  it('takes over camp routines only while the camp hook stands in for the program', () => {
+    const script = scripts();
+    const entry: Entry = { columns: [5], rows: [5], facing: [0] };
+    for (const label of CAMPS) {
+      const index = label.charCodeAt(0) - 65;
+      const hooked = build(index, entry, script, false);
+      expect(hooked.live!.bypassed[label], label).toBeUndefined();
+      const inline = build(index, entry, script, true);
+      expect(inline.live!.bypassed[label], label).toBe('camp');
+    }
+  });
+
+  it('leaves fights and file loads to the program, and names why', () => {
+    const script = scripts();
+    const reasons = (refused: readonly string[]) => {
+      const counts: Record<string, number> = {};
+      ROUTINE_COUNTS.forEach((count, index) => {
+        for (let routine = 0; routine < count; routine++) {
+          const reason = refusal(script, `${dungeonLetter(index)}${routine}`, refused) ?? 'taken';
+          counts[reason] = (counts[reason] ?? 0) + 1;
+        }
+      });
+      return counts;
+    };
+    expect(reasons(REFUSED_WITH_CAMP_HOOK)).toEqual({ taken: 164, battle: 59, load_file: 1, 'not lifted': 7 });
+    expect(reasons(REFUSED)).toEqual({ taken: 161, battle: 59, load_file: 1, camp: 3, 'not lifted': 7 });
+    const entry: Entry = { columns: [5], rows: [5], facing: [0] };
+    for (const inline of [false, true]) {
+      expect(build(3, entry, script, inline).live!.bypassed['D1']).toBe('battle');
+      expect(build(0, entry, script, inline).live!.bypassed['A0']).toBe('load_file');
+    }
   });
 
   it('falls back to the program for the routines that are not lifted', () => {

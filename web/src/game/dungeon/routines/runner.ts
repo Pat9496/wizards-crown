@@ -18,6 +18,7 @@ export interface Host {
   random(most: number): number;
   ask(): boolean;
   key(): number;
+  paint?: ((offset: number, value: number) => void) | undefined;
 }
 
 export { ScriptError };
@@ -52,6 +53,10 @@ export class Runner implements Environment {
 
   key(): number {
     return this.host.key() & 0xff;
+  }
+
+  get paint(): ((offset: number, value: number) => void) | undefined {
+    return this.host.paint;
   }
 
   read(offset: number, width: 1 | 2): number {

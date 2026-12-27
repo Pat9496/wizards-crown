@@ -11,7 +11,7 @@ const ENTRY_BYTES = 8;
 export function randomItems(exe: Uint8Array, random: (most: number) => number, count: number): Uint8Array[] {
   const cpu = loadMachine(exe);
   cpu.hooks.set(HOOK_ADDRESSES.random, (c) => {
-    c.r[0] = random(c.argument(0));
+    c.r[0] = random(c.farArgument(0));
   });
   cpu.write16(DS, LOOT_COUNT, 0);
   const items: Uint8Array[] = [];

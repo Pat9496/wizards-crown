@@ -72,4 +72,23 @@ describe('the 8086 interpreter', () => {
   it('refuses an opcode it does not know', () => {
     expect(() => run(program([0x0f]), 1)).toThrow();
   });
+  it('reads the argument of a far routine whether it was called far or by a near call after pushing the code segment', () => {
+    const near = program([0xb8, 0x63, 0x00, 0x50, 0x0e, 0xe8, 0x18, 0x00]);
+    let nearSeen = -1;
+    near.hooks.set(near.physical(0x100, 0x20), (c) => {
+      nearSeen = c.farArgument(0);
+    });
+    run(near, 4);
+    expect(nearSeen).toBe(0x63);
+    expect(near.r[4]).toBe(0x1000 - 2);
+
+    const far = program([0xb8, 0x63, 0x00, 0x50, 0x9a, 0x20, 0x00, 0x00, 0x01]);
+    let farSeen = -1;
+    far.hooks.set(far.physical(0x100, 0x20), (c) => {
+      farSeen = c.farArgument(0);
+    });
+    run(far, 3);
+    expect(farSeen).toBe(0x63);
+    expect(far.r[4]).toBe(0x1000 - 2);
+  });
 });

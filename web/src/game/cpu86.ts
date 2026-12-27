@@ -96,6 +96,14 @@ export class Cpu {
     return this.read16(this.s[SS], this.r[SP] + 2 * index);
   }
 
+  farArgument(index: number): number {
+    const pushedSegment = this.read8(this.s[CS], (this.ip - 4) & 0xffff) === 0x0e && this.argument(0) === this.s[CS];
+    if (!pushedSegment) return this.argument(index);
+    const value = this.argument(index + 1);
+    this.r[SP] = (this.r[SP] + 2) & 0xffff;
+    return value;
+  }
+
   private fetch8(): number {
     const value = this.read8(this.s[CS], this.ip);
     this.ip = (this.ip + 1) & 0xffff;

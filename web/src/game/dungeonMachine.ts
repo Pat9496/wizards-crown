@@ -178,7 +178,7 @@ export class DungeonMachine {
       } else throw new CpuError(`DOS function 0x${function_.toString(16)} is not supported`);
     };
     cpu.hooks.set(HOOK_ADDRESSES.random, (c) => {
-      c.r[0] = setup.random(c.argument(0));
+      c.r[0] = setup.random(c.farArgument(0));
     });
     cpu.hooks.set(HOOK_ADDRESSES.message, (c) => {
       this.events.push({ kind: 'message', index: c.argument(0) });

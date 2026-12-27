@@ -59,6 +59,13 @@ const STATE_FLAGGED = 0x3795;
 const STATE_CLEAR = 0x379e;
 const KIND_TEXT = [0x37a3, 0x37af, 0x37bb];
 
+const RETURN_ERROR = 0x00f1;
+const PRESS_ROW = 0x18;
+const PRESS_COLUMN = 6;
+const PRESS_TEXT = 0x18bd;
+const RESULT_BOARD = 2;
+const RESULT_QUICK = 5;
+
 const KEY_LOWER_X = 0x78;
 const KEY_UPPER_X = 0x58;
 const KEY_LOWER_P = 0x70;
@@ -90,7 +97,7 @@ export function emitText(env: Environment, pointer: number): void {
   env.emit({ kind: 'text', text });
 }
 
-function placeText(env: Environment, row: number, column: number): void {
+export function placeText(env: Environment, row: number, column: number): void {
   env.write(WINDOW_ROW, 2, row);
   env.write(WINDOW_COLUMN, 2, column);
 }
@@ -208,10 +215,19 @@ export function chooseLeader(env: Environment): number {
   return key - KEY_ZERO;
 }
 
+export function pressAnyKey(env: Environment): number {
+  placeText(env, PRESS_ROW, PRESS_COLUMN);
+  emitText(env, PRESS_TEXT);
+  return env.key() & BYTE;
+}
+
 export function fightResult(env: Environment, at: number): number {
   const kind = env.read(at & WORD, 1);
   if (kind === 0) return 0;
-  throw new ScriptError('A fight result other than none is left to the host');
+  if (kind === RESULT_BOARD || kind === RESULT_QUICK) throw new ScriptError('A fight result that runs a fight is left to the host');
+  env.emit({ kind: 'clear' });
+  emitText(env, RETURN_ERROR);
+  return pressAnyKey(env);
 }
 
 export function renameLevelFiles(env: Environment): number {

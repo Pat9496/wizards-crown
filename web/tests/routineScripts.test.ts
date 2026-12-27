@@ -3,6 +3,7 @@ import { findImages } from '../src/data/files.ts';
 import { loadGameData } from '../src/data/load.ts';
 import { DungeonMachine, type Event } from '../src/game/dungeonMachine.ts';
 import { Runner, ScriptError } from '../src/game/dungeon/routines/runner.ts';
+import { TYPE_TABLE } from '../src/game/dungeonSquares.ts';
 import { ROUTINE_COUNTS, extractDos } from '../tools/extractRoutines.ts';
 
 const DS = 0x2225;
@@ -31,6 +32,7 @@ describe('routines of the DOS program as scripts', () => {
     const { script, failures } = extractDos(exe, records, start.header, (name) => dos.read(name));
     const total = ROUTINE_COUNTS.reduce((a, b) => a + b, 0);
     expect(Object.keys(script.entries).length + Object.keys(failures).length).toBe(total);
+    expect(Object.keys(failures).sort()).toEqual(['A27', 'E19', 'G6', 'H4', 'H6', 'I6', 'J4']);
     const compared = new Set<string>();
     const needs = new Map<string, number>();
     const exercised = new Map<string, number>();
@@ -78,9 +80,13 @@ describe('routines of the DOS program as scripts', () => {
               machine.writeRecord(k, changed);
             });
           machine.place(5, 5, 0);
+          const settings = machine.settings();
+          const tiles: number[] = [];
+          for (let type = 0; type < 256; type++) if (settings[TYPE_TABLE + type] === routine) tiles.push(type);
+          const tile = tiles.length ? tiles[trial % tiles.length] : 3;
           const copy = machine.cpu.memory.slice();
           try {
-            machine.run(routine, 3, 0);
+            machine.run(routine, tile, 0);
           } catch {
             continue;
           }
@@ -95,7 +101,7 @@ describe('routines of the DOS program as scripts', () => {
             key: mirror.key,
           });
           try {
-            runner.run(label, [3, PARTY_BASE]);
+            runner.run(label, [tile, PARTY_BASE]);
           } catch (error) {
             if (!(error instanceof ScriptError)) throw error;
             const missing = /^Unknown function (\w+)$/.exec(error.message)?.[1];

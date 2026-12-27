@@ -22,7 +22,8 @@ export const HOOK_ADDRESSES = {
   printString: 0x61fe,
 } as const;
 
-const DS = 0x2225;
+export const DATA_SEGMENT = 0x2225;
+const DS = DATA_SEGMENT;
 const HANDLER_TABLE = 0x5bea;
 const HANDLER_ROW = 0x44;
 const DUNGEON_SELECTOR = 0x7311;

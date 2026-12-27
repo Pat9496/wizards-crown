@@ -15,6 +15,7 @@ export type Stmt =
   | { k: 'load'; t: number; w: 1 | 2; at: Expr }
   | { k: 'store'; w: 1 | 2; at: Expr; v: Expr }
   | { k: 'call'; t: number; fn: string; args: Expr[] }
+  | { k: 'calltable'; t: number; at: Expr; targets: Record<string, string>; args: Expr[] }
   | { k: 'if'; c: Expr; yes: Stmt[]; no: Stmt[] }
   | { k: 'switch'; v: Expr; cases: Stmt[][]; otherwise: Stmt[] }
   | { k: 'assign'; v: number[]; e: Expr[] }
@@ -49,6 +50,8 @@ export const LIBRARY_NAMES = [
   'camp',
   'heap_free',
   'fatal',
+  'divide',
+  'remainder',
 ] as const;
 
 export type LibraryName = (typeof LIBRARY_NAMES)[number];

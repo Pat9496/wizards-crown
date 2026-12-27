@@ -130,6 +130,8 @@ function settle(site: Site, available: RoutineScripts | undefined): Shadow {
   return last;
 }
 
+const UNLIFTED = new Set(['A27', 'E19', 'G6', 'H4', 'H6', 'I6', 'J4']);
+
 describe.skipIf(!dos)('square routines in the engine check', () => {
   it('finds no difference where the engine runs the routine beside the program', () => {
     const available = scripts();
@@ -151,9 +153,10 @@ describe.skipIf(!dos)('square routines in the engine check', () => {
     }
     expect(problems.slice(0, 20)).toEqual([]);
     expect(compared).toBeGreaterThan(0);
-    expect(Object.keys(reasons).filter((reason) => reason.startsWith('routine ') && reason.endsWith('not lifted')).length).toBeLessThan(
-      Object.keys(reasons).length + 1,
-    );
+    const unexpected = Object.keys(reasons)
+      .map((reason) => /^routine (\w+) not lifted$/.exec(reason)?.[1])
+      .filter((label): label is string => label !== undefined && !UNLIFTED.has(label));
+    expect(unexpected).toEqual([]);
   }, 600_000);
 
   it('compares a talk routine and counts it', () => {

@@ -167,6 +167,16 @@ export class Runner implements Environment {
           if (this.halted) return { h: true };
           break;
         }
+        case 'calltable': {
+          const values = s.args.map((a) => this.evaluate(a, frame));
+          const at = this.evaluate(s.at, frame);
+          const physical = ((this.read(at + 2, 2) << 4) + this.read(at, 2)) & 0xfffff;
+          const name = s.targets[physical];
+          if (name === undefined) throw new ScriptError(`Indirect call to 0x${physical.toString(16)}`);
+          temps[s.t] = libraryProvides(name) ? this.library(name, values) : this.callFunction(name, values);
+          if (this.halted) return { h: true };
+          break;
+        }
         case 'if': {
           const r = this.block(this.evaluate(s.c, frame) !== 0 ? s.yes : s.no, frame);
           if (r !== undefined) return r;
@@ -256,6 +266,14 @@ export class Runner implements Environment {
         return heapFree(this, a[0], a[1]);
       case 'fatal':
         throw new ScriptError('Fatal error');
+      case 'divide':
+      case 'remainder': {
+        const divisor = signed(a[1], 2);
+        if (divisor === 0) throw new ScriptError('Division by zero');
+        const dividend = signed(a[0], 2);
+        const quotient = Math.trunc(dividend / divisor);
+        return (name === 'divide' ? quotient : dividend - quotient * divisor) & MASK;
+      }
       case 'battle': {
         const at = a[0];
         const monsters: number[] = [];

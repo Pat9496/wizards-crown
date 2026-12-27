@@ -470,6 +470,7 @@ export const ENGINE_LIBRARY: Record<string, (env: Environment, args: readonly nu
   lib_01410: (ds, args) => fillBytes(ds, args[0], args[1], args[2]),
   lib_01154: (ds) => centerView(ds),
   lib_01276: () => 0,
+  lib_0fef4: () => 0,
   lib_01c30: (env, args) => fightResult(env, args[0]),
   lib_10355: (env) => chooseLeader(env),
   lib_189bd: () => reloadLevel(),

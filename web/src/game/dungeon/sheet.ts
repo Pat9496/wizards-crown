@@ -1,6 +1,7 @@
 import type { Version } from '../../data/images.ts';
 import { defaultBattleRules, itemRecord, type GameData } from '../model.ts';
 import { COIN_KINDS, COIN_OFFSET, EMPTY_SLOT, ITEM_BYTES, ITEM_OFFSET, ITEM_SLOTS } from '../town.ts';
+import { dungeonTexts } from './texts.ts';
 
 export interface SheetItem {
   name: string;
@@ -88,54 +89,7 @@ export interface SheetStep {
   texts: string[];
 }
 
-export const SHEET_TEXTS = {
-  name: 'Name :',
-  strength: 'Str :',
-  seriousInjury: 'Serious injury:',
-  dexterity: 'Dex :',
-  injury: 'Injury        :',
-  intelligence: 'Int :',
-  currentLife: 'Current life  :',
-  life: 'Life:',
-  experience: 'Current exp   :',
-  coins: ['Copper  :', 'Silver  :', 'Electrum:', 'Gold    :'],
-  itemName: 'Item name',
-  readiedSize: 'Readied Size',
-  yes: 'Yes',
-  no: 'No',
-  sizes: ['Sml', 'Med', 'Lrg'],
-  prompt: ['Ready, transfer, and evaluate items,', 'Trade coins, Next page, or eXit'],
-  itemPrompt: ['\u0018  \u0019  Ready,', 'Transfer,', 'Drop,Evaluate, or eXit'],
-  selectWho: 'Select which character (a-h) or eXit',
-  secondExperience: 'Experience',
-  power: 'Current Power',
-  morale: 'Morale Lost',
-  karma: 'Current Karma',
-  prayer: 'Prayer Level',
-  pressKey: 'Press any key to continue.',
-  evaluated: 'Evaluated :',
-  defense: 'Defense Ratings',
-  shield: 'Shield defense',
-  attack: 'Attack ratings',
-  kinds: ['Bash', 'Cut', 'Thrust', 'Physical Magic', 'Magic', 'Life Blast'],
-  spellOf: 'Spell of',
-  plus: 'plus',
-  mapNotice: 'Press any key to unready the map.',
-  drop: 'Drop item (y/n)',
-  where: 'To a Character or to the Inn ?',
-  refused: 'Item not transferred',
-  tradePrompt: '\u0018  \u0019  Trade, or eXit',
-  tradeHow: 'Trade how much',
-  coinNames: ['Copper', 'Silver', 'Electrum', 'Gold'],
-  question: '?',
-  tradeErrors: ['None to trade', "You don't have that many", 'Only 250 coins can be carried'],
-  readyErrors: [
-    'Only one weapon may be readied',
-    'Not enough strength',
-    'Only one large item may be ready',
-    'Not enough space left in hands',
-  ],
-} as const;
+export const SHEET_TEXTS = dungeonTexts.sheet;
 
 const KEY_EXIT = 0x78;
 const KEY_NEXT = 0x6e;

@@ -1,3 +1,4 @@
+import { installDungeonTexts } from './dungeon/texts.ts';
 import { Cpu, CpuError } from './cpu86.ts';
 import { callFar, loadMachine } from './dosMachine.ts';
 
@@ -132,6 +133,7 @@ export class DungeonMachine {
 
   constructor(private readonly setup: DungeonSetup) {
     this.cpu = loadMachine(setup.exe);
+    installDungeonTexts(setup.exe);
     this.cpu.r[4] = STACK_POINTER;
     const cpu = this.cpu;
     const poke = (offset: number, bytes: Uint8Array) => cpu.memory.set(bytes, cpu.physical(DS, offset));

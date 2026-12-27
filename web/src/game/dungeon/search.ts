@@ -2,11 +2,9 @@ import type { Clock } from '../clock.ts';
 import { GRID_SIZE } from '../model.ts';
 import { KIND_RECORD, RECORD_SIZE, TYPE_TABLE } from '../dungeonSquares.ts';
 import { ahead, applyFailure, pickDrawHalved, type DoorEvent, type DoorWorld, type Light } from './doors.ts';
+import { dungeonTexts } from './texts.ts';
 
-export const SEARCH_TEXTS = {
-  nothing: 'Nothing is found.',
-  trap: 'A trap is found. Will you attempt to    disarm it (y/n)?',
-} as const;
+export const SEARCH_TEXTS = dungeonTexts.search;
 
 export const TRAP_THRESHOLD_AT = 0x20;
 export const NO_TRAP_KIND = 0;

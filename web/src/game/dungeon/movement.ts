@@ -2,6 +2,7 @@ import { BLOCKING_TILES } from '../board.ts';
 import type { Clock } from '../clock.ts';
 import { enterSquare, KIND_RECORD, RECORD_SIZE, squareRoutine, TYPE_TABLE } from '../dungeonSquares.ts';
 import { GRID_SIZE } from '../model.ts';
+import { dungeonTexts } from './texts.ts';
 import {
   ahead,
   answerDoor,
@@ -14,7 +15,7 @@ import {
   type DoorWorld,
   type Light,
 } from './doors.ts';
-import { campKey, chooserSupported, openCamp, type CampDialog, type CampStep, type CampView } from './camp.ts';
+import { campKey, chooserSupported, listing, openCamp, redraw, type CampDialog, type CampStep, type CampView } from './camp.ts';
 import { pressSheet, startSheet, type SheetContext, type SheetData, type SheetDialog, type SheetInn } from './sheet.ts';
 import { answerTrap, beginSearch, FIRST_PLAIN_KIND, NO_TRAP_KIND, type SearchStep, type SearchSubject } from './search.ts';
 
@@ -35,19 +36,8 @@ export const NAME_BYTES = 20;
 const NO_ACTIVE = 255;
 export const INDEPENDENT = 1;
 export const ACTIVE_STATUS = 0;
-export const MOVEMENT_TEXTS = { water: ' swallows some water' } as const;
-export const ALTER_TEXTS = {
-  header: ['Current party members :', 'Id Name                 Status'],
-  marker: ')',
-  statuses: ['Active', 'Independent', 'Following'],
-  who: "Alter who's status (a - h), Party       or eXit.",
-  statusOne: ['Active,', 'Independent or Following?'],
-  statusParty: 'Independent or Following?',
-  active: 'Who will be active (a - h)?',
-  visibility: ['Visibility:', 'good'],
-  poor: 'poor',
-  order: ['Type order (<,>,', '? for help)'],
-} as const;
+export const MOVEMENT_TEXTS = dungeonTexts.movement;
+export const ALTER_TEXTS = dungeonTexts.alter;
 
 const TILE_MASK = 0x3f;
 const FACINGS = 8;
@@ -104,27 +94,8 @@ const TALK_KIND = 10;
 const FIGHT_ROUTINE = 1;
 const FIGHT_ARGUMENT = 1;
 const HELP_PAGE = 3;
-export const HELP_LINES: readonly (readonly [string, string])[] = [
-  ['<', '<,> change facing'],
-  ['#', '# move in direction'],
-  ['a', 'A alter active status of characters'],
-  ['c', 'C check a character'],
-  ['e', 'E examine space in front of you'],
-  ['f', 'F start a fight with person in front'],
-  ['m', 'M make camp'],
-  ['n', 'N make next character active'],
-  ['o', 'O open thing you are facing'],
-  ['s', 'S cast either Foxfire or Night Vision'],
-  ['t', 'T talk to the person in front of you'],
-  ['w', 'W have Active Character wait for Party'],
-];
-export const COMMAND_TEXTS = {
-  helpFooter: 'Press Esc for the main menu,a command   letter to order or <cr> for more help.',
-  checkWho: 'Select which character (a-h) or eXit',
-  spells: 'Foxfire, Night Vision or eXit',
-  spellFails: 'The spell fails.',
-  noResponse: 'There is no response.',
-} as const;
+export const HELP_KEYS: readonly string[] = ['<', '#', 'a', 'c', 'e', 'f', 'm', 'n', 'o', 's', 't', 'w'];
+export const COMMAND_TEXTS = dungeonTexts.command;
 const KEY_ALTER = 0x61;
 const KEY_ACTIVE = 0x61;
 const KEY_INDEPENDENT = 0x69;
@@ -164,7 +135,10 @@ export interface MovementState {
   sheet?: SheetData | undefined;
   inn?: SheetInn | undefined;
   camp?: 'hook' | 'menu' | undefined;
-  poison?: readonly number[] | undefined;
+  campMenu?: boolean | undefined;
+  poison?: number[] | undefined;
+  poisonLife?: readonly number[] | undefined;
+  poisonWounds?: readonly number[] | undefined;
 }
 
 export function freshTrail(): Uint8Array {
@@ -218,6 +192,7 @@ function copy(state: MovementState): MovementState {
     light: state.light ? { ...state.light, unknown: [...state.light.unknown] } : undefined,
     clock: state.clock ? { ...state.clock } : undefined,
     inn: state.inn ? { items: state.inn.items.slice(), count: state.inn.count } : undefined,
+    poison: state.poison ? [...state.poison] : undefined,
   };
 }
 
@@ -333,7 +308,7 @@ function arrive(
       events.push(
         { kind: 'water', character: index, damage },
         { kind: 'text', text: nameOf(mover) },
-        { kind: 'text', text: MOVEMENT_TEXTS.water },
+        { kind: 'text', text: ` ${MOVEMENT_TEXTS.water}` },
       );
     }
   }
@@ -524,8 +499,8 @@ function helpPage(state: MovementState, from: number): MovementEvent[] {
   const lines: string[] = [];
   let index = from;
   while (lines.length < HELP_PAGE) {
-    if (available(state, HELP_LINES[index][0])) lines.push(HELP_LINES[index][1]);
-    index = (index + 1) % HELP_LINES.length;
+    if (available(state, HELP_KEYS[index])) lines.push(dungeonTexts.help[index]);
+    index = (index + 1) % HELP_KEYS.length;
   }
   state.help = index;
   return [...lines, COMMAND_TEXTS.helpFooter].map((text): MovementEvent => ({ kind: 'text', text }));
@@ -584,13 +559,14 @@ function check(previous: MovementState, key: number, random: (most: number) => n
   }
   if ((key | LOWER) === KEY_EXIT) {
     const state = copy(previous);
+    if (previous.campMenu) return campStepped(previous, state, redraw(campView(state), ALTER_TEXTS.header));
     state.dialog = undefined;
     return { state, events: order(state) };
   }
   const who = member(previous, key);
   if (who === undefined) return { state: previous, events: [] };
   const state = copy(previous);
-  if (previous.sheet) {
+  if (previous.sheet && !previous.campMenu) {
     const opened = startSheet(sheetContext(state, previous.sheet), who);
     state.dialog = opened.dialog;
     return { state, events: opened.texts.map((text): MovementEvent => ({ kind: 'text', text })) };
@@ -709,7 +685,13 @@ function handedOver(previous: MovementState): MovementStep {
 }
 
 function campView(state: MovementState): CampView {
-  return { records: state.records, poison: state.poison, hours: (state.clock ?? ZERO_CLOCK).hours };
+  return {
+    records: state.records,
+    poison: state.poison,
+    lifeRates: state.poisonLife,
+    woundRates: state.poisonWounds,
+    hours: (state.clock ?? ZERO_CLOCK).hours,
+  };
 }
 
 function chooser(state: MovementState, before: MovementEvent[]): MovementStep {
@@ -729,14 +711,25 @@ function makeCamp(previous: MovementState): MovementStep {
 
 function campStepped(previous: MovementState, state: MovementState, step: CampStep): MovementStep {
   if (step.kind === 'handover') return handedOver(previous);
-  if (step.kind === 'leave') return chooser(state, []);
+  if (step.kind === 'leave') {
+    state.campMenu = undefined;
+    return chooser(state, []);
+  }
+  if (step.kind === 'check') {
+    state.dialog = { step: 'check' };
+    return {
+      state,
+      events: [...textEvents([...ALTER_TEXTS.header, ...listing(campView(state))]), { kind: 'text', text: COMMAND_TEXTS.checkWho }],
+    };
+  }
+  state.campMenu = true;
   state.dialog = step.dialog;
   return { state, events: textEvents(step.texts) };
 }
 
 function campPress(previous: MovementState, key: number): MovementStep {
   const dialog = previous.dialog;
-  if (dialog?.step !== 'camp' && dialog?.step !== 'leave') return { state: previous, events: [] };
+  if (dialog?.step !== 'camp' && dialog?.step !== 'leave' && dialog?.step !== 'campWho') return { state: previous, events: [] };
   const state = copy(previous);
   return campStepped(previous, state, campKey(campView(state), dialog, key, ALTER_TEXTS.header));
 }
@@ -752,7 +745,8 @@ function pressKey(previous: MovementState, key: number, random: (most: number) =
   if (previous.dialog?.step === 'door') return answerOpen(previous, key, random);
   if (previous.dialog?.step === 'spell') return spell(previous, key, random);
   if (previous.dialog?.step === 'check' || previous.dialog?.step === 'sheet') return check(previous, key, random);
-  if (previous.dialog?.step === 'camp' || previous.dialog?.step === 'leave') return campPress(previous, key);
+  if (previous.dialog?.step === 'camp' || previous.dialog?.step === 'leave' || previous.dialog?.step === 'campWho')
+    return campPress(previous, key);
   if (previous.dialog) return alter(previous, key);
   if (key === KEY_ESCAPE && previous.help !== undefined) return escapeHelp(previous);
   if ((key | LOWER) === KEY_CAMP && previous.camp !== undefined) return makeCamp(previous);

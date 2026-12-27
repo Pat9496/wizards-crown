@@ -8,11 +8,19 @@ const STACK_POINTER = 0xfff0;
 const RETURN_SEGMENT = 0;
 const RETURN_OFFSET = 0;
 
-export function loadMachine(exe: Uint8Array): Cpu {
+function programImage(exe: Uint8Array): Uint8Array {
   const word = (at: number) => exe[at] | (exe[at + 1] << 8);
   if (exe.length < 0x20 || word(0) !== MAGIC) throw new Error('The DOS program is not an MZ executable');
-  const start = word(HEADER_PARAGRAPHS) * 16;
-  const image = exe.subarray(start);
+  return exe.subarray(word(HEADER_PARAGRAPHS) * 16);
+}
+
+export function dataSegment(exe: Uint8Array): Uint8Array {
+  const start = DATA_SEGMENT * 16;
+  return programImage(exe).subarray(start, start + 0x10000);
+}
+
+export function loadMachine(exe: Uint8Array): Cpu {
+  const image = programImage(exe);
   const cpu = new Cpu();
   if (image.length > cpu.memory.length) throw new Error('The DOS program image does not fit in memory');
   cpu.memory.set(image);

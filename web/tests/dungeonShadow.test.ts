@@ -43,6 +43,8 @@ function frame(): Frame {
     light: { word: 0, foxfire: false, unknown: [0, 0, 0, 0, 0, 0, 0, 0] },
     lead: 0,
     poison: [0],
+    poisonLife: [0],
+    poisonWounds: [0],
   };
 }
 
@@ -315,7 +317,7 @@ describe.skipIf(!dos)('the engine check against the DOS program', () => {
 
 describe.skipIf(!dos)('the engine check of the camp and Escape against the DOS program', () => {
   const HOOK = ['amxxaa', 'amzaa8', 'a?\u001b8?\r\u001b8'];
-  const MENU = ['amxnxnxyaa', 'amttzttxnxyaa8', 'amvvxnxyb8', 'amzxyx8c8', 'amxyxzb<8'];
+  const MENU = ['amxnxnxyaa', 'amttzttxnxyaa8', 'amvvxnxyb8', 'amzxyx8c8', 'amxyxzb<8', 'amhzqxxyaa', 'amhXpxuxxyaa', 'amczxcXxyaa'];
   for (const party of [1, 3, 8]) {
     for (const keys of HOOK) {
       it(`compares the camp hook and Escape in ${JSON.stringify(keys)} with ${party} character${party === 1 ? '' : 's'}`, () => {
@@ -340,6 +342,22 @@ describe.skipIf(!dos)('the engine check of the camp and Escape against the DOS p
     }
   }
 
+  it('compares Escape inside the prompts of first aid, prayer and curing', () => {
+    for (const keys of ['amh\u001bxxyaa8', 'amp\u001bxxyaa8', 'amu\u001bxxyaa8', 'amc\u001bxxyaa8']) {
+      const shadow = drive(3, keys, undefined, undefined, false, 'menu');
+      expect(shadow.differences).toBe(0);
+      expect(shadow.reasons['uncovered key'], keys).toBeUndefined();
+    }
+  });
+
+  it('hands the chosen character of first aid, prayer, curing and the camp check to the program', () => {
+    for (const keys of ['amha', 'ampb', 'amuc', 'amca', 'ams']) {
+      const shadow = drive(3, `${keys}aa8`, undefined, undefined, false, 'menu');
+      expect(shadow.differences).toBe(0);
+      expect(shadow.reasons['handover'], keys).toBeGreaterThan(0);
+    }
+  });
+
   it('hands the camp screens it does not port to the program and resumes at the order prompt', () => {
     const shadow = drive(3, 'amsxyaa8', undefined, undefined, false, 'menu');
     expect(shadow.differences).toBe(0);
@@ -358,5 +376,8 @@ describe.skipIf(!dos)('the engine check of the camp and Escape against the DOS p
     expect(bad.differences).toBeGreaterThan(0);
     const menu = drive(3, 'amxy', (taken) => (taken.records[1][0x20] ^= 1), undefined, false, 'menu');
     expect(menu.differences).toBeGreaterThan(0);
+    const poisoned = drive(3, 'amxn', (taken) => (taken.poison[0] = 3), undefined, false, 'menu');
+    expect(poisoned.differences).toBeGreaterThan(0);
+    expect(poisoned.lines().some((line) => line.includes('poison rounds'))).toBe(true);
   });
 });

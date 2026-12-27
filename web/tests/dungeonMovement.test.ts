@@ -108,8 +108,8 @@ describe.skipIf(!dos)('dungeon movement parity against the DOS program', () => {
     if (!same(after.clock, before.clock)) problems.push(`clock oracle ${text(before.clock)} to ${text(after.clock)}`);
     const routines = step.events.flatMap((event) => (event.kind === 'routine' ? [oracle.canon[event.routine]] : []));
     if (!same(routines, after.routines)) problems.push(`routines engine ${text(routines)} oracle ${text(after.routines)}`);
-    const water = step.events.filter((event) => event.kind === 'text' && event.text === MOVEMENT_TEXTS.water).length;
-    if (water !== after.texts.filter((text) => text === MOVEMENT_TEXTS.water.trim()).length) problems.push('water text');
+    const water = step.events.filter((event) => event.kind === 'text' && event.text.trim() === MOVEMENT_TEXTS.water).length;
+    if (water !== after.texts.filter((text) => text === MOVEMENT_TEXTS.water).length) problems.push('water text');
     if (!same(asked, after.asked)) problems.push(`draws engine ${text(asked)} oracle ${text(after.asked)}`);
     if (problems.length > 0 && tally.mismatches.length < 40) tally.mismatches.push(`${label} key ${key}: ${problems.join('; ')}`);
     else if (problems.length > 0) tally.mismatches.push('');

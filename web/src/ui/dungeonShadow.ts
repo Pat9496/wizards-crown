@@ -54,6 +54,8 @@ const STOPS = new Set(['battle', 'camp', 'leave', 'ending', 'save']);
 const CAMP_KEY = 0x6d;
 const POISON_AT = 0x7c83;
 const POISON_STRIDE = 50;
+const LIFE_RATE_AT = -1;
+const WOUND_RATE_AT = -2;
 
 export interface Frame {
   active: number;
@@ -65,6 +67,8 @@ export interface Frame {
   light: { word: number; foxfire: boolean; unknown: number[] };
   lead: number;
   poison: number[];
+  poisonLife: number[];
+  poisonWounds: number[];
 }
 
 export interface Draw {
@@ -101,6 +105,8 @@ export function frameOf(loop: DungeonLoop, party: number): Frame {
     },
     lead: cpu.read8(SEGMENT, LEAD_AT),
     poison: Array.from({ length: party }, (_, k) => cpu.read8(SEGMENT, POISON_AT + k * POISON_STRIDE)),
+    poisonLife: Array.from({ length: party }, (_, k) => cpu.read8(SEGMENT, POISON_AT + LIFE_RATE_AT + k * POISON_STRIDE)),
+    poisonWounds: Array.from({ length: party }, (_, k) => cpu.read8(SEGMENT, POISON_AT + WOUND_RATE_AT + k * POISON_STRIDE)),
   };
 }
 
@@ -111,6 +117,7 @@ export function stateOf(
   dialog: AlterDialog | undefined,
   help?: number,
   camp?: 'hook' | 'menu',
+  campMenu?: boolean,
 ): MovementState {
   return {
     world: { dungeon, tiles: frame.tiles.slice(), extras, settings: frame.settings.slice() },
@@ -122,7 +129,8 @@ export function stateOf(
     help,
     dialog,
     passageLead: frame.lead,
-    ...(camp ? { camp, poison: frame.poison } : {}),
+    ...(campMenu ? { campMenu } : {}),
+    ...(camp ? { camp, poison: [...frame.poison], poisonLife: frame.poisonLife, poisonWounds: frame.poisonWounds } : {}),
   };
 }
 
@@ -133,8 +141,17 @@ export function covers(
   helpKnown = true,
   camp = false,
   helping = false,
+  campMenu = false,
 ): boolean {
-  if (dialog) return key !== ESCAPE || dialog.step === 'camp' || dialog.step === 'leave' || dialog.step === 'active';
+  if (dialog)
+    return (
+      key !== ESCAPE ||
+      dialog.step === 'camp' ||
+      dialog.step === 'leave' ||
+      dialog.step === 'active' ||
+      dialog.step === 'campWho' ||
+      (campMenu && dialog.step === 'check')
+    );
   if (!atOrder) return false;
   if (key === ESCAPE) return helping && helpKnown;
   if (key === RETURN) return helpKnown;
@@ -224,6 +241,7 @@ export function compare(key: number, engine: MovementState, before: Frame, after
   if (engine.light && engine.light.word !== after.light.word) add('light', String(engine.light.word), String(after.light.word));
   if (engine.light && engine.light.foxfire !== after.light.foxfire)
     add('foxfire', String(engine.light.foxfire), String(after.light.foxfire));
+  if (engine.poison && differ(engine.poison, after.poison)) add('poison rounds', list(engine.poison), list(after.poison));
   if ((engine.passageLead ?? 0) !== after.lead) add('passage lead byte', String(engine.passageLead ?? 0), String(after.lead));
   return found;
 }
@@ -389,6 +407,7 @@ export class Shadow {
   found: Difference[] = [];
   private drawn: Draw[] = [];
   private dialog: AlterDialog | undefined;
+  private campMenu = false;
   private help: number | undefined;
   private helpKnown = true;
   private reason = '';
@@ -418,6 +437,7 @@ export class Shadow {
   resume(): void {
     this.pending = undefined;
     this.dialog = undefined;
+    this.campMenu = false;
     this.help = undefined;
     this.helpKnown = false;
     this.atOrder = false;
@@ -442,7 +462,7 @@ export class Shadow {
         !this.pending &&
         this.primed &&
         known &&
-        covers(key, this.atOrder, this.dialog, this.helpKnown, this.setup.camp !== undefined, this.help !== undefined);
+        covers(key, this.atOrder, this.dialog, this.helpKnown, this.setup.camp !== undefined, this.help !== undefined, this.campMenu);
       this.reason = !this.primed ? 'first key' : 'uncovered key';
     } catch (error) {
       this.fail(error);
@@ -463,6 +483,7 @@ export class Shadow {
       const asked = snapshot.events.some((event) => event.kind === 'question');
       const extras = this.setup.extras(this.dungeon);
       let next: AlterDialog | undefined;
+      let nextCamp = false;
       let nextHelp: number | undefined;
       let known = false;
       let done = false;
@@ -472,7 +493,11 @@ export class Shadow {
       if (this.covered && !switched && !stopped && extras) {
         const after = this.setup.capture();
         const replayed = replay(this.drawn);
-        const step = press(stateOf(before, this.dungeon, extras, this.dialog, this.help, this.setup.camp), this.key, replayed.random);
+        const step = press(
+          stateOf(before, this.dungeon, extras, this.dialog, this.help, this.setup.camp, this.campMenu),
+          this.key,
+          replayed.random,
+        );
         const door =
           step.state.dialog?.step === 'door' ||
           step.state.dialog?.step === 'trap' ||
@@ -500,6 +525,7 @@ export class Shadow {
           this.differences += found.length;
           for (const difference of found) if (this.found.length < SHOWN) this.found.push(difference);
           next = step.state.dialog;
+          nextCamp = step.state.campMenu === true;
           nextHelp = step.state.help;
           known = nextHelp !== undefined || !step.events.every((event) => event.kind === 'ignored' || event.kind === 'refused');
           done = true;
@@ -511,6 +537,7 @@ export class Shadow {
         this.helpKnown = false;
       } else if (known) this.helpKnown = true;
       this.dialog = done ? next : undefined;
+      this.campMenu = done && nextCamp;
       this.help = done ? nextHelp : undefined;
       if (shown.length > 0) {
         const last = shown[shown.length - 1];

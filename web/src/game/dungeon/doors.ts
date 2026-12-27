@@ -1,6 +1,7 @@
 import { addMinutes, type Clock, HOURS_PER_DAY, MINUTES_PER_HOUR, NIGHT_FROM } from '../clock.ts';
 import { KIND_RECORD, RECORD_SIZE, TYPE_TABLE } from '../dungeonSquares.ts';
 import { GRID_SIZE, type DungeonExtras } from '../model.ts';
+import { dungeonTexts } from './texts.ts';
 
 export const TILE_MASK = 0x3f;
 export const DOOR_TILES: readonly number[] = [6, 7, 18];
@@ -31,15 +32,7 @@ const ITEM_CROWBAR = 11;
 const CROWBAR_FACTOR = 4;
 const FIGHT_DRAW = 255;
 
-export const DOOR_TEXTS = {
-  locked: 'It is locked.',
-  spell: 'Do you wish to cast unlock (y/n)?',
-  spellFails: 'The spell fails.',
-  pick: 'Do you wish to pick the lock (y/n)?',
-  noPicks: 'To pick the lock you must ready your    lockpicks.',
-  force: 'Do you want to force the lock (y/n)?',
-  fails: 'You fail to open it.',
-} as const;
+export const DOOR_TEXTS = dungeonTexts.door;
 
 export type DoorQuestion = 'spell' | 'pick' | 'force';
 

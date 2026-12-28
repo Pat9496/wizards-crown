@@ -207,12 +207,19 @@ function scanEffects(memory: Uint8Array, entry: number, cache: Map<number, Effec
   const written = new Set<Reg>();
   const popped = new Set<Reg>();
   const pushed = new Set<Reg>();
+  const pushCount = new Map<Reg, number>();
+  const popCount = new Map<Reg, number>();
+  let opaque = false;
+  const prologue: Reg[] = [];
+  const epilogues: Reg[][] = [];
   const seen = new Set<number>();
   const work = [entry];
   let steps = 0;
   const give = (): null => null;
   while (work.length) {
     let at = work.pop()!;
+    let leading = at === entry;
+    let trailing: Reg[] = [];
     for (;;) {
       if (seen.has(at)) break;
       if (++steps > EFFECT_LIMIT) return give();
@@ -231,7 +238,12 @@ function scanEffects(memory: Uint8Array, entry: number, cache: Map<number, Effec
         const reg = PARENT[name];
         if (reg) written.add(reg);
       };
-      if (mnemonic === 'ret' || mnemonic === 'retf') break;
+      if (mnemonic === 'ret' || mnemonic === 'retf') {
+        epilogues.push(trailing);
+        break;
+      }
+      if (mnemonic !== 'push') leading = false;
+      if (mnemonic !== 'pop') trailing = [];
       if (mnemonic === 'jmp') {
         const m = /^short 0x([0-9a-f]+)$/.exec(rest);
         if (m) {
@@ -267,21 +279,28 @@ function scanEffects(memory: Uint8Array, entry: number, cache: Map<number, Effec
         else if (far) callee = (parseInt(far[1], 16) << 4) + parseInt(far[2], 16);
         else return give();
         const inner = scanEffects(memory, callee, cache, depth + 1);
-        if (!inner) return give();
-        for (const r of inner.clobbers) written.add(r);
+        if (!inner) opaque = true;
+        else for (const r of inner.clobbers) written.add(r);
         at = next;
         continue;
       }
       if (mnemonic === 'push') {
         const reg = PARENT[first];
-        if (reg && first.length === 2) pushed.add(reg);
+        if (reg && first.length === 2) {
+          pushed.add(reg);
+          pushCount.set(reg, (pushCount.get(reg) ?? 0) + 1);
+          if (leading) prologue.push(reg);
+        }
         at = next;
         continue;
       }
       if (mnemonic === 'pop') {
         const reg = PARENT[first];
-        if (reg && first.length === 2) popped.add(reg);
-        else if (!first.includes('[') && first !== 'bp' && !['es', 'ds', 'ss'].includes(first)) return give();
+        if (reg && first.length === 2) {
+          popped.add(reg);
+          popCount.set(reg, (popCount.get(reg) ?? 0) + 1);
+          trailing.push(reg);
+        } else if (!first.includes('[') && first !== 'bp' && !['es', 'ds', 'ss'].includes(first)) return give();
         at = next;
         continue;
       }
@@ -333,9 +352,20 @@ function scanEffects(memory: Uint8Array, entry: number, cache: Map<number, Effec
     }
   }
   for (const r of popped) if (!pushed.has(r)) written.add(r);
+  if (opaque) for (const r of ['ax', 'cx', 'dx', 'bx'] as Reg[]) written.add(r);
+  const unwind = [...prologue].reverse();
+  const balanced =
+    epilogues.length > 0 &&
+    epilogues.every((pops) => pops.length >= unwind.length && unwind.every((r, k) => pops[pops.length - unwind.length + k] === r));
+  if (balanced) for (const r of prologue) if (pushCount.get(r) === 1 && popCount.get(r) === epilogues.length) written.delete(r);
   const result = { clobbers: written };
   cache.set(entry, result);
   return result;
+}
+
+export function functionClobbers(memory: Uint8Array, entry: number): string[] | undefined {
+  const effects = scanEffects(memory, entry, new Map(), 0);
+  return effects ? [...effects.clobbers].sort() : undefined;
 }
 
 const clone = (s: State): State => ({

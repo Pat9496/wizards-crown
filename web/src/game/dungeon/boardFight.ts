@@ -176,3 +176,24 @@ export function runBoardTurn(
   const value = runner.run('turn', [fighter], entry, bp, ret);
   return { value, halted: runner.halted };
 }
+
+export interface BoardLoopScripts {
+  script: Script;
+  failures: Record<string, string>;
+}
+
+export function liftBoardLoop(
+  exe: Uint8Array,
+  records: readonly Uint8Array[],
+  header: Uint8Array | undefined,
+  dungeon: (name: string) => Uint8Array,
+): BoardLoopScripts {
+  const { script, failures } = extractFunctions(exe, records, header, dungeon, { loop: FIGHT_LOOP });
+  return { script, failures };
+}
+
+export function runBoardLoop(scripts: BoardLoopScripts, host: Host, entry: number, bp: number, ret: readonly [number, number]): BoardRun {
+  const runner = new Runner(scripts.script, host);
+  const value = runner.run('loop', [], entry, bp, ret);
+  return { value, halted: runner.halted };
+}

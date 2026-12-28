@@ -3,7 +3,7 @@ import { findImages } from '../src/data/files.ts';
 import { loadGameData } from '../src/data/load.ts';
 import { DungeonMachine } from '../src/game/dungeonMachine.ts';
 import { CpuError } from '../src/game/cpu86.ts';
-import { callFar } from '../src/game/dosMachine.ts';
+import { callFar, callNear } from '../src/game/dosMachine.ts';
 import {
   centerView,
   describeSquare,
@@ -32,7 +32,7 @@ import {
   ScriptError,
   type Environment,
 } from '../src/game/dungeon/routines/screens.ts';
-import { canSee, listSeen } from '../src/game/dungeon/routines/sight.ts';
+import { canSee, listSeen, SIGHT_LIBRARY } from '../src/game/dungeon/routines/sight.ts';
 import type { Event } from '../src/game/dungeonMachine.ts';
 
 const DS = 0x2225;
@@ -720,6 +720,169 @@ describe('square routine library against the DOS program', () => {
     }
     return { mismatches, faults, found, blocked, clear };
   };
+
+  type Registers = Partial<Record<'ax' | 'cx' | 'dx' | 'bx' | 'si' | 'di', number>>;
+  const REGISTER_SLOT = { ax: 0, cx: 1, dx: 2, bx: 3, si: 6, di: 7 } as const;
+
+  const checkRegisters = (
+    name: string,
+    address: number,
+    near: boolean,
+    registers: (n: () => number) => Registers,
+    args: (n: () => number) => number[],
+    run: (ds: DataSegment, regs: Registers, given: number[]) => number,
+    compareResult: boolean,
+    compareScreen: boolean,
+    prepare: (m: DungeonMachine, n: () => number) => void,
+  ): { mismatches: string[]; faults: number; compared: number } => {
+    const mismatches: string[] = [];
+    let faults = 0;
+    let compared = 0;
+    const base = build(0);
+    base.placeParty();
+    const snapshot = base.cpu.memory.slice();
+    for (let trial = 0; trial < TRIALS; trial++) {
+      const next = sequence(trial + 1);
+      base.cpu.memory.set(snapshot);
+      prepare(base, next);
+      scribble(base.cpu.memory, next);
+      const copy = base.cpu.memory.slice();
+      base.cpu.s[0] = DS;
+      base.cpu.flags &= ~0x400;
+      const regs = registers(next);
+      for (const [key, value] of Object.entries(regs)) base.cpu.r[REGISTER_SLOT[key as keyof typeof REGISTER_SLOT]] = value & 0xffff;
+      const given = args(next);
+      let expected = 0;
+      let interpreted = true;
+      let reason = '';
+      try {
+        expected = (near ? callNear : callFar)(base.cpu, 0, address, given, 20_000_000);
+      } catch (error) {
+        if (!(error instanceof CpuError)) throw error;
+        interpreted = false;
+        reason = error.message;
+      }
+      let actual = 0;
+      let threw = false;
+      try {
+        actual = run(view(copy), regs, given);
+      } catch (error) {
+        if (!(error instanceof ScriptError)) throw error;
+        threw = true;
+      }
+      if (!interpreted || threw) {
+        faults++;
+        if (interpreted !== !threw) mismatches.push(`${name} trial ${trial}: fault in only one of them (${reason})`);
+        continue;
+      }
+      const differs = firstDifference(base.cpu.memory, copy);
+      if (differs >= 0) mismatches.push(`${name} trial ${trial}: memory differs at 0x${differs.toString(16)}`);
+      else if (compareScreen && screenDifference(base.cpu.memory, copy) >= 0) mismatches.push(`${name} trial ${trial}: screen differs`);
+      else if (compareResult && actual !== (expected & 0xffff))
+        mismatches.push(`${name} trial ${trial}: returned ${actual} against ${expected & 0xffff}`);
+      else compared++;
+      if (mismatches.length >= 5) break;
+    }
+    return { mismatches, faults, compared };
+  };
+
+  it('runs the helpers of the board loop like the program', () => {
+    if (!dos) return;
+    const sight = (name: string): ((ds: DataSegment, args: readonly number[]) => number) => SIGHT_LIBRARY[name];
+    const results = {
+      advance: checkRegisters(
+        'advance',
+        0xb2e,
+        true,
+        (n) => ({ bx: n() % 5 === 0 ? n() % 4 : n() % 2, ax: n() & 0xffff }),
+        () => [],
+        (ds, regs) => sight('lib_00b2e')(ds, [regs.bx ?? 0, regs.ax ?? 0]),
+        true,
+        false,
+        (m, n) => {
+          arrangeSight(m, n);
+          const ds = view(m.cpu.memory);
+          for (const at of [0x7b08, 0x7b0a, 0x7b0c]) for (let k = 0; k < 4; k++) ds.write(at + k, 1, n() % 5 === 0 ? 0xff : n() & 0xff);
+          for (let k = 0; k < 4; k++) ds.write(0x7b0e + k, 1, n() % 2);
+        },
+      ),
+      slope: checkRegisters(
+        'slope',
+        0x1091,
+        true,
+        () => ({}),
+        () => [],
+        (ds) => sight('lib_01091')(ds, []),
+        true,
+        false,
+        (m, n) => {
+          arrangeSight(m, n);
+          const ds = view(m.cpu.memory);
+          ds.write(0x7b72, 2, n() % 0x90);
+          ds.write(0x7b76, 2, n() % 0x90);
+        },
+      ),
+      occupants: checkRegisters(
+        'occupants',
+        0x11f0,
+        true,
+        () => ({}),
+        () => [],
+        (ds) => sight('lib_011f0')(ds, []),
+        true,
+        false,
+        arrangeSight,
+      ),
+      port: checkRegisters(
+        'port',
+        0x1575,
+        false,
+        () => ({}),
+        (n) => [n() & 0xffff],
+        (ds, _regs, given) => sight('lib_01575')(ds, given),
+        true,
+        false,
+        arrangeSight,
+      ),
+      copy: checkRegisters(
+        'copy',
+        0x1540,
+        false,
+        () => ({}),
+        (n) => [n() % 3 === 0 ? 0xb800 : DS, 0x8000 + (n() % 0x300), 0x8000 + (n() % 0x300), n() % 96],
+        (ds, _regs, given) => sight('lib_01540')(ds, given),
+        false,
+        true,
+        arrangeSight,
+      ),
+      column: checkRegisters(
+        'column',
+        0x6ef,
+        true,
+        (n) => ({ bx: n() % 20 }),
+        () => [],
+        (ds, regs) => sight('lib_006ef')(ds, [regs.bx ?? 0]),
+        true,
+        true,
+        (m, n) => {
+          scatter(m, n, n() % 2 === 0);
+          aim(m, n);
+          const ds = view(m.cpu.memory);
+          ds.write(0x78ee, 2, n() % 40);
+          ds.write(0x78f0, 2, n() % 40);
+        },
+      ),
+    };
+    for (const [name, result] of Object.entries(results)) expect({ name, mismatches: result.mismatches }).toEqual({ name, mismatches: [] });
+    expect(Object.fromEntries(Object.entries(results).map(([n, r]) => [n, [r.compared > TRIALS / 2, r.faults < TRIALS / 4]]))).toEqual({
+      advance: [true, true],
+      slope: [true, true],
+      occupants: [true, true],
+      port: [true, true],
+      copy: [true, true],
+      column: [true, true],
+    });
+  }, 600_000);
 
   it('lists what can be seen from a square like the program', () => {
     if (!dos) return;

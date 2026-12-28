@@ -39,7 +39,13 @@ const LIBRARY = new Map<number, LibraryName>([
 
 const HOOKED = new Set<number>(Object.values(HOOK_ADDRESSES));
 
-const PROVIDED = new Set<number>([0x1c30, 0x10355, 0x189bd, 0x18cdc, 0x66ec, 0x6196, 0xf0d]);
+const PROVIDED = new Set<number>([
+  0x1c30, 0x10355, 0x189bd, 0x18cdc, 0x66ec, 0x6196, 0xf0d, 0xb2e, 0xc55, 0x11f0, 0x1540, 0x1575, 0x1091, 0x540, 0x570, 0x596, 0x6ef,
+]);
+const REGISTER_ARGUMENTS = new Map<number, Reg[]>([
+  [0xb2e, ['bx', 'ax']],
+  [0x6ef, ['bx']],
+]);
 
 export class Unsupported extends Error {}
 
@@ -106,6 +112,7 @@ interface Pending {
   e: Expr;
   saved: boolean;
   segment: boolean;
+  undef?: boolean;
 }
 
 interface State {
@@ -130,6 +137,207 @@ interface LoopVars {
   vars: LoopVar[];
 }
 
+const EFFECT_DEPTH = 8;
+const EFFECT_LIMIT = 4000;
+const PARENT: Record<string, Reg> = {
+  ax: 'ax',
+  al: 'ax',
+  ah: 'ax',
+  cx: 'cx',
+  cl: 'cx',
+  ch: 'cx',
+  dx: 'dx',
+  dl: 'dx',
+  dh: 'dx',
+  bx: 'bx',
+  bl: 'bx',
+  bh: 'bx',
+  si: 'si',
+  di: 'di',
+};
+const WRITES_FIRST = new Set([
+  'mov',
+  'add',
+  'adc',
+  'sub',
+  'sbb',
+  'and',
+  'or',
+  'xor',
+  'lea',
+  'inc',
+  'dec',
+  'neg',
+  'not',
+  'shl',
+  'shr',
+  'sar',
+  'rol',
+  'ror',
+  'rcl',
+  'rcr',
+]);
+const WRITES_NOTHING = new Set([
+  'cmp',
+  'test',
+  'push',
+  'nop',
+  'clc',
+  'stc',
+  'cld',
+  'std',
+  'cli',
+  'sti',
+  'out',
+  'pushf',
+  'popf',
+  'sahf',
+  'cmc',
+  'wait',
+]);
+
+interface Effects {
+  clobbers: Set<Reg>;
+}
+
+function scanEffects(memory: Uint8Array, entry: number, cache: Map<number, Effects | null>, depth: number): Effects | null {
+  if (cache.has(entry)) return cache.get(entry) ?? null;
+  if (depth > EFFECT_DEPTH) return null;
+  cache.set(entry, null);
+  const written = new Set<Reg>();
+  const popped = new Set<Reg>();
+  const pushed = new Set<Reg>();
+  const seen = new Set<number>();
+  const work = [entry];
+  let steps = 0;
+  const give = (): null => null;
+  while (work.length) {
+    let at = work.pop()!;
+    for (;;) {
+      if (seen.has(at)) break;
+      if (++steps > EFFECT_LIMIT) return give();
+      seen.add(at);
+      const instruction = decode(memory, at);
+      const text = instruction.text;
+      const next = at + instruction.length;
+      const mnemonic = text.split(' ')[0];
+      const rest = text.slice(mnemonic.length + 1);
+      const target = (value: number): number => {
+        const delta = (value - (next & WORD)) & WORD;
+        return next + (delta < 0x8000 ? delta : delta - 0x10000);
+      };
+      const first = rest.split(',')[0].trim();
+      const mark = (name: string): void => {
+        const reg = PARENT[name];
+        if (reg) written.add(reg);
+      };
+      if (mnemonic === 'ret' || mnemonic === 'retf') break;
+      if (mnemonic === 'jmp') {
+        const m = /^short 0x([0-9a-f]+)$/.exec(rest);
+        if (m) {
+          at = parseInt(m[1], 16);
+          continue;
+        }
+        const n = /^near 0x([0-9a-f]{4})$/.exec(rest);
+        if (!n) return give();
+        at = target(parseInt(n[1], 16));
+        continue;
+      }
+      if (/^j[a-z]+$/.test(mnemonic) && /^0x[0-9a-f]+$/.test(rest)) {
+        work.push(parseInt(rest.slice(2), 16));
+        at = next;
+        continue;
+      }
+      if (mnemonic === 'loop' || mnemonic === 'loope' || mnemonic === 'loopne') {
+        written.add('cx');
+        work.push(parseInt(rest.slice(2), 16));
+        at = next;
+        continue;
+      }
+      if (mnemonic === 'jcxz') {
+        work.push(parseInt(rest.slice(2), 16));
+        at = next;
+        continue;
+      }
+      if (mnemonic === 'call') {
+        const near = /^near 0x([0-9a-f]{4})$/.exec(rest);
+        const far = /^far 0x([0-9a-f]{4}):0x([0-9a-f]{4})$/.exec(rest);
+        let callee: number;
+        if (near) callee = target(parseInt(near[1], 16));
+        else if (far) callee = (parseInt(far[1], 16) << 4) + parseInt(far[2], 16);
+        else return give();
+        const inner = scanEffects(memory, callee, cache, depth + 1);
+        if (!inner) return give();
+        for (const r of inner.clobbers) written.add(r);
+        at = next;
+        continue;
+      }
+      if (mnemonic === 'push') {
+        const reg = PARENT[first];
+        if (reg && first.length === 2) pushed.add(reg);
+        at = next;
+        continue;
+      }
+      if (mnemonic === 'pop') {
+        const reg = PARENT[first];
+        if (reg && first.length === 2) popped.add(reg);
+        else if (!first.includes('[') && first !== 'bp' && !['es', 'ds', 'ss'].includes(first)) return give();
+        at = next;
+        continue;
+      }
+      if (mnemonic === 'xchg') {
+        for (const part of rest.split(',')) mark(part.trim());
+        at = next;
+        continue;
+      }
+      if (WRITES_FIRST.has(mnemonic)) {
+        if (!first.includes('[') && !/\[/.test(first)) {
+          if (first === 'sp' || first === 'bp') return give();
+          if (first === 'es' || first === 'ds' || first === 'ss') {
+            at = next;
+            continue;
+          }
+          if (first.startsWith('word ') || first.startsWith('byte ')) {
+            at = next;
+            continue;
+          }
+          if (!PARENT[first]) return give();
+          mark(first);
+        }
+        at = next;
+        continue;
+      }
+      if (WRITES_NOTHING.has(mnemonic)) {
+        at = next;
+        continue;
+      }
+      const body = text.replace(/^(rep|repne|lock) /, '');
+      const repeated = body !== text;
+      if (/^(lodsb|lodsw)$/.test(body)) {
+        written.add('ax');
+        written.add('si');
+      } else if (/^(stosb|stosw)$/.test(body)) written.add('di');
+      else if (/^(movsb|movsw|cmpsb|cmpsw)$/.test(body)) {
+        written.add('si');
+        written.add('di');
+      } else if (/^(scasb|scasw)$/.test(body)) written.add('di');
+      else if (/^(mul|imul|div|idiv)$/.test(mnemonic)) {
+        written.add('ax');
+        written.add('dx');
+      } else if (mnemonic === 'cbw' || mnemonic === 'lahf' || mnemonic === 'xlat') written.add('ax');
+      else if (mnemonic === 'cwd') written.add('dx');
+      else if (mnemonic === 'in') mark(first);
+      else return give();
+      if (repeated) written.add('cx');
+      at = next;
+    }
+  }
+  for (const r of popped) if (!pushed.has(r)) written.add(r);
+  const result = { clobbers: written };
+  cache.set(entry, result);
+  return result;
+}
+
 const clone = (s: State): State => ({
   regs: { ...s.regs },
   locals: new Map(s.locals),
@@ -152,6 +360,7 @@ interface Context {
   memory: Uint8Array;
   memories: readonly Uint8Array[];
   opaque: Map<string, string>;
+  effects: Map<number, Effects | null>;
   liftFunction(physical: number, segmentBase: number, far: boolean, depth: number, stack: boolean): ScriptFunction;
   register(name: string, fn: ScriptFunction): void;
 }
@@ -539,6 +748,7 @@ class Lifter {
       taken = items.slice(items.length - count);
       st.pushes = items.slice(0, items.length - count);
     }
+    if (taken.some((p) => p.undef)) fail('an undefined register is passed as an argument');
     return taken.reverse().map((p) => p.e);
   }
 
@@ -555,7 +765,31 @@ class Lifter {
     return undefined;
   }
 
+  private restores(at: number): number {
+    const memory = this.context.memory;
+    const call = decode(memory, at);
+    let cursor = at + call.length;
+    if (/^add sp, /.test(decode(memory, cursor).text)) return 0;
+    let count = 0;
+    let restoring = false;
+    for (;;) {
+      const next = decode(memory, cursor);
+      const m = /^pop (ax|bx|cx|dx|si|di)$/.exec(next.text);
+      if (!m) break;
+      if (count === 0 && m[1] === 'cx') return 0;
+      if (m[1] !== 'cx') restoring = true;
+      count++;
+      cursor += next.length;
+    }
+    return restoring ? count : 0;
+  }
+
   private call(out: Stmt[], st: State, physical: number, far: boolean, at: number, segmentBase: number): void {
+    const restored = this.restores(at);
+    for (let k = 0; k < Math.min(restored, st.pushes.length); k++) {
+      const index = st.pushes.length - 1 - k;
+      if (!st.pushes[index].segment) st.pushes[index] = { ...st.pushes[index], saved: true };
+    }
     if (physical === FRAME_HELPER) {
       const ax = st.regs.ax;
       if (!ax || !isNum(ax)) return fail('frame size is not constant');
@@ -624,6 +858,8 @@ class Lifter {
         args = this.takePushes(st, callee.params);
         st.pushes = st.pushes.filter((p) => p.saved);
       } else args = this.takePushes(st, adjusted);
+      const registers = REGISTER_ARGUMENTS.get(physical);
+      if (registers) args = [...args, ...registers.map((r) => this.reg(st, r))];
       if (callee && args.length < callee.params && !this.stack)
         fail(`callee ${fn} takes ${callee.params} arguments, ${args.length} pushed`);
     }
@@ -631,10 +867,16 @@ class Lifter {
     const statement: Stmt = { k: 'call', t, fn, args };
     if (!library) statement.frame = this.callFrame(at, pending, isFar && !consumedSegment);
     this.emit(out, statement);
-    st.regs.ax = { k: 't', i: t };
-    st.regs.cx = null;
-    st.regs.dx = null;
-    st.regs.bx = null;
+    const effects = library ? null : scanEffects(this.context.memory, physical, this.context.effects, 0);
+    if (!effects) {
+      st.regs.ax = { k: 't', i: t };
+      st.regs.cx = null;
+      st.regs.dx = null;
+      st.regs.bx = null;
+    } else {
+      if (effects.clobbers.has('ax')) st.regs.ax = { k: 't', i: t };
+      for (const r of ['cx', 'dx', 'bx', 'si', 'di'] as Reg[]) if (effects.clobbers.has(r)) st.regs[r] = null;
+    }
     st.flags = null;
   }
 
@@ -860,6 +1102,22 @@ class Lifter {
             else this.write(st, dest, value);
             break;
           }
+          case 'lodsb':
+          case 'lodsw': {
+            const wide = op === 'lodsw';
+            const value = this.source(st, out, parseOperand(wide ? 'word [si]' : 'byte [si]', wide));
+            this.write(st, parseOperand(wide ? 'ax' : 'al', wide), value);
+            st.regs.si = arith('add', this.reg(st, 'si'), num(wide ? 2 : 1));
+            break;
+          }
+          case 'stosb':
+          case 'stosw': {
+            const wide = op === 'stosw';
+            const value = this.read(st, parseOperand(wide ? 'ax' : 'al', wide));
+            this.storeMem(st, out, parseOperand(wide ? 'word [di]' : 'byte [di]', wide), value);
+            st.regs.di = arith('add', this.reg(st, 'di'), num(wide ? 2 : 1));
+            break;
+          }
           case 'xchg': {
             const [d, s] = split();
             const wide = !REG8[d] && !REG8[s] && !/\bbyte\b/.test(d + s);
@@ -950,6 +1208,18 @@ class Lifter {
             st.flags = { a: result, b: num(0), w: wide ? 2 : 1, compare: false };
             break;
           }
+          case 'mul': {
+            const byte = /\bbyte\b/.test(rest) || REG8[rest];
+            const src = this.source(st, out, parseOperand(rest, !byte));
+            const ax = this.reg(st, 'ax');
+            if (byte) st.regs.ax = arith('mul', arith('and', ax, num(0xff)), arith('and', src, num(0xff)));
+            else {
+              st.regs.ax = arith('mul', ax, src);
+              st.regs.dx = null;
+            }
+            st.flags = null;
+            break;
+          }
           case 'imul': {
             if (rest.includes(',')) fail('three-operand imul');
             const src = parseOperand(rest, true);
@@ -1013,7 +1283,10 @@ class Lifter {
             const before = st.pushes.length;
             if (rest === 'cs') st.pushes.push({ e: num(this.segmentBase >> 4), saved: false, segment: true });
             else if (rest === 'bp') break;
-            else if (REG16[rest]) st.pushes.push({ e: this.reg(st, REG16[rest]), saved: rest === 'si' || rest === 'di', segment: false });
+            else if (REG16[rest] && !st.regs[REG16[rest]]) {
+              if (this.stack) fail(`register ${REG16[rest]} is undefined`);
+              st.pushes.push({ e: num(0), saved: true, segment: false, undef: true });
+            } else if (REG16[rest]) st.pushes.push({ e: this.reg(st, REG16[rest]), saved: rest === 'si' || rest === 'di', segment: false });
             else if (/^0x[0-9a-f]+$/.test(rest)) st.pushes.push({ e: num(parseInt(rest, 16)), saved: false, segment: false });
             else {
               const o = parseOperand(rest, true);
@@ -1030,7 +1303,7 @@ class Lifter {
             if (!REG16[rest]) return fail(`pop ${rest}`);
             const p = st.pushes.pop();
             if (!p) return fail('pop without push');
-            st.regs[REG16[rest]] = p.e;
+            st.regs[REG16[rest]] = p.undef ? null : p.e;
             break;
           }
           case 'call': {
@@ -1151,6 +1424,7 @@ class Extractor {
       memory: memories[0],
       memories,
       opaque: this.opaque,
+      effects: new Map(),
       liftFunction: (physical, segmentBase, far, depth, stack) => this.lift(physical, segmentBase, far, depth, stack),
       register: (name, fn) => {
         this.extras.set(name, fn);

@@ -7,6 +7,7 @@ export interface DataSegment {
   write(offset: number, width: 1 | 2, value: number): void;
   readonly paint?: ((offset: number, value: number) => void) | undefined;
   peek?(segment: number, offset: number): number | undefined;
+  poke?(segment: number, offset: number, value: number): boolean;
 }
 
 const WORD = 0xffff;
@@ -230,7 +231,7 @@ export function drawGlyph(ds: DataSegment, row: number, column: number, glyph: n
   }
 }
 
-function drawSquare(ds: DataSegment): number {
+export function drawSquare(ds: DataSegment): number {
   ds.write(GROUP, 2, 0);
   ds.write(SQUARE_FLAGS, 2, 0);
   const value = readBytes(ds, squareAddress(ds).at);

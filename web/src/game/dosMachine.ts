@@ -44,6 +44,18 @@ export function callFar(cpu: Cpu, segment: number, offset: number, args: readonl
   return cpu.r[0];
 }
 
+export function callNear(cpu: Cpu, segment: number, offset: number, args: readonly number[], limit = 2_000_000): number {
+  const saved = cpu.r[4];
+  for (const arg of [...args].reverse()) cpu.push(arg);
+  cpu.push(RETURN_OFFSET);
+  const marker = cpu.r[4] + 2;
+  cpu.s[1] = segment;
+  cpu.ip = offset;
+  cpu.runUntil(marker, limit);
+  cpu.r[4] = saved;
+  return cpu.r[0];
+}
+
 export interface Call {
   saved: number;
   marker: number;

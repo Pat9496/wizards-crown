@@ -443,32 +443,12 @@ describe.skipIf(!findImages().dos)('the board fight functions against the DOS pr
     expect(Object.keys(lifted!.script.entries).sort()).toEqual(Object.keys(BOARD_FUNCTIONS).sort());
   }, 600_000);
 
-  it('lifts the whole fight loop and names the helpers still left to the program', () => {
+  it('lifts the whole fight loop and names the one helper still left to the program', () => {
     const loop = liftFightLoop(exe!, records, start!.header, (name) => dos!.read(name));
     expect(loop.failures).toEqual({});
     expect(loop.functions).toBeGreaterThan(1000);
-    expect(loop.unprovided).toEqual([
-      'lib_005b8',
-      'lib_00609',
-      'lib_00673',
-      'lib_006aa',
-      'lib_00713',
-      'lib_00ac0',
-      'lib_00b2e',
-      'lib_00b4f',
-      'lib_00bed',
-      'lib_00c55',
-      'lib_00daa',
-      'lib_00e70',
-      'lib_00e79',
-      'lib_00e7f',
-      'lib_00fde',
-      'lib_011f0',
-      'lib_01540',
-      'lib_01575',
-      'lib_05430',
-      'lib_213e1',
-    ]);
+    expect(loop.unprovided).toEqual([]);
+    expect(loop.left).toEqual(['lib_05430']);
   }, 600_000);
 
   it('captures real calls of functions that the program enters by a near call after pushing the code segment', () => {

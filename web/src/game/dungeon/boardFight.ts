@@ -2,7 +2,7 @@ import { extractFunctions, type FunctionTarget } from './routines/extract.ts';
 import { ENGINE_LIBRARY } from './routines/library.ts';
 import { Runner, type Host } from './routines/runner.ts';
 import { SIGHT_LIBRARY } from './routines/sight.ts';
-import type { Script } from './routines/script.ts';
+import type { Script, Stmt } from './routines/script.ts';
 
 const FUNCTIONS: ReadonlyArray<readonly [number, number, number]> = [
   [0x08be2, 0x080a, 2],
@@ -97,13 +97,39 @@ export function runBoardFunction(
 }
 
 export const FIGHT_LOOP: FunctionTarget = { segment: 0x06a0, offset: 0x000f };
+export const TURN_ENTRY: FunctionTarget = { segment: 0x06a0, offset: 0x06ef };
 
 const RANDOM_ITEM_GENERATOR = 'lib_17435';
+export const LEFT_TO_THE_PROGRAM: Readonly<Record<string, string>> = {
+  lib_05430: 'the pick-up screen asks questions through the text layer and the party chooser',
+};
 
 export interface FightLoop {
   failures: Record<string, string>;
   functions: number;
   unprovided: string[];
+  left: string[];
+}
+
+function called(script: Script): Set<string> {
+  const names = new Set<string>();
+  const visit = (body: readonly Stmt[]): void => {
+    for (const stmt of body) {
+      if (stmt.k === 'call') names.add(stmt.fn);
+      if (stmt.k === 'calltable') for (const target of Object.values(stmt.targets)) names.add(target);
+      if (stmt.k === 'if') {
+        visit(stmt.yes);
+        visit(stmt.no);
+      }
+      if (stmt.k === 'switch') {
+        stmt.cases.forEach(visit);
+        visit(stmt.otherwise);
+      }
+      if (stmt.k === 'loop') visit(stmt.body);
+    }
+  };
+  for (const fn of Object.values(script.functions)) visit(fn.body);
+  return names;
 }
 
 export function liftFightLoop(
@@ -112,9 +138,41 @@ export function liftFightLoop(
   header: Uint8Array | undefined,
   dungeon: (name: string) => Uint8Array,
 ): FightLoop {
-  const { script, failures, opaque } = extractFunctions(exe, records, header, dungeon, { loop: FIGHT_LOOP });
-  const unprovided = Object.keys(opaque)
-    .filter((name) => !(name in ENGINE_LIBRARY) && !(name in SIGHT_LIBRARY) && name !== RANDOM_ITEM_GENERATOR)
-    .sort();
-  return { failures, functions: Object.keys(script.functions).length, unprovided };
+  const { script, failures } = extractFunctions(exe, records, header, dungeon, { loop: FIGHT_LOOP });
+  const names = [...called(script)].filter((name) => name.startsWith('lib_'));
+  const missing = names.filter((name) => !(name in ENGINE_LIBRARY) && !(name in SIGHT_LIBRARY) && name !== RANDOM_ITEM_GENERATOR).sort();
+  return {
+    failures,
+    functions: Object.keys(script.functions).length,
+    unprovided: missing.filter((name) => !(name in LEFT_TO_THE_PROGRAM)),
+    left: missing.filter((name) => name in LEFT_TO_THE_PROGRAM),
+  };
+}
+
+export interface BoardTurnScripts {
+  script: Script;
+  failures: Record<string, string>;
+}
+
+export function liftBoardTurn(
+  exe: Uint8Array,
+  records: readonly Uint8Array[],
+  header: Uint8Array | undefined,
+  dungeon: (name: string) => Uint8Array,
+): BoardTurnScripts {
+  const { script, failures } = extractFunctions(exe, records, header, dungeon, { turn: TURN_ENTRY });
+  return { script, failures };
+}
+
+export function runBoardTurn(
+  scripts: BoardTurnScripts,
+  host: Host,
+  fighter: number,
+  entry: number,
+  bp: number,
+  ret: readonly [number, number],
+): BoardRun {
+  const runner = new Runner(scripts.script, host);
+  const value = runner.run('turn', [fighter], entry, bp, ret);
+  return { value, halted: runner.halted };
 }

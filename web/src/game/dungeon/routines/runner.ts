@@ -75,6 +75,12 @@ export class Runner implements Environment {
     return this.host.memory.length >= 0x100000 ? this.host.memory[absolute] : undefined;
   }
 
+  poke(segment: number, offset: number, value: number): boolean {
+    if (this.host.memory.length < 0x100000) return false;
+    this.host.memory[((segment << 4) + (offset & MASK)) & 0xfffff] = value & 0xff;
+    return true;
+  }
+
   write(offset: number, width: 1 | 2, value: number): void {
     this.host.memory[this.host.base + (offset & MASK)] = value & 0xff;
     if (width === 2) this.host.memory[this.host.base + ((offset + 1) & MASK)] = (value >> 8) & 0xff;
@@ -391,7 +397,7 @@ export class Runner implements Environment {
     const provided = ENGINE_LIBRARY[name];
     if (provided) return provided(this, a);
     const sight = SIGHT_LIBRARY[name];
-    if (sight) return sight(this);
+    if (sight) return sight(this, a);
     throw new ScriptError(`Unknown library function ${name}`);
   }
 }

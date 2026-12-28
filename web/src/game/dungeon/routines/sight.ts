@@ -1,4 +1,5 @@
-import { describeSquare, locate, type DataSegment } from './library.ts';
+import { describeSquare, drawSquare, locate, type DataSegment } from './library.ts';
+import { DATA_SEGMENT } from '../../dungeonMachine.ts';
 import { ScriptError } from './screens.ts';
 
 const WORD = 0xffff;
@@ -431,6 +432,66 @@ export function listSeen(ds: DataSegment): number {
   return sortSeen(ds);
 }
 
-export const SIGHT_LIBRARY: Record<string, (ds: DataSegment) => number> = {
+const VIEW_X = 0x78ee;
+const VIEW_Y = 0x78f0;
+const VIEW_COLUMN_CELLS = 10;
+const OCCUPANT_FILL_BYTES = 0x100;
+const VIDEO_SEGMENT = 0xb800;
+
+function drawColumn(ds: DataSegment, shift: number): number {
+  put(ds, CURSOR_X, word(ds, VIEW_X) + shift);
+  put(ds, CURSOR_Y, word(ds, VIEW_Y));
+  let ax = 0;
+  for (let k = 0; k < VIEW_COLUMN_CELLS; k++) {
+    ax = drawSquare(ds);
+    put(ds, CURSOR_Y, word(ds, CURSOR_Y) + 1);
+  }
+  return ax;
+}
+
+function advanceBy(ds: DataSegment, axis: number, ax: number): number {
+  const sum = byte(ds, ACCUMULATOR + axis) + byte(ds, STRIDE + axis);
+  putByte(ds, ACCUMULATOR + axis, sum);
+  if (sum > BYTE) {
+    const walk = WALK_X + axis;
+    putByte(ds, walk, byte(ds, BACKWARDS + axis) === 0 ? byte(ds, walk) + 1 : byte(ds, walk) - 1);
+  }
+  return (ax & 0xff00) | (sum & BYTE);
+}
+
+function slopeValue(ds: DataSegment): number {
+  slope(ds);
+  return byte(ds, STRIDE + 1);
+}
+
+function clearOccupants(ds: DataSegment): number {
+  for (let k = 0; k < OCCUPANT_FILL_BYTES; k++) putByte(ds, OCCUPANT_GROUPS + k, BYTE);
+  return WORD;
+}
+
+function copyOut(ds: DataSegment, segment: number, to: number, from: number, count: number): number {
+  for (let k = 0; k < (count & WORD); k++) {
+    const value = byte(ds, from + k);
+    if (segment === DATA_SEGMENT) putByte(ds, to + k, value);
+    else if (segment === VIDEO_SEGMENT) ds.paint?.((to + k) & WORD, value);
+    else if (!ds.poke?.(segment, to + k, value)) throw new ScriptError('A copy to another segment is left to the program');
+  }
+  return 0;
+}
+
+export const SIGHT_LIBRARY: Record<string, (ds: DataSegment, args: readonly number[]) => number> = {
   lib_00f0d: listSeen,
+  lib_00c55: (ds) => {
+    canSee(ds);
+    return 0;
+  },
+  lib_00b2e: (ds, args) => advanceBy(ds, args[0] ?? 0, args[1] ?? 0),
+  lib_01091: (ds) => slopeValue(ds),
+  lib_011f0: (ds) => clearOccupants(ds),
+  lib_01540: (ds, args) => copyOut(ds, args[0], args[1], args[2], args[3]),
+  lib_01575: () => 0,
+  lib_00540: () => 0,
+  lib_00570: () => 0,
+  lib_00596: () => 0,
+  lib_006ef: (ds, args) => drawColumn(ds, args[0] ?? 0),
 };

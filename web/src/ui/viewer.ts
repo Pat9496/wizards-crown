@@ -54,6 +54,7 @@ import {
   characters,
   newSession,
   partyLost,
+  QUICK_DEFAULT,
   ROUTINES_DEFAULT,
   save,
   type CreatureRules,
@@ -76,9 +77,10 @@ import { CGA_HEIGHT, CGA_WIDTH, cgaRgba } from '../game/cga.ts';
 import { keepChange, withChanges } from '../game/dungeonChanges.ts';
 import { DungeonLoop, type LoopSnapshot } from '../game/dungeonLoop.ts';
 import { DungeonMachine, type BattlePositions } from '../game/dungeonMachine.ts';
+import { LiveFights } from '../game/dungeon/liveFights.ts';
 import { Draws, LiveRoutines } from '../game/dungeon/routines/live.ts';
 import { RoutineWatch, Shadow, frameOf } from './dungeonShadow.ts';
-import { routineScripts } from './routineScripts.ts';
+import { quickScripts, routineScripts } from './routineScripts.ts';
 import { nearSquares } from '../game/formation.ts';
 import { SCREEN_HEIGHT, SCREEN_WIDTH, TacticalBattle } from '../game/tacticalBattle.ts';
 import {
@@ -141,6 +143,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   let tactical: TacticalBattle | undefined;
   let shadow: Shadow | undefined;
   let live: LiveRoutines | undefined;
+  let fights: LiveFights | undefined;
   let pendingBattle: { monsters: number[]; sizes: number[]; positions: BattlePositions } | undefined;
   let delve:
     | {
@@ -464,6 +467,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     delveLog.textContent = '';
     shadow = undefined;
     live = undefined;
+    fights = undefined;
     showShadow();
     showLive();
     showParty();
@@ -485,6 +489,16 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
             record: (most, value) => shadow?.record(most, value),
           });
           live.enabled = routinesBox.checked;
+        }
+        const quick = quickScripts(exe, start);
+        if (quick) {
+          fights = new LiveFights({
+            loop: watched,
+            scripts: quick,
+            draws,
+            record: (most, value) => shadow?.record(most, value),
+          });
+          fights.enabled = quickBox.checked;
         }
         shadow = new Shadow({
           capture: () => frameOf(watched, party),
@@ -523,9 +537,21 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     if (live) live.enabled = routinesBox.checked;
     showLive();
   });
+  const quickBox = element('input', '', { type: 'checkbox' });
+  let quickWanted = QUICK_DEFAULT;
+  quickBox.checked = quickWanted && images.dos !== undefined;
+  quickBox.addEventListener('change', () => {
+    quickWanted = quickBox.checked;
+    if (fights) fights.enabled = quickBox.checked;
+    showLive();
+  });
+  const quickLabel = element('label');
+  quickLabel.append(quickBox, ' Quick combat in the engine');
+  quickLabel.title =
+    'The ported engine plays the quick combat when you answer y; board fights, camps and the steps after a fight stay with the DOS program';
   const routinesLabel = element('label');
   routinesLabel.append(routinesBox, ' Square routines in the engine');
-  routinesLabel.title = 'The ported engine runs the square routines it can; fights, camps, stairs and file loads stay with the DOS program';
+  routinesLabel.title = 'The ported engine runs the square routines it can; board fights, camps and file loads stay with the DOS program';
   const inlineLabel = element('label');
   inlineLabel.append(inlineBox, ' Fights inside the dungeon loop');
   inlineLabel.title = 'Read when Explore is switched on';
@@ -707,13 +733,33 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   });
   const liveStatus = element('p');
   const showLive = () => {
-    liveStatus.hidden = !live || !routinesBox.checked;
-    if (!live) return;
-    const left = Object.values(live.declined).reduce((sum, count) => sum + count, 0);
-    liveStatus.textContent = `Square routines in the engine: ${live.ran} run${live.pending ? ', waiting for a key' : ''}${left > 0 ? `, ${left} left to the DOS program` : ''}.`;
+    liveStatus.hidden = (!live || !routinesBox.checked) && (!fights?.installed || !quickBox.checked);
+    const parts: string[] = [];
+    if (live && routinesBox.checked) {
+      const left = Object.values(live.declined).reduce((sum, count) => sum + count, 0);
+      parts.push(
+        `Square routines in the engine: ${live.ran} run${live.pending ? ', waiting for a key' : ''}${left > 0 ? `, ${left} left to the DOS program` : ''}`,
+      );
+    }
+    if (fights?.installed && quickBox.checked) {
+      const left = Object.values(fights.declined).reduce((sum, count) => sum + count, 0);
+      parts.push(
+        `Quick combat in the engine: ${fights.ran} played${fights.pending ? ', waiting for a key' : ''}${left > 0 ? `, ${left} left to the DOS program` : ''}`,
+      );
+    }
+    liveStatus.textContent = parts.length > 0 ? `${parts.join('. ')}.` : '';
   };
   delvePanel.append(delveCanvas, delveLog, shadowView, liveStatus);
-  controls.append(delveLabel, inlineLabel, routinesLabel, shadowLabel, tacticalLabel, robbedLabel, field('Battle look', battleLookSelect));
+  controls.append(
+    delveLabel,
+    inlineLabel,
+    routinesLabel,
+    quickLabel,
+    shadowLabel,
+    tacticalLabel,
+    robbedLabel,
+    field('Battle look', battleLookSelect),
+  );
 
   const encounterRules = Object.values(data.encounterRules)[0];
   const encounterZones = Object.values(data.encounterZones)[0];
@@ -1372,6 +1418,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
       robbed: robbedBox.checked,
       inline: inlineWanted,
       routines: routinesWanted,
+      quick: quickWanted,
     };
     localStorage.setItem('wizards-crown-save', save(session));
     info.textContent = 'Game saved.';
@@ -1399,6 +1446,9 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     routinesWanted = session.rules.routines;
     routinesBox.checked = routinesWanted && images.dos !== undefined;
     if (live) live.enabled = routinesBox.checked;
+    quickWanted = session.rules.quick;
+    quickBox.checked = quickWanted && images.dos !== undefined;
+    if (fights) fights.enabled = quickBox.checked;
     battleRulesSelect.value = battleRulesFrom;
     itemTable = buildItemTable();
     drawRules();

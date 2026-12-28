@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fighter } from '../src/game/fight.ts';
 import type { StartParty } from '../src/game/model.ts';
 import { keepChange } from '../src/game/dungeonChanges.ts';
-import { ROUTINES_DEFAULT, applyBattle, load, characters, newSession, partyLost, save } from '../src/game/session.ts';
+import { QUICK_DEFAULT, ROUTINES_DEFAULT, applyBattle, load, characters, newSession, partyLost, save } from '../src/game/session.ts';
 
 function start(): StartParty {
   const header = new Uint8Array(544);
@@ -95,14 +95,29 @@ describe('a game session', () => {
   });
   it('keeps both rules choices through a save and loads a save made before they were kept', () => {
     const session = newSession(start());
-    expect(session.rules).toEqual({ creatures: 'default', battle: 'dos', robbed: true, inline: true, routines: ROUTINES_DEFAULT });
-    session.rules = { creatures: 'atari-st', battle: 'c64', robbed: false, inline: false, routines: !ROUTINES_DEFAULT };
+    expect(session.rules).toEqual({
+      creatures: 'default',
+      battle: 'dos',
+      robbed: true,
+      inline: true,
+      routines: ROUTINES_DEFAULT,
+      quick: QUICK_DEFAULT,
+    });
+    session.rules = {
+      creatures: 'atari-st',
+      battle: 'c64',
+      robbed: false,
+      inline: false,
+      routines: !ROUTINES_DEFAULT,
+      quick: !QUICK_DEFAULT,
+    };
     expect(load(save(session), 162).rules).toEqual({
       creatures: 'atari-st',
       battle: 'c64',
       robbed: false,
       inline: false,
       routines: !ROUTINES_DEFAULT,
+      quick: !QUICK_DEFAULT,
     });
     const old = JSON.parse(save(session)) as Record<string, unknown>;
     delete old.rules;
@@ -112,6 +127,7 @@ describe('a game session', () => {
       robbed: true,
       inline: true,
       routines: ROUTINES_DEFAULT,
+      quick: QUICK_DEFAULT,
     });
     const before = JSON.parse(save(session)) as { rules: Record<string, unknown> };
     delete before.rules.robbed;
@@ -121,6 +137,7 @@ describe('a game session', () => {
       robbed: true,
       inline: false,
       routines: !ROUTINES_DEFAULT,
+      quick: !QUICK_DEFAULT,
     });
     const withoutInline = JSON.parse(save(session)) as { rules: Record<string, unknown> };
     delete withoutInline.rules.inline;
@@ -130,6 +147,7 @@ describe('a game session', () => {
       robbed: false,
       inline: true,
       routines: !ROUTINES_DEFAULT,
+      quick: !QUICK_DEFAULT,
     });
     const withoutRoutines = JSON.parse(save(session)) as { rules: Record<string, unknown> };
     delete withoutRoutines.rules.routines;
@@ -139,6 +157,17 @@ describe('a game session', () => {
       robbed: false,
       inline: false,
       routines: ROUTINES_DEFAULT,
+      quick: !QUICK_DEFAULT,
+    });
+    const withoutQuick = JSON.parse(save(session)) as { rules: Record<string, unknown> };
+    delete withoutQuick.rules.quick;
+    expect(load(JSON.stringify(withoutQuick), 162).rules).toEqual({
+      creatures: 'atari-st',
+      battle: 'c64',
+      robbed: false,
+      inline: false,
+      routines: !ROUTINES_DEFAULT,
+      quick: QUICK_DEFAULT,
     });
   });
   it('refuses damaged rules in a save', () => {
@@ -160,6 +189,9 @@ describe('a game session', () => {
       { creatures: 'dos', battle: 'dos', routines: 'yes' },
       { creatures: 'dos', battle: 'dos', routines: 0 },
       { creatures: 'dos', battle: 'dos', routines: null },
+      { creatures: 'dos', battle: 'dos', quick: 'yes' },
+      { creatures: 'dos', battle: 'dos', quick: 0 },
+      { creatures: 'dos', battle: 'dos', quick: null },
     ])
       expect(() => load(JSON.stringify({ ...saved, rules }), 162)).toThrow();
   });

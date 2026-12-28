@@ -16,6 +16,33 @@ const FIGHT_CASES = FULL ? 48 : 8;
 const KEYS_PER_FIGHT = FULL ? 1500 : 600;
 const STEP_LIMIT = 400_000_000;
 const FORCING = ['nothing forced', 'monsters down at the start', 'party down at the start', 'two of three monsters down at the start'];
+const NATURAL_FIGHTS = FULL ? 160 : 24;
+const NATURAL_KEYS = 700;
+const NATURAL_KINDS = [0, 1, 2, 3, 5, 8, 10, 15, 20, 30, 40, 50];
+const NATURAL_STRENGTHS = [255, 255, 255, 60, 12, 4, 255, 30];
+const NEIGHBOURS: [number, number][] = [
+  [0, -1],
+  [1, 0],
+  [0, 1],
+  [-1, 0],
+  [1, -1],
+  [-1, 1],
+  [1, 1],
+  [-1, -1],
+  [0, -2],
+  [2, 0],
+  [0, 2],
+  [-2, 0],
+];
+const OBJECTS = 0;
+const MONSTER_OBJECTS = 32;
+const OBJECT_SIZE = 4;
+const VIEW_TABLE = 0x7b86;
+const GROUP_SETUP = 0x12ae8;
+const KEY_S = 0x73;
+const KEY_Q = 0x71;
+const KEY_TURN = 0x3e;
+const KEY_ATTACK = 0x61;
 const RECORD_SLOT = 0x52;
 const LIFE_MAXIMUM = 24;
 const LIFE_CURRENT = 25;
@@ -96,6 +123,8 @@ interface Sample {
 }
 
 interface Fight {
+  natural: boolean;
+  outcome: string;
   sample: Sample | undefined;
   draws: Draw[];
   keys: number[];
@@ -123,11 +152,11 @@ describe.skipIf(!findImages().dos)('the whole board fight loop against the DOS p
     : undefined;
   const entryAddress = FIGHT_LOOP.segment * 16 + FIGHT_LOOP.offset;
 
-  const fight = (seed: number): Fight => {
+  const fight = (seed: number, natural = false): Fight => {
     const next = sequence(seed * 97 + 5);
     const size = PARTY_SIZES[Math.floor(seed / 4) % PARTY_SIZES.length];
-    const strength = STRENGTHS[Math.floor(seed / 4) % STRENGTHS.length];
-    const forced = seed % 4;
+    const strength = natural ? NATURAL_STRENGTHS[seed % NATURAL_STRENGTHS.length] : STRENGTHS[Math.floor(seed / 4) % STRENGTHS.length];
+    const forced = natural ? 0 : seed % 4;
     const alphabet = seed % 3 === 0 ? ATTACK_KEYS : FIGHT_KEYS;
     const [column, row] = POSITIONS[(seed * 7) % POSITIONS.length];
     const characters = start!.characters.slice(0, size);
@@ -176,6 +205,32 @@ describe.skipIf(!findImages().dos)('the whole board fight loop against the DOS p
       c.r[0] = value;
     });
     let sample: Sample | undefined;
+    const groupKinds: number[] = [];
+    const groupCounts: number[] = [];
+    const places: [number, number][] = [];
+    if (natural) {
+      groupKinds.push(NATURAL_KINDS[next() % NATURAL_KINDS.length]);
+      if (next() % 2 === 0) groupKinds.push(NATURAL_KINDS[next() % NATURAL_KINDS.length]);
+      for (let k = 0; k < groupKinds.length; k++) groupCounts.push(1 + (next() % 3));
+      const offset = next() % NEIGHBOURS.length;
+      const total = groupCounts.reduce((a, b) => a + b, 0);
+      for (let k = 0; k < total; k++) {
+        const [dx, dy] = NEIGHBOURS[(offset + k) % NEIGHBOURS.length];
+        places.push([column + dx, row + dy]);
+      }
+      cpu.watches.set(GROUP_SETUP, (c) => {
+        const group = DS_BASE + c.argument(0);
+        const positions = DS_BASE + c.argument(1);
+        for (let k = 0; k < 4; k++) {
+          c.memory[group + k] = groupKinds[k] ?? 0xff;
+          c.memory[group + 4 + k] = groupCounts[k] ?? 0xff;
+        }
+        places.forEach(([x, y], k) => {
+          c.memory[positions + k] = x;
+          c.memory[positions + 24 + k] = y;
+        });
+      });
+    }
     const snap = (sp: number): Snap => ({
       memory: cpu.memory.slice(),
       sp,
@@ -186,10 +241,19 @@ describe.skipIf(!findImages().dos)('the whole board fight loop against the DOS p
     });
     cpu.landings.set(entryAddress, (c) => {
       if (sample) return;
+      const table = DS_BASE + (c.memory[DS_BASE + VIEW_TABLE] | (c.memory[DS_BASE + VIEW_TABLE + 1] << 8));
       for (let slot = 0; slot < FIGHTER_SLOTS; slot++) {
         const at = DS_BASE + FIGHTERS + slot * FIGHTER_SIZE;
         const monster = slot >= FIRST_MONSTER;
         if (c.memory[at + 3] === 0) continue;
+        if (natural) {
+          const object = DS_BASE + (monster ? MONSTER_OBJECTS + (slot - FIRST_MONSTER) * OBJECT_SIZE : OBJECTS + slot * OBJECT_SIZE);
+          c.memory[object] = c.memory[at + 1];
+          c.memory[object + 1] = c.memory[at + 2];
+          c.memory[table + slot * OBJECT_SIZE] = c.memory[at + 1];
+          c.memory[table + slot * OBJECT_SIZE + 1] = c.memory[at + 2];
+          continue;
+        }
         const down = (forced === 1 && monster) || (forced === 2 && !monster) || (forced === 3 && monster && slot % 3 !== 0);
         if (down) c.memory[at + FIGHTER_STATE] = DOWN;
       }
@@ -209,15 +273,73 @@ describe.skipIf(!findImages().dos)('the whole board fight loop against the DOS p
     loop.press(KEY_N);
     const keys = sequence(seed * 131 + 9);
     let pressed = 0;
-    for (let k = 0; k < KEYS_PER_FIGHT && !sample?.exit; k++) {
-      try {
-        loop.press(alphabet[keys() % alphabet.length]);
+    if (natural) {
+      let seen = loop.machine.events.length;
+      let last = '';
+      let attempts = 0;
+      const send = (key: number): void => {
+        loop.press(key);
         pressed++;
-      } catch {
-        break;
+        last = loop.machine.events
+          .slice(seen)
+          .map((event) => (event.kind === 'text' ? event.text : ''))
+          .join(' ');
+        seen = loop.machine.events.length;
+      };
+      for (let k = 0; k < NATURAL_KEYS && !sample?.exit; k++) {
+        try {
+          if (last.includes('Select a target')) {
+            send(KEY_S);
+            attempts = 0;
+          } else if (last.includes('(y/n)')) send(KEY_N);
+          else if (attempts < 7 && attempts % 2 === 0) {
+            send(KEY_ATTACK);
+            attempts++;
+          } else if (attempts < 7) {
+            send(KEY_TURN);
+            attempts++;
+          } else {
+            send(KEY_Q);
+            attempts = 0;
+          }
+        } catch {
+          break;
+        }
       }
+    } else
+      for (let k = 0; k < KEYS_PER_FIGHT && !sample?.exit; k++) {
+        try {
+          loop.press(alphabet[keys() % alphabet.length]);
+          pressed++;
+        } catch {
+          break;
+        }
+      }
+    let outcome = 'unfinished';
+    if (sample?.exit) {
+      let party = 0;
+      let monsters = 0;
+      for (let slot = 0; slot < FIGHTER_SLOTS; slot++) {
+        const at = DS_BASE + FIGHTERS + slot * FIGHTER_SIZE;
+        const state = sample.exit.memory[at + FIGHTER_STATE];
+        const standing = state >= 1 && state <= 0x7f && sample.exit.memory[at + 0x26] === 0;
+        if (standing) {
+          if (slot < FIRST_MONSTER) party++;
+          else monsters++;
+        }
+      }
+      outcome =
+        monsters === 0 && party > 0
+          ? 'won'
+          : party === 0 && monsters > 0
+            ? 'lost'
+            : party === 0
+              ? 'nobody standing'
+              : 'both sides standing';
     }
     return {
+      natural,
+      outcome,
       sample,
       draws,
       keys: loop.keyLog,
@@ -240,97 +362,132 @@ describe.skipIf(!findImages().dos)('the whole board fight loop against the DOS p
     expect(lifted!.failures).toEqual({});
   }, 600_000);
 
-  it('plays whole board fights like the engine, from the state at the loop entry to its return', () => {
-    const mismatches: string[] = [];
-    const reasons = new Map<string, number>();
-    const outcomes = new Map<string, number>();
-    const started = new Map<string, number>();
-    const tally = {
-      fights: 0,
-      started: 0,
-      finished: 0,
-      returned: 0,
-      declined: 0,
-      parties: new Set<number>(),
-      draws: 0,
-      keys: 0,
-      texts: 0,
+  interface Tally {
+    fights: number;
+    started: number;
+    finished: number;
+    returned: number;
+    declined: number;
+    parties: Set<number>;
+    draws: number;
+    keys: number;
+    texts: number;
+    keysPressed: number;
+    outcomes: Map<string, number>;
+    reasons: Map<string, number>;
+    started_by: Map<string, number>;
+    mismatches: string[];
+  }
+
+  const newTally = (): Tally => ({
+    fights: 0,
+    started: 0,
+    finished: 0,
+    returned: 0,
+    declined: 0,
+    parties: new Set<number>(),
+    draws: 0,
+    keys: 0,
+    texts: 0,
+    keysPressed: 0,
+    outcomes: new Map<string, number>(),
+    reasons: new Map<string, number>(),
+    started_by: new Map<string, number>(),
+    mismatches: [],
+  });
+
+  const count = (map: Map<string, number>, key: string): void => {
+    map.set(key, (map.get(key) ?? 0) + 1);
+  };
+
+  const compare = (seed: number, result: Fight, tally: Tally): void => {
+    const { mismatches } = tally;
+    tally.fights++;
+    if (!result.sample) return;
+    tally.started++;
+    count(tally.started_by, result.natural ? 'natural' : FORCING[result.forced]);
+    const { entry, exit } = result.sample;
+    if (exit === undefined) return;
+    tally.finished++;
+    const copy = entry.memory.slice();
+    const log: Event[] = [];
+    const taken = result.draws.slice(entry.draws, exit.draws);
+    const keys = result.keys.slice(entry.keys, exit.keys);
+    let drawn = 0;
+    let pressed = 0;
+    const host: Host = {
+      memory: copy,
+      base: DS_BASE,
+      stackBase: entry.stack,
+      stepLimit: STEP_LIMIT,
+      events: log,
+      random: (most) => {
+        const [asked, value] = taken[drawn++] ?? [-1, 0];
+        if (asked !== most) mismatches.push(`seed ${seed}: draw ${drawn} asked for ${most} against ${asked}`);
+        return value;
+      },
+      ask: () => {
+        const key = keys[pressed++] ?? 0;
+        return key === KEY_Y || key === (KEY_Y & ~0x20);
+      },
+      key: () => keys[pressed++] ?? 0,
+      paint: (offset, value) => {
+        copy[VIDEO_BASE + (offset & 0xffff)] = value & 0xff;
+      },
+      randomItem: () => {
+        throw new ScriptError('A random item is left to the host');
+      },
     };
-    for (let seed = 1; seed <= FIGHT_CASES; seed++) {
-      const result = fight(seed);
-      tally.fights++;
-      if (!result.sample) continue;
-      tally.started++;
-      const mode = `${FORCING[result.forced]}`;
-      started.set(mode, (started.get(mode) ?? 0) + 1);
-      const { entry, exit } = result.sample;
-      if (exit === undefined) continue;
-      tally.finished++;
-      const copy = entry.memory.slice();
-      const log: Event[] = [];
-      const taken = result.draws.slice(entry.draws, exit.draws);
-      const keys = result.keys.slice(entry.keys, exit.keys);
-      let drawn = 0;
-      let pressed = 0;
-      const host: Host = {
-        memory: copy,
-        base: DS_BASE,
-        stackBase: entry.stack,
-        stepLimit: STEP_LIMIT,
-        events: log,
-        random: (most) => {
-          const [asked, value] = taken[drawn++] ?? [-1, 0];
-          if (asked !== most) mismatches.push(`seed ${seed}: draw ${drawn} asked for ${most} against ${asked}`);
-          return value;
-        },
-        ask: () => {
-          const key = keys[pressed++] ?? 0;
-          return key === KEY_Y || key === (KEY_Y & ~0x20);
-        },
-        key: () => keys[pressed++] ?? 0,
-        paint: (offset, value) => {
-          copy[VIDEO_BASE + (offset & 0xffff)] = value & 0xff;
-        },
-        randomItem: () => {
-          throw new ScriptError('A random item is left to the host');
-        },
-      };
-      try {
-        runBoardLoop(lifted!, host, entry.sp, result.sample.bp, result.sample.ret);
-      } catch (error) {
-        if (!(error instanceof ScriptError)) throw error;
-        tally.declined++;
-        reasons.set(error.message, (reasons.get(error.message) ?? 0) + 1);
-        continue;
-      }
-      tally.returned++;
-      tally.parties.add(result.characters);
-      tally.draws += taken.length;
-      tally.keys += keys.length;
-      const outcome = `${FORCING[result.forced]}, ${result.keys.slice(entry.keys, exit.keys).length > 0 ? 'with keys' : 'no keys read'}`;
-      outcomes.set(outcome, (outcomes.get(outcome) ?? 0) + 1);
-      const expected = result.events.slice(entry.events, exit.events).filter((_, k) => !result.waits.has(entry.events + k));
-      const where = differs(exit.memory, copy, exit.sp + exit.stack);
-      if (where >= 0)
-        mismatches.push(
-          `seed ${seed}: memory differs at 0x${where.toString(16)} (program ${exit.memory[DS_BASE + where]}, engine ${copy[DS_BASE + where]})`,
-        );
-      if (JSON.stringify(log) !== JSON.stringify(expected)) {
-        let at = 0;
-        while (at < log.length && at < expected.length && JSON.stringify(log[at]) === JSON.stringify(expected[at])) at++;
-        mismatches.push(
-          `seed ${seed}: events differ at ${at} of ${log.length}/${expected.length}: engine ${JSON.stringify(log[at])} program ${JSON.stringify(expected[at])}`,
-        );
-      }
-      if (drawn !== taken.length) mismatches.push(`seed ${seed}: ${drawn} draws against ${taken.length}`);
-      if (pressed !== keys.length) mismatches.push(`seed ${seed}: ${pressed} keys against ${keys.length}`);
-      tally.texts += log.filter((event) => event.kind === 'text').length;
-      if (mismatches.length >= 8) break;
+    try {
+      runBoardLoop(lifted!, host, entry.sp, result.sample.bp, result.sample.ret);
+    } catch (error) {
+      if (!(error instanceof ScriptError)) throw error;
+      tally.declined++;
+      count(tally.reasons, error.message);
+      return;
     }
+    tally.returned++;
+    tally.parties.add(result.characters);
+    tally.draws += taken.length;
+    tally.keys += keys.length;
+    count(tally.outcomes, result.natural ? result.outcome : `${FORCING[result.forced]}, ${keys.length > 0 ? 'with keys' : 'no keys read'}`);
+    const expected = result.events.slice(entry.events, exit.events).filter((_, k) => !result.waits.has(entry.events + k));
+    const where = differs(exit.memory, copy, exit.sp + exit.stack);
+    if (where >= 0)
+      mismatches.push(
+        `seed ${seed}: memory differs at 0x${where.toString(16)} (program ${exit.memory[DS_BASE + where]}, engine ${copy[DS_BASE + where]})`,
+      );
+    if (JSON.stringify(log) !== JSON.stringify(expected)) {
+      let at = 0;
+      while (at < log.length && at < expected.length && JSON.stringify(log[at]) === JSON.stringify(expected[at])) at++;
+      mismatches.push(
+        `seed ${seed}: events differ at ${at} of ${log.length}/${expected.length}: engine ${JSON.stringify(log[at])} program ${JSON.stringify(expected[at])}`,
+      );
+    }
+    if (drawn !== taken.length) mismatches.push(`seed ${seed}: ${drawn} draws against ${taken.length}`);
+    if (pressed !== keys.length) mismatches.push(`seed ${seed}: ${pressed} keys against ${keys.length}`);
+    tally.texts += log.filter((event) => event.kind === 'text').length;
+  };
+
+  const report = (label: string, tally: Tally): void => {
     console.log(
-      `board fights: ${tally.fights} played, ${tally.started} reached the loop, ${tally.finished} finished, ${tally.returned} returned in the engine, ${tally.declined} declined, parties ${[...tally.parties].sort().join(',')}, ${tally.draws} draws, ${tally.keys} keys, ${tally.texts} texts, reached the loop by mode ${JSON.stringify([...started])}, finished by mode and keys ${JSON.stringify([...outcomes])}, reasons ${JSON.stringify([...reasons])}`,
+      `${label}: ${tally.fights} played, ${tally.started} reached the loop, ${tally.finished} finished, ${tally.returned} returned in the engine, ${tally.declined} declined, parties ${[...tally.parties].sort().join(',')}, ${tally.draws} draws, ${tally.keys} keys, ${tally.texts} texts, reached the loop by mode ${JSON.stringify([...tally.started_by])}, finished by outcome ${JSON.stringify([...tally.outcomes])}, reasons ${JSON.stringify([...tally.reasons])}`,
     );
-    expect(mismatches).toEqual([]);
+  };
+
+  it('plays whole board fights like the engine, from the state at the loop entry to its return', () => {
+    const tally = newTally();
+    for (let seed = 1; seed <= FIGHT_CASES && tally.mismatches.length < 8; seed++) compare(seed, fight(seed), tally);
+    report('board fights, random keys', tally);
+    expect(tally.mismatches).toEqual([]);
+    expect(tally.returned).toBeGreaterThan(0);
+  }, 3_600_000);
+
+  it('plays natural board fights to a win or a loss like the engine', () => {
+    const tally = newTally();
+    for (let seed = 1; seed <= NATURAL_FIGHTS && tally.mismatches.length < 8; seed++) compare(seed, fight(seed, true), tally);
+    report('natural board fights', tally);
+    expect(tally.mismatches).toEqual([]);
     expect(tally.returned).toBeGreaterThan(0);
   }, 3_600_000);
 });

@@ -34,6 +34,9 @@ const NEIGHBOURS: [number, number][] = [
   [0, 2],
   [-2, 0],
 ];
+const WATCHED: Record<string, number> = { attack: 0xc13b, flee: 0x7b60, screen: 0x4306, pickup: 0x5430, give: 0x5568 };
+const EXITS: Record<string, number> = { turn: 0x6aea, sides: 0x6af3, round: 0x6b30, stalemate: 0x6b37 };
+const IN_DUNGEON = 0x7311;
 const OBJECTS = 0;
 const MONSTER_OBJECTS = 32;
 const OBJECT_SIZE = 4;
@@ -50,11 +53,16 @@ const KEY_A = 0x61;
 const KEY_F = 0x66;
 const KEY_N = 0x6e;
 const KEY_Y = 0x79;
+const SCREEN_KEYS = [0x75, 0x65, 0x64, 0x74, 0x72, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x61, 0x62, 0x63, 0x79, 0x6e, 0x0d];
+const KEY_X = 0x78;
+const KEY_R = 0x72;
+const MOVE_KEYS = [0x31, 0x32, 0x33, 0x34, 0x36, 0x37, 0x38, 0x39];
 const FIGHT_KEYS = [
   0x71, 0x71, 0x71, 0x71, 0x71, 0x71, 0x61, 0x61, 0x61, 0x6b, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x79, 0x6e, 0x0d, 0x20,
   0x3c, 0x3e, 0x64, 0x67, 0x63, 0x73, 0x74, 0x77,
 ];
 const PARTY_SIZES = [1, 2, 3, 5, 8, 4, 6, 7];
+const FLEEING_SIZES = [1, 2, 1, 3];
 const STRENGTHS = [255, 2, 8, 255, 40, 120, 255, 4];
 const FIGHTERS = 0x7c58;
 const FIGHTER_SIZE = 50;
@@ -134,6 +142,9 @@ interface Fight {
   strength: number;
   pressed: number;
   forced: number;
+  visits: Record<string, number>;
+  exitPath: string;
+  mode: string;
 }
 
 describe.skipIf(!findImages().dos)('the whole board fight loop against the DOS program, inside the dungeon loop', () => {
@@ -154,9 +165,14 @@ describe.skipIf(!findImages().dos)('the whole board fight loop against the DOS p
 
   const fight = (seed: number, natural = false): Fight => {
     const next = sequence(seed * 97 + 5);
-    const size = PARTY_SIZES[Math.floor(seed / 4) % PARTY_SIZES.length];
+    const fleeing = natural && seed % 3 === 0;
+    const size = fleeing
+      ? FLEEING_SIZES[Math.floor(seed / 3) % FLEEING_SIZES.length]
+      : PARTY_SIZES[Math.floor(seed / 4) % PARTY_SIZES.length];
     const strength = natural ? NATURAL_STRENGTHS[seed % NATURAL_STRENGTHS.length] : STRENGTHS[Math.floor(seed / 4) % STRENGTHS.length];
     const forced = natural ? 0 : seed % 4;
+    const browsing = natural && !fleeing && (seed >> 3) % 3 === 0;
+    let browse = 0;
     const alphabet = seed % 3 === 0 ? ATTACK_KEYS : FIGHT_KEYS;
     const [column, row] = POSITIONS[(seed * 7) % POSITIONS.length];
     const characters = start!.characters.slice(0, size);
@@ -231,6 +247,21 @@ describe.skipIf(!findImages().dos)('the whole board fight loop against the DOS p
         });
       });
     }
+    const visits: Record<string, number> = {};
+    for (const [name, address] of Object.entries(WATCHED)) {
+      if (cpu.watches.has(address)) continue;
+      cpu.watches.set(address, () => {
+        visits[name] = (visits[name] ?? 0) + 1;
+      });
+    }
+    const path: string[] = [];
+    const arm = (name: string, address: number): void => {
+      cpu.landings.set(address, (c) => {
+        path.push(`${name}=${c.r[0] & 0xffff}`);
+        arm(name, address);
+      });
+    };
+    for (const [name, address] of Object.entries(EXITS)) arm(name, address);
     const snap = (sp: number): Snap => ({
       memory: cpu.memory.slice(),
       sp,
@@ -241,12 +272,14 @@ describe.skipIf(!findImages().dos)('the whole board fight loop against the DOS p
     });
     cpu.landings.set(entryAddress, (c) => {
       if (sample) return;
+      if (fleeing) c.memory[DS_BASE + IN_DUNGEON] = 0;
       const table = DS_BASE + (c.memory[DS_BASE + VIEW_TABLE] | (c.memory[DS_BASE + VIEW_TABLE + 1] << 8));
       for (let slot = 0; slot < FIGHTER_SLOTS; slot++) {
         const at = DS_BASE + FIGHTERS + slot * FIGHTER_SIZE;
         const monster = slot >= FIRST_MONSTER;
         if (c.memory[at + 3] === 0) continue;
         if (natural) {
+          if (fleeing && !monster) c.memory[at + 1] = 0;
           const object = DS_BASE + (monster ? MONSTER_OBJECTS + (slot - FIRST_MONSTER) * OBJECT_SIZE : OBJECTS + slot * OBJECT_SIZE);
           c.memory[object] = c.memory[at + 1];
           c.memory[object + 1] = c.memory[at + 2];
@@ -272,6 +305,7 @@ describe.skipIf(!findImages().dos)('the whole board fight loop against the DOS p
     loop.press(KEY_F);
     loop.press(KEY_N);
     const keys = sequence(seed * 131 + 9);
+    const keysource = sequence(seed * 313 + 7);
     let pressed = 0;
     if (natural) {
       let seen = loop.machine.events.length;
@@ -285,10 +319,19 @@ describe.skipIf(!findImages().dos)('the whole board fight loop against the DOS p
           .map((event) => (event.kind === 'text' ? event.text : ''))
           .join(' ');
         seen = loop.machine.events.length;
+        if (last.includes('flee')) visits.asked = (visits.asked ?? 0) + 1;
       };
       for (let k = 0; k < NATURAL_KEYS && !sample?.exit; k++) {
         try {
-          if (last.includes('Select a target')) {
+          if (browse > 0) {
+            browse--;
+            send(browse === 0 ? KEY_X : SCREEN_KEYS[keysource() % SCREEN_KEYS.length]);
+          } else if (browsing && k % 9 === 4) {
+            send(KEY_R);
+            browse = 6 + (keysource() % 6);
+          } else if (last.includes('flee')) send(KEY_Y);
+          else if (fleeing) send(MOVE_KEYS[k % MOVE_KEYS.length]);
+          else if (last.includes('Select a target')) {
             send(KEY_S);
             attempts = 0;
           } else if (last.includes('(y/n)')) send(KEY_N);
@@ -335,7 +378,11 @@ describe.skipIf(!findImages().dos)('the whole board fight loop against the DOS p
             ? 'lost'
             : party === 0
               ? 'nobody standing'
-              : 'both sides standing';
+              : path[path.length - 1] === 'stalemate=1'
+                ? 'nobody left to act'
+                : path[path.length - 1] === 'turn=65535' && (visits.asked ?? 0) > 0
+                  ? 'fled'
+                  : 'both sides standing';
     }
     return {
       natural,
@@ -349,6 +396,9 @@ describe.skipIf(!findImages().dos)('the whole board fight loop against the DOS p
       strength,
       pressed,
       forced,
+      visits,
+      exitPath: path.slice(-3).join(' '),
+      mode: fleeing ? 'fleeing at the edge' : browsing ? 'browsing the item screen' : 'fighting',
     };
   };
 
@@ -376,6 +426,9 @@ describe.skipIf(!findImages().dos)('the whole board fight loop against the DOS p
     outcomes: Map<string, number>;
     reasons: Map<string, number>;
     started_by: Map<string, number>;
+    visits: Map<string, number>;
+    exits: Map<string, number>;
+    modes: Map<string, number>;
     mismatches: string[];
   }
 
@@ -393,6 +446,9 @@ describe.skipIf(!findImages().dos)('the whole board fight loop against the DOS p
     outcomes: new Map<string, number>(),
     reasons: new Map<string, number>(),
     started_by: new Map<string, number>(),
+    visits: new Map<string, number>(),
+    exits: new Map<string, number>(),
+    modes: new Map<string, number>(),
     mismatches: [],
   });
 
@@ -403,12 +459,15 @@ describe.skipIf(!findImages().dos)('the whole board fight loop against the DOS p
   const compare = (seed: number, result: Fight, tally: Tally): void => {
     const { mismatches } = tally;
     tally.fights++;
+    if (result.natural) count(tally.modes, `${result.mode}: ${result.outcome}`);
     if (!result.sample) return;
     tally.started++;
+    for (const [name, times] of Object.entries(result.visits)) tally.visits.set(name, (tally.visits.get(name) ?? 0) + times);
     count(tally.started_by, result.natural ? 'natural' : FORCING[result.forced]);
     const { entry, exit } = result.sample;
     if (exit === undefined) return;
     tally.finished++;
+    count(tally.exits, `${result.outcome}: ${result.exitPath}`);
     const copy = entry.memory.slice();
     const log: Event[] = [];
     const taken = result.draws.slice(entry.draws, exit.draws);
@@ -471,7 +530,7 @@ describe.skipIf(!findImages().dos)('the whole board fight loop against the DOS p
 
   const report = (label: string, tally: Tally): void => {
     console.log(
-      `${label}: ${tally.fights} played, ${tally.started} reached the loop, ${tally.finished} finished, ${tally.returned} returned in the engine, ${tally.declined} declined, parties ${[...tally.parties].sort().join(',')}, ${tally.draws} draws, ${tally.keys} keys, ${tally.texts} texts, reached the loop by mode ${JSON.stringify([...tally.started_by])}, finished by outcome ${JSON.stringify([...tally.outcomes])}, reasons ${JSON.stringify([...tally.reasons])}`,
+      `${label}: ${tally.fights} played, ${tally.started} reached the loop, ${tally.finished} finished, ${tally.returned} returned in the engine, ${tally.declined} declined, parties ${[...tally.parties].sort().join(',')}, ${tally.draws} draws, ${tally.keys} keys, ${tally.texts} texts, reached the loop by mode ${JSON.stringify([...tally.started_by])}, finished by outcome ${JSON.stringify([...tally.outcomes])}, visits ${JSON.stringify([...tally.visits])}, exits ${JSON.stringify([...tally.exits])}, modes ${JSON.stringify([...tally.modes].sort())}, reasons ${JSON.stringify([...tally.reasons])}`,
     );
   };
 
@@ -489,5 +548,7 @@ describe.skipIf(!findImages().dos)('the whole board fight loop against the DOS p
     report('natural board fights', tally);
     expect(tally.mismatches).toEqual([]);
     expect(tally.returned).toBeGreaterThan(0);
+    expect(tally.declined).toBe(0);
+    if (FULL) for (const outcome of ['won', 'lost', 'fled']) expect(tally.outcomes.get(outcome) ?? 0).toBeGreaterThanOrEqual(10);
   }, 3_600_000);
 });

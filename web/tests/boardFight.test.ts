@@ -31,6 +31,9 @@ const STEP_LIMIT = 30_000_000;
 const STACK_FLOOR = 0xe800;
 const SLOT_BYTE = 0x52;
 const RETURN_BYTES = 4;
+const PROGRAM_MODE = 0x6df2;
+const LOOT_COUNT = 0x8b2c;
+const PICK_UP = new Set(['f_05430', 'f_05568']);
 
 type Draw = [number, number];
 
@@ -296,6 +299,16 @@ describe.skipIf(!findImages().dos)('the board fight functions against the DOS pr
       if (sample === undefined) {
         arrange(base, next);
         given = Array.from({ length: spec.params }, () => (next() % 3 === 0 ? next() % STACK_FLOOR : next() % 32));
+        if (PICK_UP.has(which)) {
+          const memory = base.cpu.memory;
+          memory[DS_BASE + PROGRAM_MODE] = [1, 3, 5, 1, 3][next() % 5];
+          memory[DS_BASE + LOOT_COUNT] = next() % 3 === 0 ? next() : next() % 12;
+          memory[DS_BASE + LOOT_COUNT + 1] = 0;
+          const pointer = (): number =>
+            next() % 5 === 0 ? next() % STACK_FLOOR : PARTY_BASE + (next() % 8) * RECORD_SIZE + SLOT_BYTE + (next() % 10) * 8;
+          const who = next() % 3 === 0 ? 8 + (next() % 3) : next() % 8;
+          given = which === 'f_05430' ? [who, pointer(), next() % 10] : [pointer(), who];
+        }
       } else {
         base.cpu.memory.set(sample.data, DS_BASE);
         base.cpu.r.set(sample.registers);
@@ -443,12 +456,12 @@ describe.skipIf(!findImages().dos)('the board fight functions against the DOS pr
     expect(Object.keys(lifted!.script.entries).sort()).toEqual(Object.keys(BOARD_FUNCTIONS).sort());
   }, 600_000);
 
-  it('lifts the whole fight loop and names the one helper still left to the program', () => {
+  it('lifts the whole fight loop with every helper provided', () => {
     const loop = liftFightLoop(exe!, records, start!.header, (name) => dos!.read(name));
     expect(loop.failures).toEqual({});
     expect(loop.functions).toBeGreaterThan(1000);
     expect(loop.unprovided).toEqual([]);
-    expect(loop.left).toEqual(['lib_05430']);
+    expect(loop.left).toEqual([]);
   }, 600_000);
 
   it('captures real calls of functions that the program enters by a near call after pushing the code segment', () => {

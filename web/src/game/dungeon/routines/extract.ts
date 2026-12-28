@@ -39,6 +39,8 @@ const LIBRARY = new Map<number, LibraryName>([
 
 const HOOKED = new Set<number>(Object.values(HOOK_ADDRESSES));
 
+const MOVS_UNROLL = 32;
+
 const PROVIDED = new Set<number>([
   0x1c30, 0x10355, 0x189bd, 0x18cdc, 0x66ec, 0x6196, 0xf0d, 0xb2e, 0xc55, 0x11f0, 0x1540, 0x1575, 0x1091, 0x540, 0x570, 0x596, 0x6ef,
 ]);
@@ -1107,6 +1109,22 @@ class Lifter {
       const next = at + ins.length;
       const text = ins.text;
       try {
+        const copy = /^rep (movsb|movsw)$/.exec(text);
+        if (copy) {
+          const count = this.reg(st, 'cx');
+          if (!isNum(count)) return fail('prefix');
+          if (count.v > MOVS_UNROLL) return fail('prefix');
+          const wide = copy[1] === 'movsw';
+          for (let k = 0; k < count.v; k++) {
+            const value = this.source(st, out, parseOperand(wide ? 'word [si]' : 'byte [si]', wide));
+            this.storeMem(st, out, parseOperand(wide ? 'word [di]' : 'byte [di]', wide), value);
+            st.regs.si = arith('add', this.reg(st, 'si'), num(wide ? 2 : 1));
+            st.regs.di = arith('add', this.reg(st, 'di'), num(wide ? 2 : 1));
+          }
+          st.regs.cx = num(0);
+          at = next;
+          continue;
+        }
         if (/^(rep|repne|lock) /.test(text)) fail('prefix');
         const space = text.indexOf(' ');
         const op = space < 0 ? text : text.slice(0, space);

@@ -5,6 +5,8 @@ import { SIGHT_LIBRARY } from './routines/sight.ts';
 import type { Script, Stmt } from './routines/script.ts';
 
 const FUNCTIONS: ReadonlyArray<readonly [number, number, number]> = [
+  [0x05430, 0x0000, 3],
+  [0x05568, 0x0000, 2],
   [0x08be2, 0x080a, 2],
   [0x08df2, 0x080a, 2],
   [0x08e4c, 0x080a, 2],
@@ -100,9 +102,7 @@ export const FIGHT_LOOP: FunctionTarget = { segment: 0x06a0, offset: 0x000f };
 export const TURN_ENTRY: FunctionTarget = { segment: 0x06a0, offset: 0x06ef };
 
 const RANDOM_ITEM_GENERATOR = 'lib_17435';
-export const LEFT_TO_THE_PROGRAM: Readonly<Record<string, string>> = {
-  lib_05430: 'the pick-up screen asks questions through the text layer and the party chooser',
-};
+export const LEFT_TO_THE_PROGRAM: Readonly<Record<string, string>> = {};
 
 export interface FightLoop {
   failures: Record<string, string>;

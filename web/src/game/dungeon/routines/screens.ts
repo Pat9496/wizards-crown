@@ -1,9 +1,11 @@
+import type { DosFiles } from './dosFiles.ts';
 import type { Event } from '../../dungeonMachine.ts';
 import type { DataSegment } from './library.ts';
 
 export interface Environment extends DataSegment {
   emit(event: Event): void;
   key(): number;
+  readonly dos?: DosFiles | undefined;
 }
 
 export class ScriptError extends Error {}

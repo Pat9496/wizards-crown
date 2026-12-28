@@ -1,3 +1,4 @@
+import { notProvided, requireDos } from './dosFiles.ts';
 import type { Environment } from './screens.ts';
 import { callVideo, chooseLeader, fightResult, reloadLevel, renameLevelFiles, ScriptError, setVideoMode } from './screens.ts';
 import { DATA_SEGMENT } from '../../dungeonMachine.ts';
@@ -596,6 +597,17 @@ export const ENGINE_LIBRARY: Record<string, (env: Environment, args: readonly nu
   lib_01154: (ds) => centerView(ds),
   lib_01276: (env, args) => drawGlyph(env, args[0], args[1], args[2]),
   lib_0fef4: () => 0,
+  lib_012d0: (env, args) => requireDos(env).open(env, args[0]),
+  lib_012e3: (env, args) => requireDos(env).close(env, args[0]),
+  lib_012f3: (env, args) => requireDos(env).read(env, args[0], args[1], args[2]),
+  lib_01423: (env, args) => requireDos(env).seek(env, args[0], args[1], args[2], args[3]),
+  lib_01707: (env, args) => requireDos(env).deviceInfo(env, args[1]),
+  lib_01309: notProvided,
+  lib_015bf: notProvided,
+  lib_015d2: notProvided,
+  lib_015df: notProvided,
+  lib_016f3: notProvided,
+  lib_016c8: notProvided,
   lib_00378: (ds) => drawSquare(ds),
   lib_0158c: (ds, args) => copyBytes(ds, args[0], args[1], args[2], args[3]),
   lib_01580: (_, args) => (args[1] ?? 0) & 0xffff,

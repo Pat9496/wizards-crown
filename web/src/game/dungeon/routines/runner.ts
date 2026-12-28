@@ -1,3 +1,4 @@
+import type { DosFiles } from './dosFiles.ts';
 import type { Event } from '../../dungeonMachine.ts';
 import { ENGINE_LIBRARY, heapFree } from './library.ts';
 import { SIGHT_LIBRARY } from './sight.ts';
@@ -23,6 +24,7 @@ export interface Host {
   stackBase?: number | undefined;
   randomItem?: (() => void) | undefined;
   stepLimit?: number | undefined;
+  dos?: DosFiles | undefined;
 }
 
 export { ScriptError };
@@ -44,6 +46,10 @@ export function libraryProvides(name: string): boolean {
 }
 
 export class Runner implements Environment {
+  get dos(): DosFiles | undefined {
+    return this.host.dos;
+  }
+
   private steps = 0;
   halted = false;
   readonly calls = new Map<string, number>();

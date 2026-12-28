@@ -43,6 +43,7 @@ const MOVS_UNROLL = 32;
 
 const PROVIDED = new Set<number>([
   0x1c30, 0x10355, 0x189bd, 0x18cdc, 0x66ec, 0x6196, 0xf0d, 0xb2e, 0xc55, 0x11f0, 0x1540, 0x1575, 0x1091, 0x540, 0x570, 0x596, 0x6ef,
+  0x12d0, 0x12e3, 0x12f3, 0x1423, 0x1707, 0x1309, 0x15bf, 0x15d2, 0x15df, 0x16f3, 0x16c8,
 ]);
 const REGISTER_ARGUMENTS = new Map<number, Reg[]>([
   [0xb2e, ['bx', 'ax']],
@@ -393,6 +394,7 @@ interface Context {
   memories: readonly Uint8Array[];
   opaque: Map<string, string>;
   effects: Map<number, Effects | null>;
+  real: ReadonlySet<number>;
   liftFunction(physical: number, segmentBase: number, far: boolean, depth: number, stack: boolean): ScriptFunction;
   register(name: string, fn: ScriptFunction): void;
 }
@@ -850,7 +852,7 @@ class Lifter {
       consumedSegment = true;
     }
     const isFar = far || consumedSegment;
-    const library = LIBRARY.get(physical);
+    const library = this.context.real.has(physical) ? undefined : LIBRARY.get(physical);
     let fn: string;
     let args: Expr[];
     if (library) {
@@ -861,7 +863,7 @@ class Lifter {
     } else {
       let callee: ScriptFunction | undefined;
       fn = functionName(physical);
-      if (HOOKED.has(physical)) {
+      if (HOOKED.has(physical) && !this.context.real.has(physical)) {
         fn = `lib_${hex(physical)}`;
         this.context.opaque.set(fn, 'hooked in the interpreter');
       } else if (PROVIDED.has(physical)) {
@@ -1467,12 +1469,13 @@ class Extractor {
   readonly opaque = new Map<string, string>();
   readonly context: Context;
 
-  constructor(memories: readonly Uint8Array[]) {
+  constructor(memories: readonly Uint8Array[], real: ReadonlySet<number> = new Set()) {
     this.context = {
       memory: memories[0],
       memories,
       opaque: this.opaque,
       effects: new Map(),
+      real,
       liftFunction: (physical, segmentBase, far, depth, stack) => this.lift(physical, segmentBase, far, depth, stack),
       register: (name, fn) => {
         this.extras.set(name, fn);
@@ -1547,9 +1550,13 @@ export function extractFunctions(
   header: Uint8Array | undefined,
   dungeon: (name: string) => Uint8Array,
   targets: Readonly<Record<string, FunctionTarget>>,
+  real: readonly number[] = [],
 ): Extraction {
   const machines = dosMachines(exe, records, header, dungeon);
-  const extractor = new Extractor(machines.map((machine) => machine.cpu.memory));
+  const extractor = new Extractor(
+    machines.map((machine) => machine.cpu.memory),
+    new Set(real),
+  );
   const entries: Record<string, string> = {};
   const failures: Record<string, string> = {};
   for (const [label, target] of Object.entries(targets)) {

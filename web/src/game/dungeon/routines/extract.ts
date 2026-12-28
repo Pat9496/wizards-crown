@@ -757,21 +757,29 @@ class Lifter {
       cursor += ins.length;
     }
     const sub = /^sub si, 0x([0-9a-f]+)$/.exec(texts[0]);
+    if (!sub) return false;
     const skipped = /^jns 0x([0-9a-f]+)$/.exec(texts[1]);
     const out2 = /^jmp near 0x([0-9a-f]+)$/.exec(texts[2]);
-    const key = /^cmp ax, cs:word \[si\+0x([0-9a-f]+)\]$/.exec(texts[3]);
-    const retry = /^jnz 0x([0-9a-f]+)$/.exec(texts[4]);
-    if (!sub || !skipped || !out2 || !key || !retry) return false;
-    const jump = /^jmp cs:word \[si\+0x([0-9a-f]+)\]$/.exec(decode(memory, cursor).text);
+    const direct = /^js 0x([0-9a-f]+)$/.exec(texts[1]);
+    let keyIndex = 3;
+    let fallback = 0;
+    if (skipped && out2) fallback = this.nearTarget(starts[3], parseInt(out2[1], 16));
+    else if (direct) {
+      keyIndex = 2;
+      fallback = parseInt(direct[1], 16);
+    } else return false;
+    const key = /^cmp ax, cs:word \[si\+0x([0-9a-f]+)\]$/.exec(texts[keyIndex]);
+    const retry = /^jnz 0x([0-9a-f]+)$/.exec(texts[keyIndex + 1]);
+    if (!key || !retry) return false;
+    const jump = /^jmp cs:word \[si\+0x([0-9a-f]+)\]$/.exec(decode(memory, keyIndex === 3 ? cursor : starts[4]).text);
     const stride = parseInt(sub[1], 16);
     const keys = parseInt(key[1], 16);
-    if (!jump || parseInt(jump[1], 16) !== keys + 2 || parseInt(skipped[1], 16) !== starts[3] || parseInt(retry[1], 16) !== at)
-      return false;
+    if (!jump || parseInt(jump[1], 16) !== keys + 2 || parseInt(retry[1], 16) !== at) return false;
+    if (skipped && out2 && parseInt(skipped[1], 16) !== starts[3]) return false;
     const size = st.regs.si;
     if (!size || !isNum(size) || stride <= 0 || size.v % stride !== 0) return fail('search table size');
     const top = size.v;
     const ax = this.reg(st, 'ax');
-    const fallback = this.nearTarget(starts[3], parseInt(out2[1], 16));
     const build = (index: number): Stmt[] => {
       if (index < 0) {
         const none = clone(st);
@@ -1096,6 +1104,7 @@ class Lifter {
                 const limit = c.b.v;
                 if (cc === 'nb' || cc === 'ae') after.bound = limit;
                 else if (cc === 'a') after.bound = limit + 1;
+                else if (cc === 'b') taken.bound = limit;
                 else if (cc === 'l' && st.flags?.compare) {
                   after.lowOk = true;
                   if (st.lowOk) taken.bound = limit;

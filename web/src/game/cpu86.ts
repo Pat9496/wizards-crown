@@ -359,7 +359,9 @@ export class Cpu {
   }
 
   private nearCall(target: number): void {
-    const hook = this.hooks.get(this.physical(this.s[CS], target));
+    const physical = this.physical(this.s[CS], target);
+    this.watches.get(physical)?.(this);
+    const hook = this.hooks.get(physical);
     if (hook) {
       hook(this);
       return;

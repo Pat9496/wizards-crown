@@ -22,6 +22,7 @@ export interface Host {
   paint?: ((offset: number, value: number) => void) | undefined;
   stackBase?: number | undefined;
   randomItem?: (() => void) | undefined;
+  stepLimit?: number | undefined;
 }
 
 export { ScriptError };
@@ -79,15 +80,15 @@ export class Runner implements Environment {
     if (width === 2) this.host.memory[this.host.base + ((offset + 1) & MASK)] = (value >> 8) & 0xff;
   }
 
-  run(label: string, args: readonly number[], entry?: number, bp?: number): number {
+  run(label: string, args: readonly number[], entry?: number, bp?: number, ret?: readonly [number, number]): number {
     const name = this.script.entries[label];
     if (name === undefined) throw new ScriptError(`Unknown routine ${label}`);
     const fn = this.script.functions[name];
     if (fn?.stack && entry !== undefined && this.host.stackBase !== undefined) {
       const returnSize = fn.far ? 4 : 2;
       args.forEach((value, k) => this.writeStack(entry + returnSize + 2 * k, 2, value));
-      this.writeStack(entry, 2, 0);
-      if (fn.far) this.writeStack(entry + 2, 2, 0);
+      this.writeStack(entry, 2, ret?.[0] ?? 0);
+      if (fn.far) this.writeStack(entry + 2, 2, ret?.[1] ?? 0);
       if (bp !== undefined && fn.bp !== undefined) this.writeStack(entry - 2, 2, bp);
     }
     return this.callFunction(name, args, entry);
@@ -223,7 +224,7 @@ export class Runner implements Environment {
   private block(body: readonly Stmt[], frame: Frame): Flow {
     const { temps } = frame;
     for (const s of body) {
-      if (++this.steps > STEP_LIMIT) throw new ScriptError('Script ran too long');
+      if (++this.steps > (this.host.stepLimit ?? STEP_LIMIT)) throw new ScriptError('Script ran too long');
       switch (s.k) {
         case 'load':
           temps[s.t] = this.read(this.evaluate(s.at, frame), s.w);
@@ -282,7 +283,7 @@ export class Runner implements Environment {
         }
         case 'loop':
           for (;;) {
-            if (++this.steps > STEP_LIMIT) throw new ScriptError('Script ran too long');
+            if (++this.steps > (this.host.stepLimit ?? STEP_LIMIT)) throw new ScriptError('Script ran too long');
             const r = this.block(s.body, frame);
             if (r !== undefined && 'c' in r && r.c === s.id) continue;
             if (r === undefined) return { r: 0 };

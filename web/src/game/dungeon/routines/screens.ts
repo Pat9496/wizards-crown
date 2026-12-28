@@ -221,9 +221,10 @@ export function pressAnyKey(env: Environment): number {
   return env.key() & BYTE;
 }
 
-export function fightResult(env: Environment, at: number): number {
+export function fightResult(env: Environment, at: number, quick?: (argument: number) => number): number {
   const kind = env.read(at & WORD, 1);
   if (kind === 0) return 0;
+  if (kind === RESULT_QUICK && quick) return quick((at + 1) & WORD);
   if (kind === RESULT_BOARD || kind === RESULT_QUICK) throw new ScriptError('A fight result that runs a fight is left to the host');
   env.emit({ kind: 'clear' });
   emitText(env, RETURN_ERROR);

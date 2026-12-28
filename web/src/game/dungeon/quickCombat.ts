@@ -1,5 +1,6 @@
 import { extractFunctions, type FunctionTarget } from './routines/extract.ts';
 import { Runner, type Host } from './routines/runner.ts';
+import { fightResult } from './routines/screens.ts';
 import type { Script } from './routines/script.ts';
 
 const CODE_SEGMENT = 0x13cd;
@@ -63,8 +64,26 @@ export function runQuickCombat(
   args: readonly number[] = [],
   entry?: number,
   bp?: number,
+  ret?: readonly [number, number],
 ): QuickRun {
   const runner = new Runner(scripts.script, host);
-  const value = runner.run(which, args, entry, bp);
+  const value = runner.run(which, args, entry, bp, ret);
+  return { value, halted: runner.halted };
+}
+
+export const DISPATCH_ENTRY = { segment: 0x0177, offset: 0x04c0 } as const;
+
+const DISPATCH_FRAME = 10;
+const DISPATCH_BP = 2;
+
+export interface Dispatch {
+  value: number;
+  halted: boolean;
+}
+
+export function dispatchFight(scripts: QuickScripts, host: Host, at: number, entry: number): Dispatch {
+  const runner = new Runner(scripts.script, host);
+  const bp = (entry - DISPATCH_BP) & 0xffff;
+  const value = fightResult(runner, at, (argument) => runner.run('start', [argument], (entry - DISPATCH_FRAME) & 0xffff, bp));
   return { value, halted: runner.halted };
 }

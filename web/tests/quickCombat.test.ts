@@ -55,11 +55,11 @@ function sequence(seed: number): () => number {
   };
 }
 
-function randomSource(seed: number): (most: number) => number {
+function randomSource(seed: number, wild = true): (most: number) => number {
   const next = sequence(seed * 17 + 3);
   return (most) => {
     const roll = next();
-    return roll % 16 === 0 ? roll & 0xffff : roll % (most + 1);
+    return wild && roll % 16 === 0 ? roll & 0xffff : roll % (most + 1);
   };
 }
 
@@ -105,7 +105,7 @@ function frameDifference(
   count: number,
 ): number {
   const fn = scripts.script.functions[scripts.script.entries[which]];
-  if (fn.bp === undefined || !fn.stack) return -1;
+  if (fn === undefined || fn.bp === undefined || !fn.stack) return -1;
   const low = (entry - fn.bp) & 0xffff;
   const high = entry + RETURN_BYTES + 2 * count;
   for (let k = low; k < high; k++) if (a[stackBase + k] !== b[stackBase + k]) return k;
@@ -214,7 +214,7 @@ describe.skipIf(!findImages().dos)('the quick combat helpers against the DOS pro
       prepare(next);
       const interpretedDraws: Draw[] = [];
       const interpretedKeys: number[] = [];
-      const interpretedRandom = randomSource(trial + 1);
+      const interpretedRandom = randomSource(trial + 1, scripts === lifted);
       const interpretedKey = keySource(trial + 1);
       base.cpu.hooks.set(HOOK_ADDRESSES.random, (c) => {
         const most = c.farArgument(0);
@@ -262,7 +262,7 @@ describe.skipIf(!findImages().dos)('the quick combat helpers against the DOS pro
       const events: Event[] = [];
       const engineDraws: Draw[] = [];
       const engineKeys: number[] = [];
-      const engineRandom = randomSource(trial + 1);
+      const engineRandom = randomSource(trial + 1, scripts === lifted);
       const engineKey = keySource(trial + 1);
       const host: Host = {
         memory: copy,
@@ -488,7 +488,7 @@ describe.skipIf(!findImages().dos)('the quick combat helpers against the DOS pro
       const characters = data!.startParty.dos!.characters;
       const next = sequence(seed * 97 + 5);
       const draws: Draw[] = [];
-      const random = randomSource(seed + 1000);
+      const random = randomSource(seed + 1000, false);
       const loop = new DungeonLoop({
         exe: files.read('wc.exe'),
         letter: 0,

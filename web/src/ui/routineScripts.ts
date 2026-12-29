@@ -1,4 +1,5 @@
 import type { FileSource } from '../game/dosEnvironment.ts';
+import { liftBoardLoop, type BoardLoopScripts } from '../game/dungeon/boardFight.ts';
 import { liftQuickStack, type QuickScripts } from '../game/dungeon/quickCombat.ts';
 import { extractDos } from '../game/dungeon/routines/extract.ts';
 import type { RoutineScripts } from './dungeonShadow.ts';
@@ -45,5 +46,25 @@ export function quickScripts(files: FileSource, start: Start): QuickScripts | un
     scripts = undefined;
   }
   cachedQuick = { files, scripts };
+  return scripts;
+}
+
+let cachedBoard: { files: FileSource; scripts: BoardLoopScripts | undefined } | undefined;
+
+export function boardScripts(files: FileSource, start: Start): BoardLoopScripts | undefined {
+  if (cachedBoard?.files === files) return cachedBoard.scripts;
+  let scripts: BoardLoopScripts | undefined;
+  try {
+    const lifted = liftBoardLoop(
+      files.read('wc.exe'),
+      start.characters.map((character) => character.record),
+      start.header,
+      (name) => files.read(name),
+    );
+    scripts = Object.keys(lifted.failures).length === 0 ? lifted : undefined;
+  } catch {
+    scripts = undefined;
+  }
+  cachedBoard = { files, scripts };
   return scripts;
 }

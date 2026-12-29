@@ -27,15 +27,25 @@ export interface Rules {
   inline: boolean;
   routines: boolean;
   quick: boolean;
+  board: boolean;
 }
 
 const RULE_VERSIONS: readonly string[] = ['dos', 'atari-st', 'c64'];
 
 export const ROUTINES_DEFAULT = true;
 export const QUICK_DEFAULT = true;
+export const BOARD_DEFAULT = false;
 
 export function defaultRules(): Rules {
-  return { creatures: 'default', battle: 'dos', robbed: true, inline: true, routines: ROUTINES_DEFAULT, quick: QUICK_DEFAULT };
+  return {
+    creatures: 'default',
+    battle: 'dos',
+    robbed: true,
+    inline: true,
+    routines: ROUTINES_DEFAULT,
+    quick: QUICK_DEFAULT,
+    board: BOARD_DEFAULT,
+  };
 }
 
 export interface Session {
@@ -130,7 +140,7 @@ function readDungeons(raw: unknown): DungeonChanges {
 function readRules(raw: unknown): Rules {
   if (raw === undefined) return defaultRules();
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new Error('A saved game holds damaged rules');
-  const { creatures, battle, robbed, inline, routines, quick } = raw as Record<string, unknown>;
+  const { creatures, battle, robbed, inline, routines, quick, board } = raw as Record<string, unknown>;
   if (typeof creatures !== 'string' || (creatures !== 'default' && !RULE_VERSIONS.includes(creatures)))
     throw new Error('A saved game holds damaged rules');
   if (typeof battle !== 'string' || !RULE_VERSIONS.includes(battle)) throw new Error('A saved game holds damaged rules');
@@ -138,6 +148,7 @@ function readRules(raw: unknown): Rules {
   if (inline !== undefined && typeof inline !== 'boolean') throw new Error('A saved game holds damaged rules');
   if (routines !== undefined && typeof routines !== 'boolean') throw new Error('A saved game holds damaged rules');
   if (quick !== undefined && typeof quick !== 'boolean') throw new Error('A saved game holds damaged rules');
+  if (board !== undefined && typeof board !== 'boolean') throw new Error('A saved game holds damaged rules');
   return {
     creatures: creatures as CreatureRules,
     battle: battle as Version,
@@ -145,6 +156,7 @@ function readRules(raw: unknown): Rules {
     inline: inline ?? true,
     routines: routines ?? ROUTINES_DEFAULT,
     quick: quick ?? QUICK_DEFAULT,
+    board: board ?? BOARD_DEFAULT,
   };
 }
 

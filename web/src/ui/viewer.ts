@@ -54,6 +54,7 @@ import {
   characters,
   newSession,
   partyLost,
+  BOARD_DEFAULT,
   QUICK_DEFAULT,
   ROUTINES_DEFAULT,
   save,
@@ -77,10 +78,11 @@ import { CGA_HEIGHT, CGA_WIDTH, cgaRgba } from '../game/cga.ts';
 import { keepChange, withChanges } from '../game/dungeonChanges.ts';
 import { DungeonLoop, type LoopSnapshot } from '../game/dungeonLoop.ts';
 import { DungeonMachine, type BattlePositions } from '../game/dungeonMachine.ts';
+import { LiveBoard } from '../game/dungeon/liveBoard.ts';
 import { LiveFights } from '../game/dungeon/liveFights.ts';
 import { Draws, LiveRoutines } from '../game/dungeon/routines/live.ts';
 import { RoutineWatch, Shadow, frameOf } from './dungeonShadow.ts';
-import { quickScripts, routineScripts } from './routineScripts.ts';
+import { boardScripts, quickScripts, routineScripts } from './routineScripts.ts';
 import { nearSquares } from '../game/formation.ts';
 import { SCREEN_HEIGHT, SCREEN_WIDTH, TacticalBattle } from '../game/tacticalBattle.ts';
 import {
@@ -144,6 +146,8 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   let shadow: Shadow | undefined;
   let live: LiveRoutines | undefined;
   let fights: LiveFights | undefined;
+  let boardFights: LiveBoard | undefined;
+  let attachBoard: (() => void) | undefined;
   let pendingBattle: { monsters: number[]; sizes: number[]; positions: BattlePositions } | undefined;
   let delve:
     | {
@@ -468,6 +472,8 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     shadow = undefined;
     live = undefined;
     fights = undefined;
+    boardFights = undefined;
+    attachBoard = undefined;
     showShadow();
     showLive();
     showParty();
@@ -500,6 +506,18 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
           });
           fights.enabled = quickBox.checked;
         }
+        attachBoard = () => {
+          if (boardFights || !boardBox.checked) return;
+          const lifted = boardScripts(exe, start);
+          if (!lifted) return;
+          boardFights = new LiveBoard({
+            loop: watched,
+            scripts: lifted,
+            draws,
+            record: (most, value) => shadow?.record(most, value),
+          });
+        };
+        attachBoard();
         shadow = new Shadow({
           capture: () => frameOf(watched, party),
           extras: (dungeon) => data.dungeons[dungeon]?.extras.dos,
@@ -545,6 +563,19 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     if (fights) fights.enabled = quickBox.checked;
     showLive();
   });
+  const boardBox = element('input', '', { type: 'checkbox' });
+  let boardWanted = BOARD_DEFAULT;
+  boardBox.checked = boardWanted && images.dos !== undefined;
+  boardBox.addEventListener('change', () => {
+    boardWanted = boardBox.checked;
+    if (boardFights) boardFights.enabled = boardBox.checked;
+    else attachBoard?.();
+    showLive();
+  });
+  const boardLabel = element('label');
+  boardLabel.append(boardBox, ' Board fights in the engine');
+  boardLabel.title =
+    'Off by default: the ported engine plays the fight board when you answer n, and the board is drawn exactly as the DOS program draws it, but every key replays the fight from its start, so long fights get slower; the set-up before the board and the steps after the fight stay with the DOS program';
   const quickLabel = element('label');
   quickLabel.append(quickBox, ' Quick combat in the engine');
   quickLabel.title =
@@ -733,7 +764,8 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   });
   const liveStatus = element('p');
   const showLive = () => {
-    liveStatus.hidden = (!live || !routinesBox.checked) && (!fights?.installed || !quickBox.checked);
+    liveStatus.hidden =
+      (!live || !routinesBox.checked) && (!fights?.installed || !quickBox.checked) && (!boardFights?.installed || !boardBox.checked);
     const parts: string[] = [];
     if (live && routinesBox.checked) {
       const left = Object.values(live.declined).reduce((sum, count) => sum + count, 0);
@@ -747,6 +779,12 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
         `Quick combat in the engine: ${fights.ran} played${fights.pending ? ', waiting for a key' : ''}${left > 0 ? `, ${left} left to the DOS program` : ''}`,
       );
     }
+    if (boardFights?.installed && boardBox.checked) {
+      const left = Object.values(boardFights.declined).reduce((sum, count) => sum + count, 0);
+      parts.push(
+        `Board fights in the engine: ${boardFights.ran} played${boardFights.pending ? ', waiting for a key' : ''}${left > 0 ? `, ${left} left to the DOS program` : ''}`,
+      );
+    }
     liveStatus.textContent = parts.length > 0 ? `${parts.join('. ')}.` : '';
   };
   delvePanel.append(delveCanvas, delveLog, shadowView, liveStatus);
@@ -755,6 +793,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     inlineLabel,
     routinesLabel,
     quickLabel,
+    boardLabel,
     shadowLabel,
     tacticalLabel,
     robbedLabel,
@@ -1419,6 +1458,7 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
       inline: inlineWanted,
       routines: routinesWanted,
       quick: quickWanted,
+      board: boardWanted,
     };
     localStorage.setItem('wizards-crown-save', save(session));
     info.textContent = 'Game saved.';
@@ -1449,6 +1489,10 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
     quickWanted = session.rules.quick;
     quickBox.checked = quickWanted && images.dos !== undefined;
     if (fights) fights.enabled = quickBox.checked;
+    boardWanted = session.rules.board;
+    boardBox.checked = boardWanted && images.dos !== undefined;
+    if (boardFights) boardFights.enabled = boardBox.checked;
+    else attachBoard?.();
     battleRulesSelect.value = battleRulesFrom;
     itemTable = buildItemTable();
     drawRules();

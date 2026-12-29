@@ -198,7 +198,7 @@ export class LiveRoutines {
 
   private take(c: Cpu, label: string, segment: number, offset: number): void {
     if (!this.enabled) {
-      this.decline(c, segment, offset, 'switched off', []);
+      this.decline(c, segment, offset, 'switched off', this.waiting?.draws ?? []);
       return;
     }
     const tile = c.argument(0);
@@ -208,6 +208,7 @@ export class LiveRoutines {
     const waiting = stored && stored.tile === tile && stored.record === record && stored.stack === c.r[4] ? stored : undefined;
     const cached = waiting ? waiting.draws : [];
     const produced: Draw[] = [];
+    const fresh: Draw[] = [];
     const keys = this.loop.pendingKeys();
     const used: number[] = [];
     let taken = 0;
@@ -224,7 +225,9 @@ export class LiveRoutines {
       },
       random: (most) => {
         const index = produced.length;
-        const value = index < cached.length && cached[index].most === most ? cached[index].value : this.draws.fresh(most);
+        const reused = index < cached.length && cached[index].most === most;
+        const value = reused ? cached[index].value : this.draws.fresh(most);
+        if (!reused) fresh.push({ most, value });
         produced.push({ most, value });
         return value;
       },
@@ -260,16 +263,16 @@ export class LiveRoutines {
         c.retryInstruction();
         return;
       }
-      this.decline(c, segment, offset, 'script error', produced);
+      this.decline(c, segment, offset, 'script error', [...cached, ...fresh]);
       return;
     }
     if (runner.halted) {
-      this.decline(c, segment, offset, 'ends the game', produced);
+      this.decline(c, segment, offset, 'ends the game', [...cached, ...fresh]);
       return;
     }
     const refused = this.refused.find((name) => runner.calls.has(name));
     if (refused) {
-      this.decline(c, segment, offset, refused, produced);
+      this.decline(c, segment, offset, refused, [...cached, ...fresh]);
       return;
     }
     if (!waiting) this.engage(label);

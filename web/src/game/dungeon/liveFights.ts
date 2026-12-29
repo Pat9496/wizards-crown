@@ -79,12 +79,12 @@ export class LiveFights {
 
   private take(c: Cpu): void {
     if (!this.enabled) {
-      this.decline(c, 'switched off', []);
+      this.decline(c, 'switched off', this.waiting?.draws ?? []);
       return;
     }
     const at = c.argument(0) & WORD;
     if (c.memory[c.physical(DATA_SEGMENT, at)] !== RESULT_QUICK) {
-      this.decline(c, 'not a quick combat', []);
+      this.decline(c, 'not a quick combat', this.waiting?.draws ?? []);
       return;
     }
     const stack = c.r[SP];
@@ -93,6 +93,7 @@ export class LiveFights {
     const waiting = stored && stored.at === at && stored.stack === stack ? stored : undefined;
     const cached = waiting ? waiting.draws : [];
     const produced: Draw[] = [];
+    const fresh: Draw[] = [];
     const keys = this.loop.pendingKeys();
     const used: number[] = [];
     let taken = 0;
@@ -106,7 +107,9 @@ export class LiveFights {
       events,
       random: (most) => {
         const index = produced.length;
-        const value = index < cached.length && cached[index].most === most ? cached[index].value : this.draws.fresh(most);
+        const reused = index < cached.length && cached[index].most === most;
+        const value = reused ? cached[index].value : this.draws.fresh(most);
+        if (!reused) fresh.push({ most, value });
         produced.push({ most, value });
         return value;
       },
@@ -146,11 +149,11 @@ export class LiveFights {
         c.retryInstruction();
         return;
       }
-      this.decline(c, error instanceof ScriptError ? 'script error' : 'engine error', produced);
+      this.decline(c, error instanceof ScriptError ? 'script error' : 'engine error', [...cached, ...fresh]);
       return;
     }
     if (halted) {
-      this.decline(c, 'ends the game', produced);
+      this.decline(c, 'ends the game', [...cached, ...fresh]);
       return;
     }
     if (!waiting) this.engaged++;

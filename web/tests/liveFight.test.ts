@@ -317,6 +317,34 @@ describe.skipIf(!findImages().dos)('the engine quick combat inside the live dung
       if (mode === 'limited') expect(tally.draws).toBeGreaterThan(0);
     }
   }, 3_600_000);
+  it('hands every draw back when the engine declines on a retry after waiting for keys', () => {
+    let waited = 0;
+    let handed = 0;
+    for (const c of cases(process.env.WC_PARITY_FULL ? 12 : 4)) {
+      const plain = build(c, 'plain');
+      const live = build(c, 'live');
+      let cut = false;
+      quickKeys().forEach((key, k) => {
+        plain.loop.press(key);
+        live.loop.press(key);
+        if (!settled(live)) {
+          waited++;
+          if (!cut) {
+            cut = true;
+            live.live!.stepLimit = 1;
+          }
+          return;
+        }
+        if (cut && live.live!.declined['script error']) handed++;
+        const found = diff(plain, live);
+        expect(found === 'events differ' ? undefined : found, `seed ${c.seed} key ${k}`).toBeUndefined();
+        expect(live.draws, `seed ${c.seed} key ${k}`).toEqual(plain.draws);
+      });
+    }
+    expect(waited).toBeGreaterThan(0);
+    expect(handed).toBeGreaterThan(0);
+  }, 3_600_000);
+
   it('leaves the engine check of the shadow exactly as it is with the program playing the quick combat', () => {
     const watched = (c: Case, mode: 'live' | 'off'): { shadow: Shadow; ran: number } => {
       const held: { shadow?: Shadow } = {};

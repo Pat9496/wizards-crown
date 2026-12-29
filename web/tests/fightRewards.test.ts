@@ -37,6 +37,7 @@ const WINDOW_COLUMN = 0x73c0;
 const DOS_FLAGS = 0x6d0b;
 const READ_KEY = 0x6724;
 const RANDOM_ITEM = 0x17435;
+const CODE_SEGMENT = 0x15ce;
 const PAUSE = 0xfef4;
 const STEP_ENTRY = 0x15f38;
 const STEP_LIMIT = 5_000_000;
@@ -116,7 +117,25 @@ function calledNear(c: Cpu): boolean {
 interface Context {
   memory: Uint8Array;
   host: Host;
+  entry: number;
+  bp: number;
+  ret: readonly [number, number];
 }
+
+function frameDifference(a: Uint8Array, b: Uint8Array, stackBase: number, entry: number, size: number, count: number): number {
+  const low = (entry - size) & 0xffff;
+  const high = entry + RETURN_BYTES + 2 * count;
+  for (let k = low; k < high; k++) if (a[stackBase + k] !== b[stackBase + k]) return k;
+  return -1;
+}
+
+interface Outcome {
+  ax: number;
+  over: boolean;
+  frame?: number;
+}
+
+const RETURN_BYTES = 4;
 
 describe.skipIf(!findImages().dos)('the reward step after a fight against the DOS program', () => {
   const images = findImages();
@@ -219,7 +238,7 @@ describe.skipIf(!findImages().dos)('the reward step after a fight against the DO
     segment: number,
     address: number,
     args: () => number[],
-    run: (context: Context) => { ax: number; over: boolean },
+    run: (context: Context) => Outcome,
     prepare: (m: DungeonMachine, n: () => number) => void,
     compareResult = false,
   ): { mismatches: string[]; tally: Tally } => {
@@ -255,16 +274,20 @@ describe.skipIf(!findImages().dos)('the reward step after a fight against the DO
         c.r[0] = key & 0xff;
       });
       base.cpu.hooks.set(PAUSE, () => undefined);
-      base.cpu.hooks.set(RANDOM_ITEM, (c) => {
-        c.r[4] = (c.r[4] + 2) & 0xffff;
+      base.cpu.watches.set(base.cpu.physical(CODE_SEGMENT, RANDOM_ITEM - CODE_SEGMENT * 16), () => {
         interpretedGenerated.push(interpretedDraws.length);
       });
       const copy = base.cpu.memory.slice();
       const before = base.cpu.memory.slice();
       let stopped = false;
       let expected = 0;
+      const given = args();
+      const entryPoint = (sp - 2 * given.length - RETURN_BYTES) & 0xffff;
+      const callerBp = base.cpu.r[5];
+      const stackBase = base.cpu.s[2] * 16;
+      const returnTo = [0, 0] as const;
       try {
-        expected = callFar(base.cpu, segment, address, args(), STEP_LIMIT);
+        expected = callFar(base.cpu, segment, address, given, STEP_LIMIT);
       } catch (error) {
         if (!(error instanceof CpuError)) throw error;
         stopped = true;
@@ -274,12 +297,12 @@ describe.skipIf(!findImages().dos)('the reward step after a fight against the DO
       const events: Event[] = [];
       const engineDraws: Draw[] = [];
       const engineKeys: number[] = [];
-      const engineGenerated: number[] = [];
       const engineRandom = randomSource(trial + 1);
       const engineKey = keySource(trial + 1);
       const host: Host = {
         memory: copy,
         base: DS_BASE,
+        stackBase,
         events,
         random: (most) => {
           const value = engineRandom(most);
@@ -295,13 +318,10 @@ describe.skipIf(!findImages().dos)('the reward step after a fight against the DO
         paint: (offset, value) => {
           copy[VIDEO_BASE + (offset & 0xffff)] = value & 0xff;
         },
-        randomItem: () => {
-          engineGenerated.push(engineDraws.length);
-        },
       };
-      let outcome: { ax: number; over: boolean };
+      let outcome: Outcome;
       try {
-        outcome = run({ memory: copy, host });
+        outcome = run({ memory: copy, host, entry: entryPoint, bp: callerBp, ret: returnTo });
       } catch (error) {
         if (!(error instanceof ScriptError)) throw error;
         outcome = { ax: 0, over: true };
@@ -313,7 +333,7 @@ describe.skipIf(!findImages().dos)('the reward step after a fight against the DO
       tally.keys += engineKeys.length;
       tally.stopped += outcome.over ? 1 : 0;
       tally.texts += events.filter((event) => event.kind === 'text').length;
-      tally.generated += engineGenerated.length;
+      tally.generated += interpretedGenerated.length;
       const mem = base.cpu.memory;
       for (let who = 0; who < 8; who++)
         if (changed(before, mem, PARTY_BASE + who * RECORD_SIZE + COIN_BYTE, PARTY_BASE + who * RECORD_SIZE + COIN_BYTE + 4)) {
@@ -335,8 +355,11 @@ describe.skipIf(!findImages().dos)('the reward step after a fight against the DO
       else if (JSON.stringify(events) !== JSON.stringify(base.events)) mismatches.push(`${name} trial ${trial}: events differ`);
       else if (JSON.stringify(engineDraws) !== JSON.stringify(interpretedDraws)) mismatches.push(`${name} trial ${trial}: draws differ`);
       else if (JSON.stringify(engineKeys) !== JSON.stringify(interpretedKeys)) mismatches.push(`${name} trial ${trial}: keys differ`);
-      else if (JSON.stringify(engineGenerated) !== JSON.stringify(interpretedGenerated))
-        mismatches.push(`${name} trial ${trial}: random items differ`);
+      else if (
+        outcome.frame !== undefined &&
+        frameDifference(base.cpu.memory, copy, stackBase, entryPoint, outcome.frame, given.length) >= 0
+      )
+        mismatches.push(`${name} trial ${trial}: stack frame differs`);
       else if (compareResult && !stopped && outcome.ax !== expected)
         mismatches.push(`${name} trial ${trial}: returned ${outcome.ax} against ${expected}`);
       if (mismatches.length >= 5) break;
@@ -344,10 +367,13 @@ describe.skipIf(!findImages().dos)('the reward step after a fight against the DO
     return { mismatches, tally };
   };
 
-  const reward = (which: RewardEntry, args: () => number[]) => (context: Context) => {
-    const result = runReward(lifted!, which, context.host, args());
-    return { ax: result.value, over: result.halted };
-  };
+  const reward =
+    (which: RewardEntry, args: () => number[]) =>
+    (context: Context): Outcome => {
+      const result = runReward(lifted!, which, context.host, args(), context.entry, context.bp, context.ret);
+      const fn = lifted!.script.functions[lifted!.script.entries[which]];
+      return { ax: result.value, over: result.halted, ...(fn.stack && fn.bp !== undefined ? { frame: fn.bp } : {}) };
+    };
 
   const entry = (which: RewardEntry): { segment: number; address: number } => ({
     segment: REWARD_ENTRIES[which].segment,
@@ -503,14 +529,15 @@ describe.skipIf(!findImages().dos)('the reward step after a fight against the DO
   describe('inside the dungeon loop', () => {
     const data = dos ? loadGameData(images) : undefined;
 
-    class StopAtGenerator extends Error {}
-
     interface Mark {
       memory: Uint8Array;
       events: number;
       draws: number;
       keys: number;
       sp: number;
+      bp: number;
+      stack: number;
+      ret: readonly [number, number];
     }
 
     const fight = (seed: number, life: number, flag: number | undefined) => {
@@ -569,6 +596,9 @@ describe.skipIf(!findImages().dos)('the reward step after a fight against the DO
         draws: draws.length,
         keys: loop.keyLog!.length,
         sp: cpu.r[4],
+        bp: cpu.r[5],
+        stack: cpu.s[2] * 16,
+        ret: [cpu.read16(cpu.s[2], cpu.r[4]), cpu.read16(cpu.s[2], cpu.r[4] + 2)],
       });
       cpu.landings.set(STEP_ENTRY, (c) => {
         entry = mark();
@@ -601,14 +631,13 @@ describe.skipIf(!findImages().dos)('the reward step after a fight against the DO
         if (entry === undefined) continue;
         tally.entered++;
         const cpu = loop.machine.cpu;
-        const finish = generator ??
-          exit ?? {
-            memory: cpu.memory,
-            events: events.length,
-            draws: draws.length,
-            keys: loop.keyLog!.length,
-            sp: cpu.r[4],
-          };
+        const finish = exit ?? {
+          memory: cpu.memory,
+          events: events.length,
+          draws: draws.length,
+          keys: loop.keyLog!.length,
+          sp: cpu.r[4],
+        };
         const copy = entry.memory.slice();
         const log: Event[] = [];
         const taken = draws.slice(entry.draws, finish.draws);
@@ -618,6 +647,7 @@ describe.skipIf(!findImages().dos)('the reward step after a fight against the DO
         const host: Host = {
           memory: copy,
           base: DS_BASE,
+          stackBase: entry.stack,
           events: log,
           random: (most) => {
             const [asked, value] = taken[drawn++] ?? [-1, 0];
@@ -629,24 +659,16 @@ describe.skipIf(!findImages().dos)('the reward step after a fight against the DO
           paint: (offset, value) => {
             copy[VIDEO_BASE + (offset & 0xffff)] = value & 0xff;
           },
-          randomItem: () => {
-            throw new StopAtGenerator();
-          },
         };
-        let stoppedAtGenerator = false;
-        let over = false;
+        let over: boolean;
         try {
-          over = runReward(lifted!, 'step', host).halted;
+          over = runReward(lifted!, 'step', host, [], entry.sp, entry.bp, entry.ret).halted;
         } catch (error) {
-          if (error instanceof StopAtGenerator) stoppedAtGenerator = true;
-          else if (error instanceof ScriptError) over = true;
+          if (error instanceof ScriptError) over = true;
           else throw error;
         }
-        if (generator !== undefined) {
-          tally.generated++;
-          if (!stoppedAtGenerator) mismatches.push(`seed ${seed}: the program generated an item and the engine did not`);
-        } else if (stoppedAtGenerator) mismatches.push(`seed ${seed}: the engine generated an item and the program did not`);
-        else if (exit !== undefined) tally.returned++;
+        if (generator !== undefined) tally.generated++;
+        if (exit !== undefined) tally.returned++;
         else if (over) tally.ended++;
         const differs = stackSparingDifference(finish.memory, copy, entry.sp);
         if (differs >= 0) mismatches.push(`seed ${seed}: memory differs at 0x${differs.toString(16)}`);
@@ -654,8 +676,7 @@ describe.skipIf(!findImages().dos)('the reward step after a fight against the DO
           mismatches.push(`seed ${seed}: events differ`);
         if (drawn !== taken.length) mismatches.push(`seed ${seed}: ${drawn} draws against ${taken.length}`);
         if (pressed !== keys.length) mismatches.push(`seed ${seed}: ${pressed} keys against ${keys.length}`);
-        if (exit === undefined && generator === undefined && !over)
-          mismatches.push(`seed ${seed}: the program did not return and the engine did`);
+        if (exit === undefined && !over) mismatches.push(`seed ${seed}: the program did not return and the engine did`);
         if (changed(entry.memory, finish.memory, LOOT_COUNT, LOOT_COUNT + 2)) tally.loot++;
         for (let who = 0; who < 8; who++) {
           if (

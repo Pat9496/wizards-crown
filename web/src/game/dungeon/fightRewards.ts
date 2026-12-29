@@ -38,8 +38,16 @@ export function liftRewards(
   return script.entries.step === undefined ? undefined : { script, failures };
 }
 
-export function runReward(scripts: RewardScripts, which: RewardEntry, host: Host, args: readonly number[] = []): RewardRun {
+export function runReward(
+  scripts: RewardScripts,
+  which: RewardEntry,
+  host: Host,
+  args: readonly number[] = [],
+  entry?: number,
+  bp?: number,
+  ret?: readonly [number, number],
+): RewardRun {
   const runner = new Runner(scripts.script, host);
-  const value = runner.run(which, args);
+  const value = runner.run(which, args, entry, bp, ret);
   return { value, halted: runner.halted };
 }

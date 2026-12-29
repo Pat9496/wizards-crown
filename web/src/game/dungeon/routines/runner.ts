@@ -8,10 +8,10 @@ import { LIBRARY_NAMES, type CallFrame, type Expr, type Script, type ScriptFunct
 const MASK = 0xffff;
 const GROUP_SLOTS = 4;
 const BATTLE_RESULT = 0x82ca;
+const ALLOCATOR = 'lib_21736';
 const KEYBOARD = 0x16;
 const RETURN_FLAGS = 0x0242;
 const STEP_LIMIT = 5_000_000;
-const RANDOM_ITEM = 'lib_17435';
 
 export interface Host {
   memory: Uint8Array;
@@ -22,9 +22,9 @@ export interface Host {
   key(): number;
   paint?: ((offset: number, value: number) => void) | undefined;
   stackBase?: number | undefined;
-  randomItem?: (() => void) | undefined;
   stepLimit?: number | undefined;
   dos?: DosFiles | undefined;
+  allocate?: ((size: number) => number) | undefined;
   checkpoint?: (() => unknown) | undefined;
   restore?: ((token: unknown) => void) | undefined;
 }
@@ -46,7 +46,7 @@ export interface Frame {
 const signed = (value: number, width: 1 | 2): number => (width === 1 ? (value << 24) >> 24 : (value << 16) >> 16);
 
 export function libraryProvides(name: string): boolean {
-  return (LIBRARY_NAMES as readonly string[]).includes(name) || name === RANDOM_ITEM || name in ENGINE_LIBRARY || name in SIGHT_LIBRARY;
+  return name === ALLOCATOR || (LIBRARY_NAMES as readonly string[]).includes(name) || name in ENGINE_LIBRARY || name in SIGHT_LIBRARY;
 }
 
 export class Runner implements Environment {
@@ -420,10 +420,9 @@ export class Runner implements Environment {
         return BATTLE_RESULT;
       }
     }
-    if (name === RANDOM_ITEM) {
-      if (!host.randomItem) throw new ScriptError('The random item generator is left to the host');
-      host.randomItem();
-      return 0;
+    if (name === ALLOCATOR) {
+      if (!host.allocate) throw new ScriptError('The program allocates memory and the host does not');
+      return host.allocate(a[0]) & MASK;
     }
     const provided = ENGINE_LIBRARY[name];
     if (provided) {

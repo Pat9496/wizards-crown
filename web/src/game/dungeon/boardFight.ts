@@ -102,7 +102,6 @@ export function runBoardFunction(
 export const FIGHT_LOOP: FunctionTarget = { segment: 0x06a0, offset: 0x000f };
 export const TURN_ENTRY: FunctionTarget = { segment: 0x06a0, offset: 0x06ef };
 
-const RANDOM_ITEM_GENERATOR = 'lib_17435';
 export const LEFT_TO_THE_PROGRAM: Readonly<Record<string, string>> = {};
 
 export interface FightLoop {
@@ -141,7 +140,7 @@ export function liftFightLoop(
 ): FightLoop {
   const { script, failures } = extractFunctions(exe, records, header, dungeon, { loop: FIGHT_LOOP });
   const names = [...called(script)].filter((name) => name.startsWith('lib_'));
-  const missing = names.filter((name) => !(name in ENGINE_LIBRARY) && !(name in SIGHT_LIBRARY) && name !== RANDOM_ITEM_GENERATOR).sort();
+  const missing = names.filter((name) => !(name in ENGINE_LIBRARY) && !(name in SIGHT_LIBRARY)).sort();
   return {
     failures,
     functions: Object.keys(script.functions).length,

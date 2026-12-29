@@ -137,9 +137,6 @@ export class LiveBoard {
       paint: (offset, value) => {
         image[VIDEO_BASE + (offset & WORD)] = value & 0xff;
       },
-      randomItem: () => {
-        throw new ScriptError('A random item is left to the host');
-      },
       checkpoint: () => [state.taken, state.used.length],
       restore: (token) => {
         const [taken, used] = token as [number, number];

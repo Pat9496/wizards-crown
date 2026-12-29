@@ -242,9 +242,6 @@ describe.skipIf(!findImages().dos)('the board fight turn function against the DO
           paint: (offset, value) => {
             copy[VIDEO_BASE + (offset & 0xffff)] = value & 0xff;
           },
-          randomItem: () => {
-            throw new ScriptError('A random item is left to the host');
-          },
         };
         try {
           runBoardTurn(lifted!, host, entry.argument, entry.sp, sample.bp, sample.ret);

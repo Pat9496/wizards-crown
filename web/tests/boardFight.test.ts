@@ -405,9 +405,6 @@ describe.skipIf(!findImages().dos)('the board fight functions against the DOS pr
         paint: (offset, value) => {
           copy[VIDEO_BASE + (offset & 0xffff)] = value & 0xff;
         },
-        randomItem: () => {
-          throw new ScriptError('A random item is left to the host');
-        },
       };
       let outcome: { ax: number; over: boolean };
       let reason = '';

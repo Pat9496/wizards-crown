@@ -283,9 +283,6 @@ describe.skipIf(!findImages().dos)('the quick combat helpers against the DOS pro
         paint: (offset, value) => {
           copy[VIDEO_BASE + (offset & 0xffff)] = value & 0xff;
         },
-        randomItem: () => {
-          throw new ScriptError('A random item is left to the host');
-        },
       };
       let outcome: { ax: number; over: boolean };
       let reason = '';
@@ -596,9 +593,6 @@ describe.skipIf(!findImages().dos)('the quick combat helpers against the DOS pro
             key: () => 0,
             paint: (offset, value) => {
               copy[VIDEO_BASE + (offset & 0xffff)] = value & 0xff;
-            },
-            randomItem: () => {
-              throw new ScriptError('A random item is left to the host');
             },
           };
           let result: number;

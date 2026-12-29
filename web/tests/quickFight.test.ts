@@ -235,9 +235,6 @@ describe.skipIf(!findImages().dos)('the whole quick combat against the DOS progr
         paint: (offset, value) => {
           copy[VIDEO_BASE + (offset & 0xffff)] = value & 0xff;
         },
-        randomItem: () => {
-          throw new ScriptError('A random item is left to the host');
-        },
       };
       try {
         dispatchFight(stacked!, host, entry.argument, entry.sp);
@@ -382,9 +379,6 @@ describe.skipIf(!findImages().dos)('the whole quick combat against the DOS progr
         },
         paint: (offset, value) => {
           copy[VIDEO_BASE + (offset & 0xffff)] = value & 0xff;
-        },
-        randomItem: () => {
-          throw new ScriptError('A random item is left to the host');
         },
       };
       let over: boolean;

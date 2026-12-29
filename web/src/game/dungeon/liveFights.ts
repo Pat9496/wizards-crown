@@ -133,9 +133,6 @@ export class LiveFights {
       paint: (offset, value) => {
         image[VIDEO_BASE + (offset & WORD)] = value & 0xff;
       },
-      randomItem: () => {
-        throw new ScriptError('A random item is left to the host');
-      },
     };
     let value: number;
     let halted: boolean;

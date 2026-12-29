@@ -121,9 +121,6 @@ describe.skipIf(!findImages().dos)('the whole board fight loop against the DOS p
       paint: (offset, value) => {
         copy[VIDEO_BASE + (offset & 0xffff)] = value & 0xff;
       },
-      randomItem: () => {
-        throw new ScriptError('A random item is left to the host');
-      },
     };
     try {
       runBoardLoop(lifted!, host, entry.sp, result.sample.bp, result.sample.ret);

@@ -21,10 +21,19 @@ interface Handle {
 
 export class DosFiles {
   private readonly handles = new Map<number, Handle>();
-  private next = FIRST_HANDLE;
+  private next: number;
   secondary = 0;
 
-  constructor(private readonly source: DosFileSource) {}
+  constructor(
+    private readonly source: DosFileSource,
+    first = FIRST_HANDLE,
+  ) {
+    this.next = first;
+  }
+
+  reserve(): void {
+    this.next++;
+  }
 
   open(env: Environment, name: number): number {
     let text = '';

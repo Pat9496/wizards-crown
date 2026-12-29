@@ -45,6 +45,7 @@ const PROVIDED = new Set<number>([
   0x1c30, 0x10355, 0x189bd, 0x18cdc, 0x66ec, 0x6196, 0xf0d, 0xb2e, 0xc55, 0x11f0, 0x1540, 0x1575, 0x1091, 0x540, 0x570, 0x596, 0x6ef,
   0x12d0, 0x12e3, 0x12f3, 0x1423, 0x1707, 0x1309, 0x15bf, 0x15d2, 0x15df, 0x16f3, 0x16c8,
 ]);
+const PAIR_PROVIDED = new Set<number>([0x1423]);
 const REGISTER_ARGUMENTS = new Map<number, Reg[]>([
   [0xb2e, ['bx', 'ax']],
   [0x6ef, ['bx']],
@@ -70,6 +71,13 @@ const REG8: Record<string, [Reg, boolean]> = {
 };
 
 const num = (v: number): Expr => ({ k: 'n', v: v & WORD });
+
+function usesFrame(e: Expr): boolean {
+  if (e.k === 'bp' || e.k === 'entry') return true;
+  if (e.k === 'a' || e.k === 'c') return usesFrame(e.a) || usesFrame(e.b);
+  if (e.k === 'not' || e.k === 'neg') return usesFrame(e.a);
+  return false;
+}
 const isNum = (e: Expr): e is { k: 'n'; v: number } => e.k === 'n';
 
 function arith(o: Arithmetic, a: Expr, b: Expr): Expr {
@@ -109,6 +117,7 @@ interface Flags {
   b: Expr;
   w: 1 | 2;
   compare: boolean;
+  carry?: Expr;
 }
 
 interface Pending {
@@ -446,6 +455,10 @@ class Lifter {
   private readonly joins = new Set<number>();
   private readonly signatures = new Set<string>();
   private bpOffset: number | undefined;
+  private returns = 0;
+  private pairReturns = 0;
+  private declaredParams = 0;
+  ready = false;
 
   constructor(
     private readonly context: Context,
@@ -582,10 +595,18 @@ class Lifter {
     return o.kind === 'mem' ? this.load(st, out, o) : this.read(st, o);
   }
 
+  private carryOf(st: State): Expr {
+    const f = st.flags ?? fail('the carry flag without flags');
+    if (f.carry) return f.carry;
+    if (f.compare) return { k: 'c', o: 'ult', a: f.a, b: f.b, w: f.w };
+    return fail('the carry flag is not known');
+  }
+
   private condition(st: State, code: string): Expr {
     if (code === 'cxz') return { k: 'c', o: 'eq', a: this.reg(st, 'cx'), b: num(0), w: 2 };
     const f = st.flags ?? fail(`${code} without flags`);
     const mk = (o: Compare, a: Expr, b: Expr): Expr => ({ k: 'c', o, a, b, w: f.w });
+    if (f.carry && (code === 'b' || code === 'nb')) return { k: 'c', o: code === 'b' ? 'ne' : 'eq', a: f.carry, b: num(0), w: 2 };
     if (f.compare && (code === 's' || code === 'ns')) return mk(code === 's' ? 'lt' : 'ge', arith('sub', f.a, f.b), num(0));
     if (f.compare) {
       const table: Record<string, Compare> = {
@@ -669,12 +690,30 @@ class Lifter {
       }
     }
     this.scan(start);
+    this.declaredParams = this.declare();
+    this.ready = true;
     if (this.stack) this.slots.clear();
     this.walk(body, start, st, new Set(), false);
     const result: ScriptFunction = { params: this.params.value, body, far: this.far, segment: this.segmentBase >> 4 };
     if (this.bpOffset !== undefined) result.bp = this.bpOffset;
     if (this.stack) result.stack = true;
+    if (this.returns > 0 && this.pairReturns === this.returns) result.pair = true;
     return result;
+  }
+
+  private declare(): number {
+    let params = 0;
+    if (!this.frame.seen) return params;
+    for (const k of this.slots)
+      if (k >= this.frame.argBase && (k - this.frame.argBase) % 2 === 0) params = Math.max(params, (k - this.frame.argBase) / 2 + 1);
+    return params;
+  }
+
+  stub(): ScriptFunction {
+    const fn: ScriptFunction = { params: this.declaredParams, body: [], far: this.far, segment: this.segmentBase >> 4 };
+    if (this.bpOffset !== undefined) fn.bp = this.bpOffset;
+    if (this.stack) fn.stack = true;
+    return fn;
   }
 
   private scan(start: number): void {
@@ -739,7 +778,10 @@ class Lifter {
     const regs = (Object.keys(REG16) as Reg[]).filter((r) => st.regs[r] !== null);
     const mask = regs.join('');
     const within = [...st.loops.values()].map((l) => l.id).join('_');
-    const name = `j_${hex(at)}_${this.id}_${mask}${within ? `_l${within}` : ''}`;
+    const flags = st.flags && this.flagsLive(at) ? st.flags : null;
+    const shape = flags ? `_f${flags.compare ? 'c' : 'o'}${flags.w}${flags.carry ? 'k' : ''}` : '';
+    const name = `j_${hex(at)}_${this.id}_${mask}${shape}${within ? `_l${within}` : ''}`;
+    const flagArgs: Expr[] = flags ? [flags.a, flags.b, ...(flags.carry ? [flags.carry] : [])] : [];
     if (!this.signatures.has(name)) {
       this.signatures.add(name);
       const inside: State = {
@@ -755,15 +797,32 @@ class Lifter {
       regs.forEach((r, i) => {
         inside.regs[r] = { k: 'arg', i };
       });
+      if (flags) {
+        const first = regs.length;
+        inside.flags = { a: { k: 'arg', i: first }, b: { k: 'arg', i: first + 1 }, w: flags.w, compare: flags.compare };
+        if (flags.carry) inside.flags.carry = { k: 'arg', i: first + 2 };
+      }
       const body: Stmt[] = [];
       this.walk(body, at, inside, new Set(), true);
-      const fn: ScriptFunction = { params: regs.length, body, far: this.far, stack: true };
+      const fn: ScriptFunction = { params: regs.length + flagArgs.length, body, far: this.far, stack: true };
       if (this.bpOffset !== undefined) fn.bp = this.bpOffset;
       this.context.register(name, fn);
     }
     const t = this.newTemp();
-    this.emit(out, { k: 'call', t, fn: name, args: regs.map((r) => st.regs[r]!), cont: true });
+    this.emit(out, { k: 'call', t, fn: name, args: [...regs.map((r) => st.regs[r]!), ...flagArgs], cont: true });
     return true;
+  }
+
+  private flagsLive(at: number): boolean {
+    const memory = this.context.memory;
+    let cursor = at;
+    for (let k = 0; k < 16; k++) {
+      const text = decode(memory, cursor).text;
+      if (/^(j(?!mp)[a-z]+|adc|sbb|cmc)\b/.test(text)) return true;
+      if (!/^(mov|push|pop|lea|xchg|nop|cld|std|clc|stc)\b/.test(text)) return false;
+      cursor += decode(memory, cursor).length;
+    }
+    return false;
   }
 
   private nearTarget(next: number, target16: number): number {
@@ -855,6 +914,7 @@ class Lifter {
     const library = this.context.real.has(physical) ? undefined : LIBRARY.get(physical);
     let fn: string;
     let args: Expr[];
+    let pair = false;
     if (library) {
       fn = library;
       const count = this.arity(at);
@@ -886,6 +946,7 @@ class Lifter {
           this.context.opaque.set(fn, error.message.replace(/@[0-9a-f]+ [^:]*: /g, ''));
         }
       }
+      pair = PAIR_PROVIDED.has(physical) || callee?.pair === true;
       const count = this.arity(at);
       const adjusted = count !== undefined && consumedSegment ? count - 1 : count;
       if (adjusted === undefined && callee && callee.params > 0 && st.pushes.length >= callee.params) {
@@ -899,6 +960,7 @@ class Lifter {
     }
     const t = this.newTemp();
     const statement: Stmt = { k: 'call', t, fn, args };
+    if (pair) statement.t2 = this.newTemp();
     if (!library) statement.frame = this.callFrame(at, pending, isFar && !consumedSegment);
     this.emit(out, statement);
     const effects = library ? null : scanEffects(this.context.memory, physical, this.context.effects, 0);
@@ -911,6 +973,7 @@ class Lifter {
       if (effects.clobbers.has('ax')) st.regs.ax = { k: 't', i: t };
       for (const r of ['cx', 'dx', 'bx', 'si', 'di'] as Reg[]) if (effects.clobbers.has(r)) st.regs[r] = null;
     }
+    if (statement.t2 !== undefined) st.regs.bx = { k: 't', i: statement.t2 };
     st.flags = null;
   }
 
@@ -1219,7 +1282,29 @@ class Lifter {
             const result = arith(op, a, b);
             if (dest.kind === 'mem') this.storeMem(st, out, dest, result);
             else this.write(st, dest, result);
-            st.flags = op === 'sub' ? { a, b, w, compare: true } : { a: result, b: num(0), w, compare: false };
+            if (op === 'sub') st.flags = { a, b, w, compare: true };
+            else if (op === 'add') st.flags = { a: result, b: num(0), w, compare: false, carry: { k: 'c', o: 'ult', a: result, b: a, w } };
+            else st.flags = { a: result, b: num(0), w, compare: false };
+            break;
+          }
+          case 'adc':
+          case 'sbb': {
+            const [d, s] = split();
+            const wide = !/\bbyte\b/.test(d + s) && !REG8[d] && !REG8[s];
+            const dest = parseOperand(d, wide);
+            const src = parseOperand(s, wide);
+            const w: 1 | 2 = wide ? 2 : 1;
+            const a = this.source(st, out, dest);
+            const b = this.source(st, out, src);
+            const carry = this.carryOf(st);
+            const add = op === 'adc';
+            const result = arith(add ? 'add' : 'sub', arith(add ? 'add' : 'sub', a, b), carry);
+            const first: Expr = add ? { k: 'c', o: 'ult', a: result, b: a, w } : { k: 'c', o: 'ult', a, b, w };
+            const equal: Expr = add ? { k: 'c', o: 'eq', a: result, b: a, w } : { k: 'c', o: 'eq', a, b, w };
+            const out_carry: Expr = arith('or', first, arith('and', equal, carry));
+            if (dest.kind === 'mem') this.storeMem(st, out, dest, result);
+            else this.write(st, dest, result);
+            st.flags = { a: result, b: num(0), w, compare: false, carry: out_carry };
             break;
           }
           case 'inc':
@@ -1378,7 +1463,14 @@ class Lifter {
           case 'ret':
           case 'retf': {
             const ax = st.regs.ax;
-            this.emit(out, ax ? { k: 'ret', v: ax } : { k: 'ret' });
+            const bx = st.regs.bx;
+            const statement: Stmt = ax ? { k: 'ret', v: ax } : { k: 'ret' };
+            this.returns++;
+            if (bx && !usesFrame(bx)) {
+              statement.v2 = bx;
+              this.pairReturns++;
+            }
+            this.emit(out, statement);
             return;
           }
           case 'jmp': {
@@ -1466,6 +1558,7 @@ class Extractor {
   readonly frames = new Map<number, ScriptFunction | Unsupported>();
   readonly extras = new Map<string, ScriptFunction>();
   readonly active = new Set<number>();
+  private readonly owners = new Map<number, Lifter>();
   readonly opaque = new Map<string, string>();
   readonly context: Context;
 
@@ -1489,21 +1582,34 @@ class Extractor {
     if (cached instanceof Unsupported) throw new Unsupported(`callee ${functionName(physical)}: ${cached.message}`);
     if (cached) return cached;
     const key = stack ? -physical - 1 : physical;
-    if (this.active.has(key)) fail('recursion');
+    if (this.active.has(key)) {
+      const owner = this.owners.get(key);
+      if (!owner?.ready) fail('recursion');
+      return owner!.stub();
+    }
     if (depth > DEPTH_LIMIT) fail('callee depth');
     this.active.add(key);
     try {
       let fn: ScriptFunction;
       const provided = libraryProvides(`lib_${hex(physical)}`);
+      const attempt = (useStack: boolean): ScriptFunction => {
+        const lifter = new Lifter(this.context, segmentBase, far, depth, useStack);
+        this.owners.set(key, lifter);
+        try {
+          return lifter.lift(physical);
+        } finally {
+          this.owners.delete(key);
+        }
+      };
       if (stack) {
         if (provided) fail('provided by the engine');
-        fn = new Lifter(this.context, segmentBase, far, depth, true).lift(physical);
+        fn = attempt(true);
       } else {
         try {
-          fn = new Lifter(this.context, segmentBase, far, depth).lift(physical);
+          fn = attempt(false);
         } catch (error) {
           if (provided || !(error instanceof Unsupported) || !NEEDS_STACK.test(error.message)) throw error;
-          fn = new Lifter(this.context, segmentBase, far, depth, true).lift(physical);
+          fn = attempt(true);
         }
       }
       cache.set(physical, fn);

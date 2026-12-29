@@ -8,6 +8,7 @@ import type { Script, Stmt } from '../src/game/dungeon/routines/script.ts';
 
 const DS_BASE = 0x2225 * 16;
 const PREPARATION = { segment: 0x12ae, offset: 0x454 };
+const SECOND = { segment: 0x12ae, offset: 0x528 };
 const LOADERS = [0x18e4e, 0x18f4d];
 const PREPARATION_ENTRY = PREPARATION.segment * 16 + PREPARATION.offset;
 const FIGHT_LOOP_ENTRY = 0x6a0f;
@@ -43,20 +44,22 @@ describe.skipIf(!findImages().dos)('the board preparation after the quick combat
   const start = dos ? loadGameData(images).startParty.dos : undefined;
   const exe = dos?.read('wc.exe');
 
-  it('lifts with the own file loaders, and still needs two loaders that return a second register', () => {
-    const { script, failures, opaque } = extractFunctions(
+  it('lifts the preparation and the second function with the own file loaders, and leaves no call dangling', () => {
+    const { script, failures } = extractFunctions(
       exe!,
       start!.characters.map((c) => c.record),
       start!.header,
       (name: string) => dos!.read(name),
-      { preparation: PREPARATION },
+      { preparation: PREPARATION, second: SECOND },
       LOADERS,
     );
     expect(failures).toEqual({});
-    const missing = [...called(script)].filter((name) => name.startsWith('lib_') && !libraryProvides(name)).sort();
-    expect(missing).toEqual(['lib_18f4d', 'lib_21408']);
-    expect(opaque.lib_18f4d).toMatch(/register bx is undefined/);
-    expect(opaque.lib_21408).toMatch(/register bx is undefined/);
+    const names = called(script);
+    const missing = [...names].filter((name) => name.startsWith('lib_') && !libraryProvides(name)).sort();
+    expect(missing).toEqual([]);
+    const dangling = [...names].filter((name) => !(name in script.functions) && !libraryProvides(name)).sort();
+    expect(dangling).toEqual([]);
+    expect(Object.keys(script.entries).sort()).toEqual(['preparation', 'second']);
     expect(Object.keys(script.functions).length).toBeGreaterThan(60);
   });
 

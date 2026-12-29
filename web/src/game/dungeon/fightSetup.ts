@@ -47,6 +47,7 @@ const RESULT = 0x82ca;
 const RESULT_BYTES = 9;
 const RESULT_BOARD_PENDING = 0xff;
 const RESULT_QUICK = 5;
+const RESULT_BOARD = 2;
 const FILE_NAME = 0x4cf4;
 const FILE_NAME_LIMIT = 80;
 const MISSING_ALLOCATION_TEXT = 0x4cc6;
@@ -180,3 +181,8 @@ export function fightSetup(env: SetupEnvironment, group: number, positions: numb
 
 export const SETUP_ENTRY = { segment: 0x12ae, offset: 8 } as const;
 export const SETUP_BOARD_CALL = 0x12f34;
+
+export function finishBoardSetup(env: Pick<SetupEnvironment, 'write'>): number {
+  env.write(RESULT, 1, RESULT_BOARD);
+  return RESULT;
+}

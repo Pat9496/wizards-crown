@@ -1,6 +1,6 @@
 import type { DosFiles } from './dosFiles.ts';
 import type { Event } from '../../dungeonMachine.ts';
-import { ENGINE_LIBRARY, heapFree } from './library.ts';
+import { ENGINE_LIBRARY, PAIR_LIBRARY, heapFree } from './library.ts';
 import { SIGHT_LIBRARY } from './sight.ts';
 import { emitText, ScriptError, type Environment } from './screens.ts';
 import { LIBRARY_NAMES, type CallFrame, type Expr, type Script, type ScriptFunction, type Stmt } from './script.ts';
@@ -52,6 +52,7 @@ export class Runner implements Environment {
 
   private steps = 0;
   halted = false;
+  second = 0;
   readonly calls = new Map<string, number>();
 
   constructor(
@@ -262,6 +263,7 @@ export class Runner implements Environment {
           }
           if (libraryProvides(s.fn)) this.calls.set(s.fn, (this.calls.get(s.fn) ?? 0) + 1);
           temps[s.t] = libraryProvides(s.fn) ? this.library(s.fn, values) : this.callee(s.fn, values, frame, s.frame);
+          if (s.t2 !== undefined) temps[s.t2] = this.second;
           if (this.halted) return { h: true };
           break;
         }
@@ -307,6 +309,7 @@ export class Runner implements Environment {
           this.halted = true;
           return { h: true };
         case 'ret':
+          if (s.v2) this.second = this.evaluate(s.v2, frame);
           return { r: s.v ? this.evaluate(s.v, frame) : 0 };
       }
     }
@@ -401,7 +404,11 @@ export class Runner implements Environment {
       return 0;
     }
     const provided = ENGINE_LIBRARY[name];
-    if (provided) return provided(this, a);
+    if (provided) {
+      const value = provided(this, a);
+      if (PAIR_LIBRARY.has(name)) this.second = this.host.dos?.secondary ?? 0;
+      return value;
+    }
     const sight = SIGHT_LIBRARY[name];
     if (sight) return sight(this, a);
     throw new ScriptError(`Unknown library function ${name}`);

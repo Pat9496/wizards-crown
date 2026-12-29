@@ -585,6 +585,8 @@ function copyBytes(ds: DataSegment, segment: number, from: number, to: number, c
   return 0;
 }
 
+export const PAIR_LIBRARY: ReadonlySet<string> = new Set(['lib_01423']);
+
 export const ENGINE_LIBRARY: Record<string, (env: Environment, args: readonly number[]) => number> = {
   lib_00790: (ds) => removeObject(ds),
   lib_009d5: (ds) => stepCursor(ds),

@@ -25,13 +25,17 @@ export interface Host {
   randomItem?: (() => void) | undefined;
   stepLimit?: number | undefined;
   dos?: DosFiles | undefined;
+  checkpoint?: (() => unknown) | undefined;
+  restore?: ((token: unknown) => void) | undefined;
 }
+
+export class NeedKeys extends Error {}
 
 export { ScriptError };
 
-type Flow = { r: number } | { c: number } | { h: true } | undefined;
+export type Flow = { r: number } | { c: number } | { h: true } | undefined;
 
-interface Frame {
+export interface Frame {
   args: readonly number[];
   temps: number[];
   vars: number[];
@@ -50,14 +54,14 @@ export class Runner implements Environment {
     return this.host.dos;
   }
 
-  private steps = 0;
+  protected steps = 0;
   halted = false;
   second = 0;
   readonly calls = new Map<string, number>();
 
   constructor(
-    private readonly script: Script,
-    private readonly host: Host,
+    protected readonly script: Script,
+    protected readonly host: Host,
   ) {}
 
   emit(event: Event): void {
@@ -94,6 +98,10 @@ export class Runner implements Environment {
   }
 
   run(label: string, args: readonly number[], entry?: number, bp?: number, ret?: readonly [number, number]): number {
+    return this.callFunction(this.prepare(label, args, entry, bp, ret), args, entry);
+  }
+
+  protected prepare(label: string, args: readonly number[], entry?: number, bp?: number, ret?: readonly [number, number]): string {
     const name = this.script.entries[label];
     if (name === undefined) throw new ScriptError(`Unknown routine ${label}`);
     const fn = this.script.functions[name];
@@ -104,7 +112,7 @@ export class Runner implements Environment {
       if (fn.far) this.writeStack(entry + 2, 2, ret?.[1] ?? 0);
       if (bp !== undefined && fn.bp !== undefined) this.writeStack(entry - 2, 2, bp);
     }
-    return this.callFunction(name, args, entry);
+    return name;
   }
 
   private stackAt(offset: number): number {
@@ -112,18 +120,18 @@ export class Runner implements Environment {
     return this.host.stackBase + (offset & MASK);
   }
 
-  private readStack(offset: number, width: 1 | 2): number {
+  protected readStack(offset: number, width: 1 | 2): number {
     const memory = this.host.memory;
     const low = memory[this.stackAt(offset)];
     return width === 1 ? low : low | (memory[this.stackAt(offset + 1)] << 8);
   }
 
-  private writeStack(offset: number, width: 1 | 2, value: number): void {
+  protected writeStack(offset: number, width: 1 | 2, value: number): void {
     this.host.memory[this.stackAt(offset)] = value & 0xff;
     if (width === 2) this.host.memory[this.stackAt(offset + 1)] = (value >> 8) & 0xff;
   }
 
-  private enter(fn: ScriptFunction, args: readonly number[], entry: number | undefined, caller: number | undefined): number[] {
+  protected enter(fn: ScriptFunction, args: readonly number[], entry: number | undefined, caller: number | undefined): number[] {
     const filled = [...args];
     if (entry === undefined || this.host.stackBase === undefined) return filled;
     const returnSize = fn.far ? 4 : 2;
@@ -136,6 +144,16 @@ export class Runner implements Environment {
   }
 
   private callee(name: string, args: readonly number[], frame: Frame, at: CallFrame | undefined): number {
+    const call = this.enterCallee(name, args, frame, at);
+    return this.callFunction(name, call.args, call.entry);
+  }
+
+  protected enterCallee(
+    name: string,
+    args: readonly number[],
+    frame: Frame,
+    at: CallFrame | undefined,
+  ): { args: number[]; entry: number | undefined } {
     const fn = this.script.functions[name];
     if (!fn) throw new ScriptError(`Unknown function ${name}`);
     const entry = frame.entry !== undefined && at ? (frame.entry - at.depth) & MASK : undefined;
@@ -145,19 +163,23 @@ export class Runner implements Environment {
       this.writeStack(entry, 2, at.ret);
       if (fn.far) this.writeStack(entry + 2, 2, at.seg);
     }
-    return this.callFunction(name, this.enter(fn, args, entry, frame.bp), entry);
+    return { args: this.enter(fn, args, entry, frame.bp), entry };
   }
 
   private callFunction(name: string, args: readonly number[], entry?: number): number {
-    const fn = this.script.functions[name];
-    if (!fn) throw new ScriptError(`Unknown function ${name}`);
-    const bp = entry !== undefined && fn.bp !== undefined ? (entry - fn.bp) & MASK : undefined;
-    const frame: Frame = { args, temps: [], vars: [], entry, bp };
+    const { fn, frame } = this.openFrame(name, args, entry);
     const flow = this.block(fn.body, frame);
     return flow !== undefined && 'r' in flow ? flow.r : 0;
   }
 
-  private evaluate(e: Expr, frame: Frame): number {
+  protected openFrame(name: string, args: readonly number[], entry?: number): { fn: ScriptFunction; frame: Frame } {
+    const fn = this.script.functions[name];
+    if (!fn) throw new ScriptError(`Unknown function ${name}`);
+    const bp = entry !== undefined && fn.bp !== undefined ? (entry - fn.bp) & MASK : undefined;
+    return { fn, frame: { args, temps: [], vars: [], entry, bp } };
+  }
+
+  protected evaluate(e: Expr, frame: Frame): number {
     const { args, temps } = frame;
     switch (e.k) {
       case 'n':
@@ -316,7 +338,7 @@ export class Runner implements Environment {
     return undefined;
   }
 
-  private library(name: string, a: readonly number[]): number {
+  protected library(name: string, a: readonly number[]): number {
     const host = this.host;
     switch (name) {
       case 'message':

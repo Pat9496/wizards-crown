@@ -734,6 +734,7 @@ describe('square routine library against the DOS program', () => {
     compareResult: boolean,
     compareScreen: boolean,
     prepare: (m: DungeonMachine, n: () => number) => void,
+    screenRead = false,
   ): { mismatches: string[]; faults: number; compared: number } => {
     const mismatches: string[] = [];
     let faults = 0;
@@ -765,7 +766,12 @@ describe('square routine library against the DOS program', () => {
       let actual = 0;
       let threw = false;
       try {
-        actual = run(view(copy), regs, given);
+        const segment = view(copy);
+        actual = run(
+          screenRead ? { ...segment, peek: (at, offset) => copy[((at << 4) + (offset & 0xffff)) & 0xfffff] } : segment,
+          regs,
+          given,
+        );
       } catch (error) {
         if (!(error instanceof ScriptError)) throw error;
         threw = true;
@@ -883,6 +889,73 @@ describe('square routine library against the DOS program', () => {
       column: [true, true],
     });
   }, 600_000);
+
+  it('scrolls and shifts the screen like the program, screen memory included', () => {
+    if (!dos) return;
+    const sight = (name: string): ((ds: DataSegment, args: readonly number[]) => number) => SIGHT_LIBRARY[name];
+    const sizes = (m: DungeonMachine, n: () => number): void => {
+      const ds = view(m.cpu.memory);
+      const wide = n() % 200 === 0;
+      ds.write(0x7b62, 2, wide ? n() & 0xffff : n() % 24);
+    };
+    const results = {
+      scrollDown: checkRegisters(
+        'scroll down',
+        0x540,
+        true,
+        () => ({}),
+        () => [],
+        (ds) => sight('lib_00540')(ds, []),
+        true,
+        true,
+        sizes,
+        true,
+      ),
+      scrollUp: checkRegisters(
+        'scroll up',
+        0x570,
+        true,
+        () => ({}),
+        () => [],
+        (ds) => sight('lib_00570')(ds, []),
+        true,
+        true,
+        sizes,
+        true,
+      ),
+      shiftDown: checkRegisters(
+        'shift down',
+        0x507,
+        true,
+        () => ({}),
+        () => [],
+        (ds) => sight('lib_00507')(ds, []),
+        true,
+        true,
+        sizes,
+        true,
+      ),
+      shiftUp: checkRegisters(
+        'shift up',
+        0x524,
+        true,
+        () => ({}),
+        () => [],
+        (ds) => sight('lib_00524')(ds, []),
+        true,
+        true,
+        sizes,
+        true,
+      ),
+    };
+    for (const [name, result] of Object.entries(results)) expect({ name, mismatches: result.mismatches }).toEqual({ name, mismatches: [] });
+    console.log(
+      `screen helper trials ${TRIALS}: ${Object.entries(results)
+        .map(([name, r]) => `${name} compared ${r.compared} faults ${r.faults}`)
+        .join(', ')}`,
+    );
+    for (const result of Object.values(results)) expect(result.compared).toBeGreaterThan(TRIALS / 2);
+  }, 1_800_000);
 
   it('lists what can be seen from a square like the program', () => {
     if (!dos) return;

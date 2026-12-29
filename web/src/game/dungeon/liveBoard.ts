@@ -1,8 +1,8 @@
 import type { Cpu } from '../cpu86.ts';
 import { DATA_SEGMENT, HOOK_ADDRESSES, type Event } from '../dungeonMachine.ts';
-import { FIGHT_LOOP, runBoardLoop, type BoardLoopScripts } from './boardFight.ts';
+import { FIGHT_LOOP, startBoardLoop, type BoardLoopRun, type BoardLoopScripts } from './boardFight.ts';
 import { type Draw, type Draws, type LiveHost } from './routines/live.ts';
-import type { Host } from './routines/runner.ts';
+import { NeedKeys, type Host } from './routines/runner.ts';
 import { ScriptError } from './routines/screens.ts';
 
 const CODE_SEGMENT = 1;
@@ -32,11 +32,15 @@ export interface BoardSetup {
 interface Waiting {
   stack: number;
   entry: Uint8Array;
-  draws: Draw[];
+  image: Uint8Array;
+  run: BoardLoopRun;
+  events: Event[];
   emitted: number;
+  produced: Draw[];
+  used: number[];
+  keys: readonly number[];
+  taken: number;
 }
-
-class NeedKeys extends Error {}
 
 export class LiveBoard {
   enabled = true;
@@ -84,53 +88,50 @@ export class LiveBoard {
     for (let k = 0; k < VIDEO_BYTES; k++) if (live[VIDEO_BASE + k] !== from[VIDEO_BASE + k]) live[VIDEO_BASE + k] = from[VIDEO_BASE + k];
   }
 
-  private take(c: Cpu): void {
-    if (!this.enabled) {
-      this.decline(c, 'switched off', this.waiting?.draws ?? []);
-      return;
-    }
-    const stack = c.r[SP];
-    const entry = (stack - RETURN_BYTES) & WORD;
-    const stored = this.waiting;
-    const waiting = stored && stored.stack === stack ? stored : undefined;
-    const start = waiting ? waiting.entry : c.memory.slice();
-    const cached = waiting ? waiting.draws : [];
-    const produced: Draw[] = [];
-    const fresh: Draw[] = [];
-    const keys = this.loop.pendingKeys();
-    const used: number[] = [];
-    let taken = 0;
+  private begin(c: Cpu, stack: number, entry: number): Waiting {
+    const start = c.memory.slice();
     const image = start.slice();
-    const events: Event[] = [];
+    const state: Waiting = {
+      stack,
+      entry: start,
+      image,
+      run: undefined as unknown as BoardLoopRun,
+      events: [],
+      emitted: 0,
+      produced: [],
+      used: [],
+      keys: [],
+      taken: 0,
+    };
+    const limit = () => this.stepLimit;
     const host: Host = {
       memory: image,
       base: DATA_SEGMENT * 16,
       stackBase: c.s[STACK_SEGMENT] * 16,
-      stepLimit: this.stepLimit,
-      events,
+      get stepLimit() {
+        return limit();
+      },
+      events: state.events,
       random: (most) => {
-        const index = produced.length;
-        const reused = index < cached.length && cached[index].most === most;
-        const value = reused ? cached[index].value : this.draws.fresh(most);
-        if (!reused) fresh.push({ most, value });
-        produced.push({ most, value });
+        const value = this.draws.fresh(most);
+        state.produced.push({ most, value });
         return value;
       },
       ask: () => {
         for (;;) {
-          if (taken >= keys.length) throw new NeedKeys();
-          const key = keys[taken++];
+          if (state.taken >= state.keys.length) throw new NeedKeys();
+          const key = state.keys[state.taken++];
           const folded = key | CASE_BIT;
           if (folded === KEY_YES || folded === KEY_NO) {
-            used.push(key);
+            state.used.push(key);
             return folded === KEY_YES;
           }
         }
       },
       key: () => {
-        if (taken >= keys.length) throw new NeedKeys();
-        const key = keys[taken++];
-        used.push(key);
+        if (state.taken >= state.keys.length) throw new NeedKeys();
+        const key = state.keys[state.taken++];
+        state.used.push(key);
         return key;
       },
       paint: (offset, value) => {
@@ -139,37 +140,61 @@ export class LiveBoard {
       randomItem: () => {
         throw new ScriptError('A random item is left to the host');
       },
+      checkpoint: () => [state.taken, state.used.length],
+      restore: (token) => {
+        const [taken, used] = token as [number, number];
+        state.taken = taken;
+        state.used.length = used;
+      },
     };
-    let value: number;
-    let halted: boolean;
+    state.run = startBoardLoop(this.scripts, host, entry, c.r[BP], [c.ip, c.s[CODE_SEGMENT]]);
+    return state;
+  }
+
+  private take(c: Cpu): void {
+    if (!this.enabled) {
+      this.decline(c, 'switched off', this.waiting?.produced ?? []);
+      return;
+    }
+    const stack = c.r[SP];
+    const entry = (stack - RETURN_BYTES) & WORD;
+    const stored = this.waiting;
+    const resumed = stored && stored.stack === stack;
+    const state = resumed ? stored : this.begin(c, stack, entry);
+    state.keys = this.loop.pendingKeys();
+    let step: IteratorResult<void, number>;
     try {
-      ({ value, halted } = runBoardLoop(this.scripts, host, entry, c.r[BP], [c.ip, c.s[CODE_SEGMENT]]));
+      step = state.run.steps.next();
     } catch (error) {
-      if (error instanceof NeedKeys) {
-        if (!waiting) this.engaged++;
-        this.loop.machine.events.push(...events.slice(waiting?.emitted ?? 0));
-        this.copyVideo(c.memory, image);
-        this.waiting = { stack, entry: start, draws: produced, emitted: events.length };
-        c.retryInstruction();
-        return;
-      }
-      this.decline(c, error instanceof ScriptError ? 'script error' : 'engine error', [...cached, ...fresh]);
+      this.waiting = state;
+      this.decline(c, error instanceof ScriptError ? 'script error' : 'engine error', state.produced);
       return;
     }
-    if (halted) {
-      this.decline(c, 'ends the game', [...cached, ...fresh]);
+    if (!step.done) {
+      if (!resumed) this.engaged++;
+      this.loop.machine.events.push(...state.events.slice(state.emitted));
+      this.copyVideo(c.memory, state.image);
+      state.emitted = state.events.length;
+      this.waiting = state;
+      c.retryInstruction();
       return;
     }
-    if (!waiting) this.engaged++;
+    if (state.run.runner.halted) {
+      this.waiting = state;
+      this.decline(c, 'ends the game', state.produced);
+      return;
+    }
+    if (!resumed) this.engaged++;
     this.waiting = undefined;
     this.ran++;
     const live = c.memory;
+    const image = state.image;
     const dead = [c.physical(c.s[STACK_SEGMENT], 0), c.physical(c.s[STACK_SEGMENT], stack)];
     const floor = Math.max(dead[0], DATA_SEGMENT * 16 + STACK_FLOOR);
     for (let k = 0; k < MEMORY_BYTES; k++) if (image[k] !== live[k] && (k < floor || k >= dead[1])) live[k] = image[k];
-    this.loop.machine.events.push(...events.slice(waiting?.emitted ?? 0));
-    this.loop.consumeKeys(taken, used);
-    if (this.record) for (const draw of produced) this.record(draw.most, draw.value);
-    c.r[0] = value & WORD;
+    this.loop.machine.events.push(...state.events.slice(state.emitted));
+    this.loop.consumeKeys(state.taken, state.used);
+    if (this.record) for (const draw of state.produced) this.record(draw.most, draw.value);
+    c.r[0] = step.value & WORD;
   }
 }

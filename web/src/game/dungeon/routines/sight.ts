@@ -479,6 +479,85 @@ function copyOut(ds: DataSegment, segment: number, to: number, from: number, cou
   return 0;
 }
 
+const BANK = 0x2000;
+const SCROLL_SIZE = 0x7b62;
+const SCROLL_LAST = 0x18fe;
+const SCROLL_ROWS = 0x50;
+const ROW_BYTES = 0x50;
+const ROW_WORDS = 0x28;
+const SCREEN_WORDS = 0x0c80;
+const SCROLL_UNIT = 0x140;
+const SHIFT_BITS = 16;
+
+function screenWord(ds: DataSegment, at: number): number {
+  const low = ds.peek?.(VIDEO_SEGMENT, at & WORD);
+  const high = ds.peek?.(VIDEO_SEGMENT, (at + 1) & WORD);
+  if (low === undefined || high === undefined) throw new ScriptError('The screen memory is left to the program');
+  return low | (high << 8);
+}
+
+function copyScreenWords(ds: DataSegment, from: number, to: number, count: number, backwards: boolean): void {
+  const paint = ds.paint;
+  if (!paint) throw new ScriptError('The screen memory is left to the program');
+  const step = backwards ? -2 : 2;
+  let source = from & WORD;
+  let target = to & WORD;
+  for (let left = count & WORD; left > 0; left--) {
+    const value = screenWord(ds, source);
+    paint(target, value & BYTE);
+    paint((target + 1) & WORD, (value >> 8) & BYTE);
+    source = (source + step) & WORD;
+    target = (target + step) & WORD;
+  }
+}
+
+function copyScreenBanks(ds: DataSegment, from: number, to: number, count: number, backwards: boolean): number {
+  copyScreenWords(ds, from, to, count, backwards);
+  copyScreenWords(ds, from + BANK, to + BANK, count, backwards);
+  return VIDEO_SEGMENT;
+}
+
+function scrollUnits(ds: DataSegment): number {
+  const count = word(ds, SCROLL_SIZE) & BYTE;
+  return count >= SHIFT_BITS ? 0 : (SCROLL_UNIT << count) & WORD;
+}
+
+function scrollScreenDown(ds: DataSegment): number {
+  const shifted = (word(ds, SCROLL_SIZE) << 2) & WORD;
+  const words = (ROW_WORDS - (shifted >> 1)) & WORD;
+  let target = SCROLL_LAST;
+  let source = (target - shifted) & WORD;
+  for (let row = 0; row < SCROLL_ROWS; row++) {
+    copyScreenBanks(ds, source, target, words, true);
+    target = (target - ROW_BYTES) & WORD;
+    source = (source - ROW_BYTES) & WORD;
+  }
+  return VIDEO_SEGMENT;
+}
+
+function scrollScreenUp(ds: DataSegment): number {
+  const shifted = (word(ds, SCROLL_SIZE) << 2) & WORD;
+  const words = (ROW_WORDS - (shifted >> 1)) & WORD;
+  let target = 0;
+  let source = shifted;
+  for (let row = 0; row < SCROLL_ROWS; row++) {
+    copyScreenBanks(ds, source, target, words, false);
+    target = (target + ROW_BYTES) & WORD;
+    source = (source + ROW_BYTES) & WORD;
+  }
+  return VIDEO_SEGMENT;
+}
+
+function shiftScreenDown(ds: DataSegment): number {
+  const units = scrollUnits(ds);
+  return copyScreenBanks(ds, (SCROLL_LAST - units) & WORD, SCROLL_LAST, (SCREEN_WORDS - (units >> 1)) & WORD, true);
+}
+
+function shiftScreenUp(ds: DataSegment): number {
+  const units = scrollUnits(ds);
+  return copyScreenBanks(ds, units, 0, (SCREEN_WORDS - (units >> 1)) & WORD, false);
+}
+
 export const SIGHT_LIBRARY: Record<string, (ds: DataSegment, args: readonly number[]) => number> = {
   lib_00f0d: listSeen,
   lib_00c55: (ds) => {
@@ -490,8 +569,9 @@ export const SIGHT_LIBRARY: Record<string, (ds: DataSegment, args: readonly numb
   lib_011f0: (ds) => clearOccupants(ds),
   lib_01540: (ds, args) => copyOut(ds, args[0], args[1], args[2], args[3]),
   lib_01575: () => 0,
-  lib_00540: () => 0,
-  lib_00570: () => 0,
-  lib_00596: () => 0,
+  lib_00507: shiftScreenDown,
+  lib_00524: shiftScreenUp,
+  lib_00540: scrollScreenDown,
+  lib_00570: scrollScreenUp,
   lib_006ef: (ds, args) => drawColumn(ds, args[0] ?? 0),
 };

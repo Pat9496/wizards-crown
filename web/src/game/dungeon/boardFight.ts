@@ -1,6 +1,7 @@
 import { extractFunctions, type FunctionTarget } from './routines/extract.ts';
 import { ENGINE_LIBRARY } from './routines/library.ts';
 import { Runner, type Host } from './routines/runner.ts';
+import { ResumableRunner } from './routines/resumable.ts';
 import { SIGHT_LIBRARY } from './routines/sight.ts';
 import type { Script, Stmt } from './routines/script.ts';
 
@@ -190,6 +191,22 @@ export function liftBoardLoop(
 ): BoardLoopScripts {
   const { script, failures } = extractFunctions(exe, records, header, dungeon, { loop: FIGHT_LOOP });
   return { script, failures };
+}
+
+export interface BoardLoopRun {
+  runner: ResumableRunner;
+  steps: Generator<void, number, void>;
+}
+
+export function startBoardLoop(
+  scripts: BoardLoopScripts,
+  host: Host,
+  entry: number,
+  bp: number,
+  ret: readonly [number, number],
+): BoardLoopRun {
+  const runner = new ResumableRunner(scripts.script, host);
+  return { runner, steps: runner.start('loop', [], entry, bp, ret) };
 }
 
 export function runBoardLoop(scripts: BoardLoopScripts, host: Host, entry: number, bp: number, ret: readonly [number, number]): BoardRun {

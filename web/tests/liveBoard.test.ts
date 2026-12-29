@@ -233,21 +233,12 @@ describe.skipIf(!findImages().dos)('the engine board fight inside the live dunge
     return { loop, draws: log, live, plan: p, size, exit };
   };
 
-  const staleScreens = new WeakSet<Side>();
-  const staleSizes: number[] = [];
-
   const diff = (a: Side, b: Side, settled: boolean, withoutEvents = false): string | undefined => {
     const ca = a.loop.machine.cpu;
     const cb = b.loop.machine.cpu;
-    if (!staleScreens.has(b)) {
-      let wrong = 0;
-      for (let k = 0; k < SEGMENT_SIZE; k++) if (ca.memory[VIDEO_BASE + k] !== cb.memory[VIDEO_BASE + k]) wrong++;
-      if (wrong > 0) {
-        if (!settled) return `screen differs in ${wrong} bytes while the fight waits for a key`;
-        staleScreens.add(b);
-        staleSizes.push(wrong);
-      }
-    }
+    let wrong = 0;
+    for (let k = 0; k < SEGMENT_SIZE; k++) if (ca.memory[VIDEO_BASE + k] !== cb.memory[VIDEO_BASE + k]) wrong++;
+    if (wrong > 0) return `screen differs in ${wrong} bytes${settled ? '' : ' while the fight waits for a key'}`;
     const events = (side: Side): string => JSON.stringify(side.loop.machine.events.filter((_, k) => !side.loop.waitLog!.includes(k)));
     if (!withoutEvents && events(a) !== events(b)) return 'events differ';
     if (JSON.stringify(a.draws) !== JSON.stringify(b.draws)) return `draws differ (${a.draws.length} against ${b.draws.length})`;
@@ -435,7 +426,7 @@ describe.skipIf(!findImages().dos)('the engine board fight inside the live dunge
       }
     }
     console.log(
-      `live board fights: ${CASES} cases, ${tally.steps} keys, ${tally.compared} compared after the key, ${tally.waiting} compared while waiting for a key, ${tally.engaged} fights taken by the engine, ${tally.ran} played to the end, parties ${[...tally.parties].sort().join(',')}, dungeons ${[...tally.letters].sort((a, b) => a - b).join(',')}, outcomes ${JSON.stringify([...tally.outcomes])}, loss flags ${JSON.stringify([...tally.flags])}, ${tally.draws} draws, declined ${JSON.stringify(tally.declined)}, ${staleSizes.length} fights ending with a different screen (bytes ${JSON.stringify(staleSizes)}), ${[
+      `live board fights: ${CASES} cases, ${tally.steps} keys, ${tally.compared} compared after the key, ${tally.waiting} compared while waiting for a key, ${tally.engaged} fights taken by the engine, ${tally.ran} played to the end, parties ${[...tally.parties].sort().join(',')}, dungeons ${[...tally.letters].sort((a, b) => a - b).join(',')}, outcomes ${JSON.stringify([...tally.outcomes])}, loss flags ${JSON.stringify([...tally.flags])}, ${tally.draws} draws, declined ${JSON.stringify(tally.declined)}, ${[
         ...tally.buckets,
       ]
         .sort()

@@ -96,6 +96,10 @@ export class ResumableRunner extends Runner {
         case 'sstore':
           this.writeStack(this.evaluate(s.at, frame), s.w, this.evaluate(s.v, frame));
           break;
+        case 'spill':
+          if (frame.entry !== undefined && this.host.stackBase !== undefined)
+            this.writeStack(frame.entry + s.rel, s.w, this.evaluate(s.v, frame));
+          break;
         case 'call': {
           const values = s.args.map((a) => this.evaluate(a, frame));
           if (s.cont) {
@@ -115,7 +119,7 @@ export class ResumableRunner extends Runner {
           const provided = libraryProvides(s.fn);
           if (provided) {
             this.calls.set(s.fn, (this.calls.get(s.fn) ?? 0) + 1);
-            this.pushToProvided(values, frame, s.frame);
+            this.pushToProvided(values, frame, s.frame, s.fn);
           }
           temps[s.t] = provided ? yield* this.awaiting(s.fn, values) : yield* this.calling(s.fn, values, frame, s.frame);
           if (s.t2 !== undefined) temps[s.t2] = this.second;
@@ -128,7 +132,7 @@ export class ResumableRunner extends Runner {
           const physical = ((this.read(at + 2, 2) << 4) + this.read(at, 2)) & 0xfffff;
           const name = s.targets[physical];
           if (name === undefined) throw new ScriptError(`Indirect call to 0x${physical.toString(16)}`);
-          if (libraryProvides(name)) this.pushToProvided(values, frame, s.frame);
+          if (libraryProvides(name)) this.pushToProvided(values, frame, s.frame, name);
           temps[s.t] = libraryProvides(name) ? yield* this.awaiting(name, values) : yield* this.calling(name, values, frame, s.frame);
           if (this.halted) return { h: true };
           break;

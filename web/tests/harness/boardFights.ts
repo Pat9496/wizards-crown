@@ -121,6 +121,7 @@ export interface FightContext {
   start: NonNullable<ReturnType<typeof loadGameData>['startParty']['dos']>;
   exe: Uint8Array;
   places?: (letter: number) => [number, number][];
+  keys?: number;
 }
 
 export interface Instrumentation {
@@ -371,7 +372,7 @@ export function playFight(ctx: FightContext, seed: number, natural = false, inst
       seen = loop.machine.events.length;
       if (last.includes('flee')) visits.asked = (visits.asked ?? 0) + 1;
     };
-    for (let k = 0; k < NATURAL_KEYS && !sample?.exit; k++) {
+    for (let k = 0; k < (ctx.keys ?? NATURAL_KEYS) && !sample?.exit; k++) {
       try {
         if (browse > 0) {
           browse--;

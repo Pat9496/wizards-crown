@@ -586,6 +586,13 @@ class Lifter {
       const slot = this.frameSlot(o);
       const old = st.locals.get(slot.key);
       st.locals.set(slot.key, o.wide ? value : arith('or', old ? arith('and', old, num(0xff00)) : num(0), arith('and', value, num(0xff))));
+      if (this.bpOffset !== undefined)
+        this.emit(out, {
+          k: 'spill',
+          w: o.wide ? 2 : 1,
+          rel: slot.key - this.bpOffset,
+          v: o.wide ? value : arith('and', value, num(0xff)),
+        });
       return;
     }
     this.emit(out, { k: 'store', w: o.wide ? 2 : 1, at: this.address(st, o), v: o.wide ? value : arith('and', value, num(0xff)) });
@@ -901,6 +908,12 @@ class Lifter {
         this.emit(out, { k: 'sstore', w: 2, at: below(this.bpOffset - 4), v: ip });
         this.emit(out, { k: 'sstore', w: 2, at: below(-2), v: cs });
         this.emit(out, { k: 'sstore', w: 2, at: below(-4), v: ip });
+      } else {
+        const ip = num(at + decode(this.context.memory, at).length - this.segmentBase);
+        const cs = num(this.segmentBase >> 4);
+        this.emit(out, { k: 'spill', w: 2, rel: -4, v: ip });
+        this.emit(out, { k: 'spill', w: 2, rel: -this.bpOffset - 2, v: cs });
+        this.emit(out, { k: 'spill', w: 2, rel: -this.bpOffset - 4, v: ip });
       }
       return;
     }

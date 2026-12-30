@@ -6,6 +6,7 @@ export interface Environment extends DataSegment {
   emit(event: Event): void;
   key(): number;
   readonly dos?: DosFiles | undefined;
+  staleWord?(below: number): number | undefined;
 }
 
 export class ScriptError extends Error {}
@@ -47,6 +48,7 @@ const FILE_NAME_B = 0x5768;
 const FILE_NAME_C = 0x575e;
 const FILE_LETTER = 0x63;
 const STALE_WINDOW_ARGUMENT = 0x04c8;
+const LEADER_LOCALS = 6;
 
 const LIST_HEADING = 0x1429;
 const LIST_SUBHEADING = 0x1441;
@@ -202,13 +204,14 @@ export function chooseMember(env: Environment, who: number, text: number, wanted
 }
 
 export function chooseLeader(env: Environment): number {
-  clearWindow(env, STALE_WINDOW_ARGUMENT);
+  const stale = env.staleWord?.(LEADER_LOCALS) ?? STALE_WINDOW_ARGUMENT;
+  clearWindow(env, stale);
   listParty(env, PARTY_SIZE, 1);
   let chosen: number;
   do chosen = chooseMember(env, PARTY_SIZE, CHOOSE_DEFAULT, 1);
   while (chosen === WORD);
   env.write(SELECTED, 1, chosen & BYTE);
-  clearWindow(env, STALE_WINDOW_ARGUMENT);
+  clearWindow(env, stale);
   emitText(env, LEADER_PROMPT);
   let key: number;
   do key = env.key() & BYTE;

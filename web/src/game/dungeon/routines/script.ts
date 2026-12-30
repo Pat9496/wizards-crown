@@ -27,6 +27,7 @@ export type Stmt =
   | { k: 'store'; w: 1 | 2; at: Expr; v: Expr }
   | { k: 'sload'; t: number; w: 1 | 2; at: Expr }
   | { k: 'sstore'; w: 1 | 2; at: Expr; v: Expr }
+  | { k: 'spill'; w: 1 | 2; rel: number; v: Expr }
   | { k: 'call'; t: number; t2?: number; fn: string; args: Expr[]; frame?: CallFrame; cont?: true }
   | { k: 'calltable'; t: number; at: Expr; targets: Record<string, string>; args: Expr[]; frame?: CallFrame }
   | { k: 'if'; c: Expr; yes: Stmt[]; no: Stmt[] }

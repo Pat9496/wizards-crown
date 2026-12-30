@@ -49,6 +49,10 @@ export function libraryProvides(name: string): boolean {
   return name === ALLOCATOR || (LIBRARY_NAMES as readonly string[]).includes(name) || name in ENGINE_LIBRARY || name in SIGHT_LIBRARY;
 }
 
+const FRAME_HELPER_WORDS: Record<string, { bytes: number; ip: number; segment: number }> = {
+  lib_01c30: { bytes: 2, ip: 0x04c8, segment: 0x0177 },
+};
+
 export class Runner implements Environment {
   get dos(): DosFiles | undefined {
     return this.host.dos;
@@ -58,6 +62,7 @@ export class Runner implements Environment {
   halted = false;
   second = 0;
   readonly calls = new Map<string, number>();
+  private providedEntry: number | undefined;
 
   constructor(
     protected readonly script: Script,
@@ -143,15 +148,28 @@ export class Runner implements Environment {
     return filled;
   }
 
-  protected pushToProvided(args: readonly number[], frame: Frame, at: CallFrame | undefined): void {
+  staleWord(below: number): number | undefined {
+    if (this.providedEntry === undefined || this.host.stackBase === undefined) return undefined;
+    return this.readStack(this.providedEntry - below, 2);
+  }
+
+  protected pushToProvided(args: readonly number[], frame: Frame, at: CallFrame | undefined, name?: string): void {
+    this.providedEntry = undefined;
     if (!at || frame.entry === undefined || this.host.stackBase === undefined) return;
     const entry = (frame.entry - at.depth) & MASK;
+    this.providedEntry = entry;
     const returnSize = at.far ? 4 : 2;
     args.forEach((value, k) => this.writeStack(entry + returnSize + 2 * k, 2, value));
     if (!at.hooked) {
       this.writeStack(entry, 2, at.ret);
       if (at.far) this.writeStack(entry + 2, 2, at.seg);
     } else if (at.pushedSeg) this.writeStack(entry + 2, 2, at.seg);
+    const helper = name === undefined ? undefined : FRAME_HELPER_WORDS[name];
+    if (helper) {
+      this.writeStack(entry - 4, 2, helper.ip);
+      this.writeStack(entry - helper.bytes - 4, 2, helper.segment);
+      this.writeStack(entry - helper.bytes - 6, 2, helper.ip);
+    }
   }
 
   private callee(name: string, args: readonly number[], frame: Frame, at: CallFrame | undefined): number {
@@ -285,6 +303,10 @@ export class Runner implements Environment {
         case 'sstore':
           this.writeStack(this.evaluate(s.at, frame), s.w, this.evaluate(s.v, frame));
           break;
+        case 'spill':
+          if (frame.entry !== undefined && this.host.stackBase !== undefined)
+            this.writeStack(frame.entry + s.rel, s.w, this.evaluate(s.v, frame));
+          break;
         case 'call': {
           const values = s.args.map((a) => this.evaluate(a, frame));
           if (s.cont) {
@@ -298,7 +320,7 @@ export class Runner implements Environment {
           const provided = libraryProvides(s.fn);
           if (provided) {
             this.calls.set(s.fn, (this.calls.get(s.fn) ?? 0) + 1);
-            this.pushToProvided(values, frame, s.frame);
+            this.pushToProvided(values, frame, s.frame, s.fn);
           }
           temps[s.t] = provided ? this.library(s.fn, values) : this.callee(s.fn, values, frame, s.frame);
           if (s.t2 !== undefined) temps[s.t2] = this.second;
@@ -311,7 +333,7 @@ export class Runner implements Environment {
           const physical = ((this.read(at + 2, 2) << 4) + this.read(at, 2)) & 0xfffff;
           const name = s.targets[physical];
           if (name === undefined) throw new ScriptError(`Indirect call to 0x${physical.toString(16)}`);
-          if (libraryProvides(name)) this.pushToProvided(values, frame, s.frame);
+          if (libraryProvides(name)) this.pushToProvided(values, frame, s.frame, name);
           temps[s.t] = libraryProvides(name) ? this.library(name, values) : this.callee(name, values, frame, s.frame);
           if (this.halted) return { h: true };
           break;

@@ -9,6 +9,11 @@ const DOS_FLAGS = 0x6d0b;
 const DOS_FLAG_PENDING = 0x02;
 const SEEK_START = 0;
 const SEEK_HERE = 1;
+const NOT_FOUND = 2;
+const DOS_VERSION = 0x0a;
+const EXTENDED_ERRORS = 3;
+const ERROR_TABLE = 0x6d0c;
+const LAST_ERROR = 0x6be2;
 
 export interface DosFileSource {
   read(name: string): Uint8Array;
@@ -50,7 +55,7 @@ export class DosFiles {
     try {
       data = this.source.read(cleaned);
     } catch {
-      throw new ScriptError('A file the program opens does not exist');
+      return this.refuse(env);
     }
     const handle = this.next++;
     this.handles.set(handle, { data, position: 0 });
@@ -97,6 +102,16 @@ export class DosFiles {
     this.succeed(env);
     this.secondary = 0;
     return 0;
+  }
+
+  private refuse(env: Environment): number {
+    if ((env.read(DOS_FLAGS, 1) & DOS_FLAG_PENDING) !== 0) throw new ScriptError('The program reports a pending DOS error');
+    if (env.read(DOS_VERSION, 1) >= EXTENDED_ERRORS) throw new ScriptError('The program asks DOS for the extended error');
+    env.write(DOS_ERROR, 2, NOT_FOUND);
+    const mapped = env.read(ERROR_TABLE + NOT_FOUND, 1);
+    env.write(LAST_ERROR, 2, mapped === 0 ? WORD : mapped);
+    this.secondary = WORD;
+    return WORD;
   }
 
   private succeed(env: Environment): void {

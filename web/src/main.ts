@@ -32,7 +32,7 @@ async function open(images: GameImages, remember: boolean): Promise<void> {
   showTitle(images, bundled, kept ? '' : 'The browser would not keep the files, so they will be asked for again next time.');
 }
 
-function play(images: GameImages, bundled: GameImages | undefined, mode: StartMode): void {
+function play(images: GameImages, bundled: GameImages | undefined, mode: StartMode, imported?: string): void {
   window.onkeydown = null;
   const onChange = () => {
     clearImages().catch(() => undefined);
@@ -40,10 +40,10 @@ function play(images: GameImages, bundled: GameImages | undefined, mode: StartMo
   };
   let note = '';
   try {
-    showViewer(app, completeImages(images, bundled), onChange, mode, () => showTitle(images, bundled));
+    showViewer(app, completeImages(images, bundled), onChange, mode, () => showTitle(images, bundled), imported);
   } catch (error) {
     if (!bundled) throw error;
-    showViewer(app, bundled, onChange, mode, () => showTitle(images, bundled));
+    showViewer(app, bundled, onChange, mode, () => showTitle(images, bundled), imported);
     note = `Your files could not be used together with the bundled data (${error instanceof Error ? error.message : String(error)}), so the bundled data is used.`;
   }
   if (note) app.append(message(note));
@@ -72,8 +72,7 @@ function showTitle(images: GameImages, bundled: GameImages | undefined, note = '
     const file = fileInput.files?.[0];
     if (!file) return;
     void file.text().then((text) => {
-      localStorage.setItem(SAVE_KEY, text);
-      play(images, bundled, 'continue');
+      play(images, bundled, 'continue', text);
     });
   });
   const menu = document.createElement('div');

@@ -132,7 +132,9 @@ export function showViewer(
   onChange: () => void,
   mode: StartMode = 'viewer',
   onTitle?: () => void,
+  imported?: string,
 ): void {
+  let pendingImport = imported;
   const data = loadGameData(images);
   const looks: Record<Kind, MapTiles[]> = {
     outdoor: outdoorTileSets(images),
@@ -1472,7 +1474,9 @@ export function showViewer(
     info.textContent = 'Game saved.';
   });
   loadButton.addEventListener('click', () => {
-    const text = localStorage.getItem('wizards-crown-save');
+    const fromFile = pendingImport;
+    pendingImport = undefined;
+    const text = fromFile ?? localStorage.getItem('wizards-crown-save');
     const size = Object.values(data.startParty)[0]?.characters[0]?.record.length;
     if (!text || !size) {
       info.textContent = 'There is no saved game.';
@@ -1481,9 +1485,14 @@ export function showViewer(
     try {
       session = load(text, size);
     } catch (error) {
-      info.textContent = error instanceof Error ? error.message : 'The saved game could not be read.';
+      info.textContent = fromFile
+        ? `That file is not a saved game, so your saved game was kept (${error instanceof Error ? error.message : 'it could not be read'}).`
+        : error instanceof Error
+          ? error.message
+          : 'The saved game could not be read.';
       return;
     }
+    if (fromFile) localStorage.setItem('wizards-crown-save', fromFile);
     creatureRulesFrom =
       session.rules.creatures === 'default' || data.versions.includes(session.rules.creatures) ? session.rules.creatures : 'default';
     if (rulesAvailable.includes(session.rules.battle)) battleRulesFrom = session.rules.battle;

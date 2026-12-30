@@ -34,7 +34,7 @@ describe.skipIf(!findImages().dos)('the DOS file calls of the program against th
   const files = { read: (name: string): Uint8Array => dos!.read(name) };
 
   it('open, read, seek, device information and close leave the same bytes and results', () => {
-    const tally = { opens: 0, reads: 0, seeks: 0, devices: 0, closes: 0, bytes: 0, mismatches: [] as string[] };
+    const tally = { discards: 0, opens: 0, reads: 0, seeks: 0, devices: 0, closes: 0, bytes: 0, mismatches: [] as string[] };
     for (let trial = 1; trial <= TRIALS && tally.mismatches.length < 8; trial++) {
       const next = sequence(trial);
       const machine = loadMachine(exe!);
@@ -67,7 +67,7 @@ describe.skipIf(!findImages().dos)('the DOS file calls of the program against th
         void ax;
       };
       for (let step = 0; step < OPERATIONS; step++) {
-        const kind = handles.length === 0 ? 0 : next() % 6;
+        const kind = handles.length === 0 ? 0 : next() % 8;
         try {
           if (kind === 0) {
             const at = NAME_AREA + (next() % 0x400) * 2;
@@ -114,6 +114,16 @@ describe.skipIf(!findImages().dos)('the DOS file calls of the program against th
             if (expected !== actual) tally.mismatches.push(`trial ${trial} device: ${expected} against ${actual}`);
             tally.devices++;
             compare('device', expected, expectedBx);
+          } else if (kind === 6 || kind === 7) {
+            const at = BUFFER_AREA + (next() % 0x1000);
+            const other = BUFFER_AREA + (next() % 0x1000);
+            const expected = kind === 6 ? callFar(machine, 0, 0x1309, [at]) : callFar(machine, 0, 0x1346, [at, other]);
+            const expectedBx = machine.r[3];
+            const actual = (kind === 6 ? ENGINE_LIBRARY.lib_01309 : ENGINE_LIBRARY.lib_01346)(runner, [at, other]);
+            if (expected !== actual)
+              tally.mismatches.push(`trial ${trial} ${kind === 6 ? 'delete' : 'rename'}: ${expected} against ${actual}`);
+            tally.discards++;
+            compare('discard', expected, expectedBx);
           } else {
             const index = next() % handles.length;
             const handle = handles[index];
@@ -138,5 +148,6 @@ describe.skipIf(!findImages().dos)('the DOS file calls of the program against th
     expect(tally.mismatches).toEqual([]);
     expect(tally.reads).toBeGreaterThan(0);
     expect(tally.seeks).toBeGreaterThan(0);
+    expect(tally.discards).toBeGreaterThan(0);
   }, 600_000);
 });

@@ -65,6 +65,12 @@ export class DosFiles {
     return 0;
   }
 
+  discard(env: Environment): number {
+    this.succeed(env);
+    this.secondary = 0;
+    return 0;
+  }
+
   read(env: Environment, handle: number, buffer: number, count: number): number {
     const file = this.handles.get(handle & WORD);
     if (!file) throw new ScriptError('The program reads a file that is not open');

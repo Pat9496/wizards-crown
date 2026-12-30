@@ -43,7 +43,7 @@ const MOVS_UNROLL = 32;
 
 const PROVIDED = new Set<number>([
   0x1c30, 0x10355, 0x189bd, 0x18cdc, 0x66ec, 0x6196, 0xf0d, 0xb2e, 0xc55, 0x11f0, 0x1540, 0x1575, 0x1091, 0x507, 0x524, 0x540, 0x570, 0x6ef,
-  0x12d0, 0x12e3, 0x12f3, 0x1423, 0x1707, 0x1309, 0x15bf, 0x15d2, 0x15df, 0x16f3, 0x16c8, 0x21736,
+  0x12d0, 0x12e3, 0x12f3, 0x1423, 0x1707, 0x1309, 0x1346, 0x15bf, 0x15d2, 0x15df, 0x16f3, 0x16c8, 0x21736,
 ]);
 const PAIR_PROVIDED = new Set<number>([0x1423]);
 const REGISTER_ARGUMENTS = new Map<number, Reg[]>([
@@ -926,7 +926,7 @@ class Lifter {
       if (HOOKED.has(physical) && !this.context.real.has(physical)) {
         fn = `lib_${hex(physical)}`;
         this.context.opaque.set(fn, 'hooked in the interpreter');
-      } else if (PROVIDED.has(physical)) {
+      } else if (PROVIDED.has(physical) && !this.context.real.has(physical)) {
         fn = `lib_${hex(physical)}`;
         this.context.opaque.set(fn, 'provided by the engine');
       } else {
@@ -1595,7 +1595,7 @@ class Extractor {
     this.active.add(key);
     try {
       let fn: ScriptFunction;
-      const provided = libraryProvides(`lib_${hex(physical)}`);
+      const provided = !this.context.real.has(physical) && libraryProvides(`lib_${hex(physical)}`);
       const attempt = (useStack: boolean): ScriptFunction => {
         const lifter = new Lifter(this.context, segmentBase, far, depth, useStack);
         this.owners.set(key, lifter);

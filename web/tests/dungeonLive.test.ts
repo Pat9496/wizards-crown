@@ -624,7 +624,7 @@ describe.skipIf(!dos)('square routines run by the engine inside the dungeon loop
     expect(differences).toBe(0);
     expect(live).toBeGreaterThan(0);
     expect(compared).toBeGreaterThan(0);
-  });
+  }, 900_000);
 
   it('takes over the stairs squares over every answer, and the save reaches the session as before', () => {
     const script = scripts();

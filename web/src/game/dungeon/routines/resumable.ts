@@ -113,7 +113,10 @@ export class ResumableRunner extends Runner {
             break;
           }
           const provided = libraryProvides(s.fn);
-          if (provided) this.calls.set(s.fn, (this.calls.get(s.fn) ?? 0) + 1);
+          if (provided) {
+            this.calls.set(s.fn, (this.calls.get(s.fn) ?? 0) + 1);
+            this.pushToProvided(values, frame, s.frame);
+          }
           temps[s.t] = provided ? yield* this.awaiting(s.fn, values) : yield* this.calling(s.fn, values, frame, s.frame);
           if (s.t2 !== undefined) temps[s.t2] = this.second;
           if (this.halted) return { h: true };
@@ -125,6 +128,7 @@ export class ResumableRunner extends Runner {
           const physical = ((this.read(at + 2, 2) << 4) + this.read(at, 2)) & 0xfffff;
           const name = s.targets[physical];
           if (name === undefined) throw new ScriptError(`Indirect call to 0x${physical.toString(16)}`);
+          if (libraryProvides(name)) this.pushToProvided(values, frame, s.frame);
           temps[s.t] = libraryProvides(name) ? yield* this.awaiting(name, values) : yield* this.calling(name, values, frame, s.frame);
           if (this.halted) return { h: true };
           break;

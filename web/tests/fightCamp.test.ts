@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { findImages } from '../src/data/files.ts';
 import { loadGameData } from '../src/data/load.ts';
 import { DungeonLoop } from '../src/game/dungeonLoop.ts';
-import type { Cpu } from '../src/game/cpu86.ts';
+import { CpuError, type Cpu } from '../src/game/cpu86.ts';
 import { HOOK_ADDRESSES, type Event } from '../src/game/dungeonMachine.ts';
 import { liftCamp, runCamp, type CampScripts } from '../src/game/dungeon/fightCamp.ts';
 import { NeedKeys, type Host } from '../src/game/dungeon/routines/runner.ts';
@@ -51,6 +51,7 @@ const CAMP_KEYS = [
   0x68,
   0x70,
   0x75,
+  MONEY_KEY,
   0x74,
   0x76,
   0x0d,
@@ -199,13 +200,19 @@ describe.skipIf(!findImages().dos)('the camp function after a fight against the 
     loop.press(KEY_Y);
     for (let k = 0; k < 8 && entry === undefined; k++) loop.press(0x0d);
     const used: number[] = [];
+    let crashed = false;
     if (entry !== undefined) {
-      for (let k = 0; k < keyStream.length && exit === undefined && cpu.read8(DS, LOSS_FLAG) !== 0xff; k++) {
-        loop.press(keyStream[k]);
-        used.push(keyStream[k]);
+      try {
+        for (let k = 0; k < keyStream.length && exit === undefined && cpu.read8(DS, LOSS_FLAG) !== 0xff; k++) {
+          loop.press(keyStream[k]);
+          used.push(keyStream[k]);
+        }
+      } catch (error) {
+        if (!(error instanceof CpuError)) throw error;
+        crashed = true;
       }
     }
-    return { loop, entry, exit, draws, events: loop.machine.events };
+    return { loop, entry, exit, draws, events: loop.machine.events, crashed };
   };
 
   const keyStream = (seed: number): number[] => {
@@ -213,7 +220,7 @@ describe.skipIf(!findImages().dos)('the camp function after a fight against the 
     const keys: number[] = [];
     for (let k = 0; k < KEYS_PER_CAMP; k++) {
       const key = next() % 9 === 0 ? next() & 0xff : CAMP_KEYS[next() % CAMP_KEYS.length];
-      keys.push(key === MONEY_KEY || key === (MONEY_KEY & ~CASE_BIT) ? KEY_X : key);
+      keys.push(key);
     }
     return keys;
   };
@@ -225,6 +232,8 @@ describe.skipIf(!findImages().dos)('the camp function after a fight against the 
       returned: 0,
       waiting: 0,
       ended: 0,
+      crashed: 0,
+      moneyKeys: 0,
       keys: 0,
       draws: 0,
       texts: 0,
@@ -237,9 +246,13 @@ describe.skipIf(!findImages().dos)('the camp function after a fight against the 
       let result = fight(seed, life, flag, keyStream(seed));
       for (let attempt = 1; attempt < 12 && result.entry === undefined; attempt++)
         result = fight(seed + 1000 * attempt, life, flag, keyStream(seed));
-      const { loop, entry, exit, draws, events } = result;
+      const { loop, entry, exit, draws, events, crashed } = result;
       if (entry === undefined) continue;
       tally.entered++;
+      if (crashed) {
+        tally.crashed++;
+        continue;
+      }
       const cpu = loop.machine.cpu;
       const finish = exit ?? { memory: cpu.memory, events: events.length, draws: draws.length, keys: loop.keyLog!.length, sp: cpu.r[4] };
       const copy = entry.memory.slice();
@@ -284,6 +297,7 @@ describe.skipIf(!findImages().dos)('the camp function after a fight against the 
       }
       tally[state]++;
       tally.keys += keys.length;
+      tally.moneyKeys += keys.filter((k) => (k | CASE_BIT) === MONEY_KEY).length;
       tally.draws += taken.length;
       const flagValue = cpu.read8(DS, LOSS_FLAG);
       tally.flags.set(flagValue, (tally.flags.get(flagValue) ?? 0) + 1);
@@ -312,9 +326,10 @@ describe.skipIf(!findImages().dos)('the camp function after a fight against the 
       tally.texts += log.filter((e) => e.kind === 'text').length;
     }
     console.log(
-      `camp function: ${CASES} cases, ${tally.entered} entered, ${tally.returned} returned, ${tally.waiting} waiting, ${tally.ended} ended, ${tally.keys} keys, ${tally.draws} draws, ${tally.texts} texts, loss flags ${JSON.stringify([...tally.flags])}`,
+      `camp function: ${CASES} cases, ${tally.entered} entered, ${tally.returned} returned, ${tally.waiting} waiting, ${tally.ended} ended, ${tally.crashed} where the program itself stopped, ${tally.keys} keys (${tally.moneyKeys} of them the money key), ${tally.draws} draws, ${tally.texts} texts, loss flags ${JSON.stringify([...tally.flags])}`,
     );
     expect(mismatches.slice(0, 8)).toEqual([]);
     expect(tally.entered).toBeGreaterThan(0);
+    expect(tally.returned + tally.waiting).toBeGreaterThan(tally.crashed);
   }, 3_600_000);
 });

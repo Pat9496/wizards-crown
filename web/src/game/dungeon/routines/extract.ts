@@ -961,7 +961,7 @@ class Lifter {
     const t = this.newTemp();
     const statement: Stmt = { k: 'call', t, fn, args };
     if (pair) statement.t2 = this.newTemp();
-    if (!library) statement.frame = this.callFrame(at, pending, isFar && !consumedSegment);
+    statement.frame = this.callFrame(at, pending, isFar, consumedSegment, HOOKED.has(physical) && !this.context.real.has(physical));
     this.emit(out, statement);
     const effects = library ? null : scanEffects(this.context.memory, physical, this.context.effects, 0);
     if (!effects) {
@@ -977,13 +977,17 @@ class Lifter {
     st.flags = null;
   }
 
-  private callFrame(at: number, pending: number, farReturn: boolean): CallFrame {
+  private callFrame(at: number, pending: number, far: boolean, pushedSeg: boolean, hooked: boolean): CallFrame {
     const call = decode(this.context.memory, at);
-    return {
-      depth: this.frameBytes + 2 * pending + (farReturn ? 4 : 2),
+    const frame: CallFrame = {
+      depth: this.frameBytes + 2 * pending + (far && !pushedSeg ? 4 : 2),
       ret: (at + call.length - this.segmentBase) & WORD,
       seg: (this.segmentBase >> 4) & WORD,
     };
+    if (far) frame.far = true;
+    if (hooked) frame.hooked = true;
+    if (pushedSeg) frame.pushedSeg = true;
+    return frame;
   }
 
   private staticValues(e: Expr): number[] {
@@ -1035,7 +1039,7 @@ class Lifter {
     const pending = st.pushes.length;
     const args = this.takePushes(st, count);
     const t = this.newTemp();
-    this.emit(out, { k: 'calltable', t, at: address, targets, args, frame: this.callFrame(at, pending, true) });
+    this.emit(out, { k: 'calltable', t, at: address, targets, args, frame: this.callFrame(at, pending, true, false, false) });
     st.regs.ax = { k: 't', i: t };
     st.regs.cx = null;
     st.regs.dx = null;

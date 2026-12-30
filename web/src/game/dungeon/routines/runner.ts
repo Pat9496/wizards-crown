@@ -143,6 +143,17 @@ export class Runner implements Environment {
     return filled;
   }
 
+  protected pushToProvided(args: readonly number[], frame: Frame, at: CallFrame | undefined): void {
+    if (!at || frame.entry === undefined || this.host.stackBase === undefined) return;
+    const entry = (frame.entry - at.depth) & MASK;
+    const returnSize = at.far ? 4 : 2;
+    args.forEach((value, k) => this.writeStack(entry + returnSize + 2 * k, 2, value));
+    if (!at.hooked) {
+      this.writeStack(entry, 2, at.ret);
+      if (at.far) this.writeStack(entry + 2, 2, at.seg);
+    } else if (at.pushedSeg) this.writeStack(entry + 2, 2, at.seg);
+  }
+
   private callee(name: string, args: readonly number[], frame: Frame, at: CallFrame | undefined): number {
     const call = this.enterCallee(name, args, frame, at);
     return this.callFunction(name, call.args, call.entry);
@@ -163,6 +174,7 @@ export class Runner implements Environment {
       this.writeStack(entry, 2, at.ret);
       if (fn.far) this.writeStack(entry + 2, 2, at.seg);
     }
+    if (!fn.stack) this.pushToProvided(args, frame, at);
     return { args: this.enter(fn, args, entry, frame.bp), entry };
   }
 
@@ -283,8 +295,12 @@ export class Runner implements Environment {
             if (this.halted) return { h: true };
             break;
           }
-          if (libraryProvides(s.fn)) this.calls.set(s.fn, (this.calls.get(s.fn) ?? 0) + 1);
-          temps[s.t] = libraryProvides(s.fn) ? this.library(s.fn, values) : this.callee(s.fn, values, frame, s.frame);
+          const provided = libraryProvides(s.fn);
+          if (provided) {
+            this.calls.set(s.fn, (this.calls.get(s.fn) ?? 0) + 1);
+            this.pushToProvided(values, frame, s.frame);
+          }
+          temps[s.t] = provided ? this.library(s.fn, values) : this.callee(s.fn, values, frame, s.frame);
           if (s.t2 !== undefined) temps[s.t2] = this.second;
           if (this.halted) return { h: true };
           break;
@@ -295,6 +311,7 @@ export class Runner implements Environment {
           const physical = ((this.read(at + 2, 2) << 4) + this.read(at, 2)) & 0xfffff;
           const name = s.targets[physical];
           if (name === undefined) throw new ScriptError(`Indirect call to 0x${physical.toString(16)}`);
+          if (libraryProvides(name)) this.pushToProvided(values, frame, s.frame);
           temps[s.t] = libraryProvides(name) ? this.library(name, values) : this.callee(name, values, frame, s.frame);
           if (this.halted) return { h: true };
           break;

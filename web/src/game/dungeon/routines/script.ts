@@ -17,6 +17,9 @@ export interface CallFrame {
   depth: number;
   ret: number;
   seg: number;
+  far?: true;
+  hooked?: true;
+  pushedSeg?: true;
 }
 
 export type Stmt =

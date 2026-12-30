@@ -124,7 +124,15 @@ function element<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-export function showViewer(root: HTMLElement, images: GameImages, onChange: () => void): void {
+export type StartMode = 'viewer' | 'new' | 'continue';
+
+export function showViewer(
+  root: HTMLElement,
+  images: GameImages,
+  onChange: () => void,
+  mode: StartMode = 'viewer',
+  onTitle?: () => void,
+): void {
   const data = loadGameData(images);
   const looks: Record<Kind, MapTiles[]> = {
     outdoor: outdoorTileSets(images),
@@ -1820,22 +1828,47 @@ export function showViewer(root: HTMLElement, images: GameImages, onChange: () =
   const unavailable = unavailableLoops(data, images);
   const unavailableList = element('ul', '', { role: 'status' });
   for (const line of unavailable) unavailableList.append(element('li', line));
-  root.append(
-    heading,
-    ...(unavailable.length > 0 ? [unavailableList] : []),
-    versions,
-    controls,
-    canvas,
-    tacticalCanvas,
-    info,
-    delvePanel,
-    partyBox,
-  );
-  root.append(rulesHeading, rulesControls, rulesTable);
-  root.append(battleHeading, battleControls, commandBox, battleLog);
-  if (hasFigures) root.append(sheetHeading, sheetControls, sheetCanvas);
-  if (titles.length > 0) root.append(titleHeading, titleControls, titleCanvas);
+  const playing = mode !== 'viewer';
+  const extras: HTMLElement[] = [rulesHeading, rulesControls, rulesTable, battleHeading, battleControls, commandBox, battleLog];
+  if (hasFigures) extras.push(sheetHeading, sheetControls, sheetCanvas);
+  if (titles.length > 0) extras.push(titleHeading, titleControls, titleCanvas);
+  const options = element('details');
+  options.append(element('summary', 'Viewer and options'), controls, ...extras);
+  const back = element('button', 'Title', { type: 'button' });
+  back.addEventListener('click', () => onTitle?.());
+  if (playing) {
+    root.append(
+      heading,
+      ...(unavailable.length > 0 ? [unavailableList] : []),
+      back,
+      canvas,
+      tacticalCanvas,
+      info,
+      delvePanel,
+      partyBox,
+      options,
+    );
+  } else {
+    root.append(
+      heading,
+      ...(unavailable.length > 0 ? [unavailableList] : []),
+      versions,
+      controls,
+      canvas,
+      tacticalCanvas,
+      info,
+      delvePanel,
+      partyBox,
+    );
+    root.append(...extras);
+  }
   apply();
+  if (mode === 'new') {
+    walkBox.checked = true;
+    walkBox.dispatchEvent(new Event('change'));
+  } else if (mode === 'continue') {
+    loadButton.click();
+  }
   if (hasFigures) fillFigureLooks();
   if (titles.length > 0) drawTitle();
 }

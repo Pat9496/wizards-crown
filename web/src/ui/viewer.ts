@@ -74,6 +74,7 @@ import { createFightPanel } from './fightPanel.ts';
 import { element, field } from './dom.ts';
 import { createTacticalView } from './tacticalView.ts';
 import { saveBlocked as saveBlockedBy, saveGame } from './saveGame.ts';
+import { engineStatus } from './liveStatus.ts';
 import { DungeonMachine, type BattlePositions, type Event as MachineEvent } from '../game/dungeonMachine.ts';
 import { LiveBoard } from '../game/dungeon/liveBoard.ts';
 import { LiveFights } from '../game/dungeon/liveFights.ts';
@@ -701,28 +702,16 @@ export function showViewer(
   });
   const liveStatus = element('p');
   const showLive = () => {
-    liveStatus.hidden =
-      (!live || !routinesBox.checked) && (!fights?.installed || !quickBox.checked) && (!boardFights?.installed || !boardBox.checked);
-    const parts: string[] = [];
-    if (live && routinesBox.checked) {
-      const left = Object.values(live.declined).reduce((sum, count) => sum + count, 0);
-      parts.push(
-        `Square routines in the engine: ${live.ran} run${live.pending ? ', waiting for a key' : ''}${left > 0 ? `, ${left} left to the DOS program` : ''}`,
-      );
-    }
-    if (fights?.installed && quickBox.checked) {
-      const left = Object.values(fights.declined).reduce((sum, count) => sum + count, 0);
-      parts.push(
-        `Quick combat in the engine: ${fights.ran} played${fights.pending ? ', waiting for a key' : ''}${left > 0 ? `, ${left} left to the DOS program` : ''}`,
-      );
-    }
-    if (boardFights?.installed && boardBox.checked) {
-      const left = Object.values(boardFights.declined).reduce((sum, count) => sum + count, 0);
-      parts.push(
-        `Board fights in the engine: ${boardFights.ran} played${boardFights.pending ? ', waiting for a key' : ''}${left > 0 ? `, ${left} left to the DOS program` : ''}`,
-      );
-    }
-    liveStatus.textContent = parts.length > 0 ? `${parts.join('. ')}.` : '';
+    const status = engineStatus({
+      routines: live,
+      routinesOn: routinesBox.checked,
+      quick: fights,
+      quickOn: quickBox.checked,
+      board: boardFights,
+      boardOn: boardBox.checked,
+    });
+    liveStatus.hidden = status.hidden;
+    liveStatus.textContent = status.text;
   };
   delvePanel.append(delveCanvas, delveLog, shadowView, liveStatus);
   controls.append(

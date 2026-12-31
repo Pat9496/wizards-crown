@@ -57,7 +57,6 @@ import {
   BOARD_DEFAULT,
   QUICK_DEFAULT,
   ROUTINES_DEFAULT,
-  save,
   type CreatureRules,
   type Session,
 } from '../game/session.ts';
@@ -77,6 +76,7 @@ import { canEnter } from '../game/board.ts';
 import { CGA_HEIGHT, CGA_WIDTH, cgaRgba } from '../game/cga.ts';
 import { keepChange, withChanges } from '../game/dungeonChanges.ts';
 import { DungeonLoop, type LoopSnapshot } from '../game/dungeonLoop.ts';
+import { saveBlocked as saveBlockedBy, saveGame } from './saveGame.ts';
 import { DungeonMachine, type BattlePositions, type Event as MachineEvent } from '../game/dungeonMachine.ts';
 import { LiveBoard } from '../game/dungeon/liveBoard.ts';
 import { LiveFights } from '../game/dungeon/liveFights.ts';
@@ -1577,34 +1577,30 @@ export function showViewer(
   const saveButton = element('button', 'Save game', { type: 'button' });
   const loadButton = element('button', 'Load game', { type: 'button' });
   const saveBlocked = (): boolean =>
-    delve !== undefined && (delve.held.loading || tactical !== undefined || delve.board || activeFight !== undefined);
-  const storeSave = (): string => {
-    if (!session) return 'There is no game to save.';
-    const size = Object.values(data.startParty)[0]?.characters[0]?.record.length;
-    const before = session.inside;
-    if (delve?.loop) {
-      keepDungeon(delve.held.dungeon, delve.machine);
-      session.inside = delve.held.dungeon;
-    } else session.inside = undefined;
-    session.rules = {
-      creatures: creatureRulesFrom,
-      battle: battleRulesFrom,
-      robbed: robbedBox.checked,
-      inline: inlineWanted,
-      routines: routinesWanted,
-      quick: quickWanted,
-      board: boardWanted,
-    };
-    try {
-      const text = save(session);
-      if (size) load(text, size);
-      localStorage.setItem('wizards-crown-save', text);
-    } catch {
-      session.inside = before;
-      return 'The game could not be saved.';
-    }
-    return 'Game saved.';
-  };
+    saveBlockedBy({
+      exploring: delve ? { loading: delve.held.loading, board: delve.board } : undefined,
+      tactical: tactical !== undefined,
+      fight: activeFight !== undefined,
+    });
+  const storeSave = (): string =>
+    saveGame({
+      session,
+      recordSize: Object.values(data.startParty)[0]?.characters[0]?.record.length,
+      rules: {
+        creatures: creatureRulesFrom,
+        battle: battleRulesFrom,
+        robbed: robbedBox.checked,
+        inline: inlineWanted,
+        routines: routinesWanted,
+        quick: quickWanted,
+        board: boardWanted,
+      },
+      exploring: delve?.loop ? delve.held.dungeon : undefined,
+      keepDungeon: (dungeon) => {
+        if (delve) keepDungeon(dungeon, delve.machine);
+      },
+      store: (text) => localStorage.setItem('wizards-crown-save', text),
+    });
   const autosave = (triggers: { left: boolean; fought: boolean; saved: boolean }) => {
     if (!autosaveDue({ playing, over: over !== undefined, busy: saveBlocked(), ...triggers })) return;
     const message = storeSave();

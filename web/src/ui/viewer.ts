@@ -1846,17 +1846,7 @@ export function showViewer(
   const back = element('button', 'Title', { type: 'button' });
   back.addEventListener('click', () => onTitle?.());
   if (playing) {
-    root.append(
-      heading,
-      ...(unavailable.length > 0 ? [unavailableList] : []),
-      back,
-      canvas,
-      tacticalCanvas,
-      info,
-      delvePanel,
-      partyBox,
-      options,
-    );
+    root.append(...(unavailable.length > 0 ? [unavailableList] : []), back, canvas, tacticalCanvas, info, delvePanel, partyBox, options);
   } else {
     root.append(
       heading,

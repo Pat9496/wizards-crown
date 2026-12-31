@@ -67,6 +67,7 @@ import { createTacticalView } from './tacticalView.ts';
 import { saveBlocked as saveBlockedBy, saveGame } from './saveGame.ts';
 import { createLoader } from './loadGame.ts';
 import { createRulesState, snapshotRules } from './rulesState.ts';
+import { createWalkState, type Kind } from './walkState.ts';
 import { engineStatus } from './liveStatus.ts';
 import { DungeonMachine, type BattlePositions, type Event as MachineEvent } from '../game/dungeonMachine.ts';
 import { LiveBoard } from '../game/dungeon/liveBoard.ts';
@@ -105,8 +106,6 @@ import { MAP_PIXELS, renderMap, renderSheet, SHEET_PIXELS } from './render.ts';
 
 const VERSION_NAMES: Record<Version, string> = { dos: 'DOS', 'atari-st': 'Atari ST', c64: 'Commodore 64' };
 
-type Kind = 'outdoor' | 'dungeon';
-
 export type StartMode = 'viewer' | 'new' | 'continue';
 
 export function showViewer(
@@ -128,19 +127,16 @@ export function showViewer(
   };
   for (const kind of ['outdoor', 'dungeon'] as const) if (looks[kind].length === 0) looks[kind] = [plainTiles()];
   const count: Record<Kind, number> = { outdoor: MAP_COUNT, dungeon: DUNGEON_COUNT };
-  let kind: Kind = 'outdoor';
   let look = 0;
-  let source: Version | 'default' = 'default';
   let zones = false;
   let marks = false;
-  let walker: Position | undefined;
   let previous: Position | undefined;
-  let outside: Position | undefined;
   const fightLines: string[] = [];
   let shadow: Shadow | undefined;
   const rules = createRulesState(defaultBattleRules(data));
   let attachBoard: (() => void) | undefined;
   const play = createPlayState();
+  const walk = createWalkState();
 
   root.replaceChildren();
   const heading = element('h1', "Wizard's Crown");
@@ -153,11 +149,11 @@ export function showViewer(
   const context = canvas.getContext('2d');
   if (!context) throw new Error('The browser cannot draw on a canvas');
 
-  const name = (): string => (kind === 'outdoor' ? `Map ${play.index + 1}` : `Dungeon ${String.fromCharCode(65 + play.index)}`);
+  const name = (): string => (walk.kind === 'outdoor' ? `Map ${play.index + 1}` : `Dungeon ${String.fromCharCode(65 + play.index)}`);
   const current = (): MapData => {
-    if (kind === 'outdoor') return data.maps[play.index];
+    if (walk.kind === 'outdoor') return data.maps[play.index];
     const dungeon = data.dungeons[play.index];
-    return (source !== 'default' && dungeon.variants[source]) || dungeon.map;
+    return (walk.source !== 'default' && dungeon.variants[walk.source]) || dungeon.map;
   };
 
   const kindSelect = element('select', '', { 'aria-label': 'Kind of map' });
@@ -179,39 +175,39 @@ export function showViewer(
   const refresh = () => {
     fill(
       mapSelect,
-      Array.from({ length: count[kind] }, (_, n): [string, string] => [
+      Array.from({ length: count[walk.kind] }, (_, n): [string, string] => [
         String(n),
-        kind === 'outdoor' ? `Map ${n + 1}` : `Dungeon ${String.fromCharCode(65 + n)}`,
+        walk.kind === 'outdoor' ? `Map ${n + 1}` : `Dungeon ${String.fromCharCode(65 + n)}`,
       ]),
       String(play.index),
     );
     fill(
       lookSelect,
-      looks[kind].map((tiles, n): [string, string] => [String(n), tiles.label]),
+      looks[walk.kind].map((tiles, n): [string, string] => [String(n), tiles.label]),
       String(look),
     );
-    const variants = kind === 'dungeon' ? Object.keys(data.dungeons[play.index].variants) : [];
+    const variants = walk.kind === 'dungeon' ? Object.keys(data.dungeons[play.index].variants) : [];
     sourceBox.hidden = variants.length < 2;
-    fill(sourceSelect, [['default', 'Default'], ...variants.map((v): [string, string] => [v, VERSION_NAMES[v as Version]])], source);
-    zoneLabel.hidden = kind !== 'outdoor';
+    fill(sourceSelect, [['default', 'Default'], ...variants.map((v): [string, string] => [v, VERSION_NAMES[v as Version]])], walk.source);
+    zoneLabel.hidden = walk.kind !== 'outdoor';
   };
 
   const draw = () => {
-    const shown = play.delve && kind === 'dungeon' ? { ...current(), tiles: play.delve.raw.map((value) => value & 0x7f) } : current();
-    const rgba = renderMap(shown, looks[kind][look], {
-      encounters: kind === 'outdoor' && zones ? data.encounters[play.index] : undefined,
+    const shown = play.delve && walk.kind === 'dungeon' ? { ...current(), tiles: play.delve.raw.map((value) => value & 0x7f) } : current();
+    const rgba = renderMap(shown, looks[walk.kind][look], {
+      encounters: walk.kind === 'outdoor' && zones ? data.encounters[play.index] : undefined,
       marks,
     });
     const image = context.createImageData(MAP_PIXELS, MAP_PIXELS);
     image.data.set(rgba);
     context.putImageData(image, 0, 0);
-    if (walker && walker.map === play.index && kind === 'outdoor') {
+    if (walk.walker && walk.walker.map === play.index && walk.kind === 'outdoor') {
       const size = MAP_PIXELS / GRID_SIZE;
       context.lineWidth = 2;
       context.strokeStyle = '#ffff00';
-      context.strokeRect(walker.x * size + 1, walker.y * size + 1, size - 2, size - 2);
+      context.strokeRect(walk.walker.x * size + 1, walk.walker.y * size + 1, size - 2, size - 2);
     }
-    if (play.delve && kind === 'dungeon') {
+    if (play.delve && walk.kind === 'dungeon') {
       const size = MAP_PIXELS / GRID_SIZE;
       context.lineWidth = 2;
       context.strokeStyle = '#ffff00';
@@ -237,7 +233,7 @@ export function showViewer(
   };
 
   const apply = () => {
-    look = Math.min(look, looks[kind].length - 1);
+    look = Math.min(look, looks[walk.kind].length - 1);
     refresh();
     draw();
     paintDelve();
@@ -246,16 +242,16 @@ export function showViewer(
   };
 
   kindSelect.addEventListener('change', () => {
-    kind = kindSelect.value === 'dungeon' ? 'dungeon' : 'outdoor';
+    walk.kind = kindSelect.value === 'dungeon' ? 'dungeon' : 'outdoor';
     play.delve = undefined;
     delveBox.checked = false;
     play.index = 0;
-    source = 'default';
+    walk.source = 'default';
     apply();
   });
   mapSelect.addEventListener('change', () => {
     play.index = Number(mapSelect.value);
-    source = 'default';
+    walk.source = 'default';
     play.delve = undefined;
     delveBox.checked = false;
     apply();
@@ -265,7 +261,7 @@ export function showViewer(
     draw();
   });
   sourceSelect.addEventListener('change', () => {
-    source = sourceSelect.value as Version | 'default';
+    walk.source = sourceSelect.value as Version | 'default';
     draw();
   });
   zoneBox.addEventListener('change', () => {
@@ -299,10 +295,10 @@ export function showViewer(
     const y = Math.min(GRID_SIZE - 1, Math.max(0, Math.floor(((event.clientY - box.top) / box.height) * GRID_SIZE)));
     const cell = y * GRID_SIZE + x;
     const map = current();
-    const group = kind === 'outdoor' ? data.encounters[play.index][cell] : 255;
+    const group = walk.kind === 'outdoor' ? data.encounters[play.index][cell] : 255;
     const parts = [`${name()}, column ${x + 1}, row ${y + 1}: tile ${map.tiles[cell]}`];
     if (map.marked[cell]) parts.push('marked');
-    if (kind === 'outdoor') parts.push(group === 255 ? 'no encounters' : `encounter group ${group}`);
+    if (walk.kind === 'outdoor') parts.push(group === 255 ? 'no encounters' : `encounter group ${group}`);
     info.textContent = parts.join(', ');
   });
 
@@ -315,17 +311,17 @@ export function showViewer(
     if (walkBox.checked) {
       play.delve = undefined;
       delveBox.checked = false;
-      kind = 'outdoor';
-      source = 'default';
+      walk.kind = 'outdoor';
+      walk.source = 'default';
       const start = Object.values(data.startParty)[0];
       play.session = start ? newSession(start) : undefined;
-      walker = play.session ? play.session.position : { map: CITY_MAP, x: 15, y: 28 };
-      counters = play.session ? play.session.counters : new Uint8Array(0);
+      walk.walker = play.session ? play.session.position : { map: CITY_MAP, x: 15, y: 28 };
+      walk.counters = play.session ? play.session.counters : new Uint8Array(0);
       showParty();
-      play.index = walker.map;
+      play.index = walk.walker.map;
       info.textContent = 'Walking: use the arrow keys, and S to search.';
     } else {
-      walker = undefined;
+      walk.walker = undefined;
       play.session = undefined;
       showParty();
     }
@@ -352,13 +348,13 @@ export function showViewer(
       return;
     }
     walkBox.checked = false;
-    walker = undefined;
+    walk.walker = undefined;
     const kept = keep && play.session ? play.session : newSession(start);
     if (kept !== play.session) {
       kept.dungeons = play.session?.dungeons ?? {};
       play.session = kept;
     }
-    source = 'dos';
+    walk.source = 'dos';
     const lower = letter.toLowerCase();
     const files = withChanges(exe, kept.dungeons);
     const raw = files.read(`dmap${lower}.src`).slice(0, GRID_SIZE * GRID_SIZE);
@@ -518,32 +514,32 @@ export function showViewer(
   };
   delveBox.addEventListener('change', () => startDelve(false));
   const enterDungeon = (dungeon: number, base: string): string => {
-    if (!walker) return base;
-    outside = { ...walker };
-    kind = 'dungeon';
+    if (!walk.walker) return base;
+    walk.outside = { ...walk.walker };
+    walk.kind = 'dungeon';
     play.index = dungeon;
     delveBox.checked = true;
     startDelve(true);
     if (play.delve) return `${base} The party enters dungeon ${String.fromCharCode(65 + dungeon)}.`;
-    kind = 'outdoor';
-    play.index = outside.map;
+    walk.kind = 'outdoor';
+    play.index = walk.outside.map;
     delveBox.checked = false;
-    outside = undefined;
+    walk.outside = undefined;
     apply();
     return `${base} The way cannot be followed with the files at hand.`;
   };
   const returnOutside = (): boolean => {
-    if (!outside) return false;
-    walker = outside;
-    outside = undefined;
+    if (!walk.outside) return false;
+    walk.walker = walk.outside;
+    walk.outside = undefined;
     previous = undefined;
-    kind = 'outdoor';
-    source = 'default';
-    play.index = walker.map;
+    walk.kind = 'outdoor';
+    walk.source = 'default';
+    play.index = walk.walker.map;
     walkBox.checked = true;
     if (play.session) {
-      play.session.position = { ...walker };
-      counters = play.session.counters;
+      play.session.position = { ...walk.walker };
+      walk.counters = play.session.counters;
     }
     return true;
   };
@@ -632,7 +628,7 @@ export function showViewer(
   const startOutdoor = (group: number): boolean => {
     const exe = images.dos;
     const start = data.startParty.dos;
-    if (!tacticalBox.checked || !exe || !start || !play.session || !walker) return false;
+    if (!tacticalBox.checked || !exe || !start || !play.session || !walk.walker) return false;
     const battle = new TacticalBattle({
       exe: exe.read('wc.exe'),
       letter: 0,
@@ -646,9 +642,9 @@ export function showViewer(
       group: { monsters: [], sizes: [] },
       positions: { x: [], y: [] },
       terrain: exe.read('batterr.dst'),
-      column: walker.x,
-      row: walker.y,
-      outdoor: { map: walker.map, group },
+      column: walk.walker.x,
+      row: walk.walker.y,
+      outdoor: { map: walk.walker.map, group },
     });
     battle.machine.loadStory(play.session.story);
     battle.machine.loadCounters(play.session.counters);
@@ -716,7 +712,6 @@ export function showViewer(
   const encounterRules = Object.values(data.encounterRules)[0];
   const encounterZones = Object.values(data.encounterZones)[0];
   const encounterGroups = Object.values(data.encounterGroups)[0];
-  let counters: Uint8Array = new Uint8Array(0);
   const random = (most: number) => Math.floor(Math.random() * (most + 1));
   const rulesAvailable = rulesVersions(data);
   const creatureVersion = (): Version | undefined => (rules.creatures === 'default' ? undefined : rules.creatures);
@@ -791,7 +786,7 @@ export function showViewer(
   let shop: ServiceState | undefined;
   const serviceSections = new Map<ServiceKey, HTMLElement>();
   const refreshServices = () => {
-    const open = new Set(activeServices(shop, walker));
+    const open = new Set(activeServices(shop, walk.walker));
     serviceSections.forEach((section, key) => {
       section.style.display = open.has(key) ? 'flex' : 'none';
     });
@@ -805,7 +800,7 @@ export function showViewer(
       const base = ` You are at ${eventKind(found.event)} (event ${found.event}).`;
       if (!play.session) return base;
       const dungeon = dungeonForEvent(found.event);
-      if (dungeon !== undefined && walker && images.dos) return enterDungeon(dungeon, base);
+      if (dungeon !== undefined && walk.walker && images.dos) return enterDungeon(dungeon, base);
       if (TAVERNS.has(found.event)) {
         const result = tavern(play.session.records, random);
         restUntilMorningOrNight(play.session.clock);
@@ -822,8 +817,8 @@ export function showViewer(
         showParty();
         return `${base} ${paid ? 'The Town Mayor gives the reward for cleaning up our town: two gold sovereigns each.' : 'The Town Mayor has nothing for you.'}`;
       }
-      if (found.event === WIZARD_EVENT && walker) {
-        setShop({ goods: [], at: { ...walker }, wizard: true });
+      if (found.event === WIZARD_EVENT && walk.walker) {
+        setShop({ goods: [], at: { ...walk.walker }, wizard: true });
         const offer = wizardOffer(play.session.records);
         wizardSelect.replaceChildren(
           ...(offer === 'poor'
@@ -842,39 +837,39 @@ export function showViewer(
             ? `${base} We cannot change any of your weapons.`
             : `${base} The Wizards improve a magical item for ${IMPROVEMENT_PRICE} gold: pick it and press Improve.`;
       }
-      if (found.event === TRAINING_EVENT && walker) {
-        setShop({ goods: [], at: { ...walker }, training: true });
+      if (found.event === TRAINING_EVENT && walk.walker) {
+        setShop({ goods: [], at: { ...walk.walker }, training: true });
         refreshSkills();
         return `${base} A trainer teaches skills: pick the character and the skill, then press Train.`;
       }
-      if (found.event === ALCHEMIST_EVENT && walker) {
-        setShop({ goods: [], at: { ...walker }, alchemist: true });
+      if (found.event === ALCHEMIST_EVENT && walk.walker) {
+        setShop({ goods: [], at: { ...walk.walker }, alchemist: true });
         const names = spellNamesNow();
         potionSelect.replaceChildren(
           ...POTION_SPELLS.map((spell, k) => new Option(`${names?.[spell] ?? `spell ${spell}`} (${POTION_PRICES[k]} copper)`, String(k))),
         );
         return `${base} The Proprietor rents out his equipment: pick a potion and press Brew.`;
       }
-      if (found.event === THUGS_EVENT && walker && play.session.story[8] === 0) {
-        setShop({ goods: [], at: { ...walker }, thugs: true });
+      if (found.event === THUGS_EVENT && walk.walker && play.session.story[8] === 0) {
+        setShop({ goods: [], at: { ...walk.walker }, thugs: true });
         return `${base} The Party sees some thugs chasing a young girl: choose Help or Ignore, then press Thugs.`;
       }
-      if (found.event === CARAVAN_EVENT && walker) {
-        setShop({ goods: [], at: { ...walker }, caravan: true });
+      if (found.event === CARAVAN_EVENT && walk.walker) {
+        setShop({ goods: [], at: { ...walk.walker }, caravan: true });
         return `${base} Some merchants with guards: choose Attack, Talk or Leave, then press Caravan.`;
       }
-      if (found.event === MARKET_EVENT && walker) {
-        setShop({ goods: [], at: { ...walker }, market: true });
+      if (found.event === MARKET_EVENT && walk.walker) {
+        setShop({ goods: [], at: { ...walk.walker }, market: true });
         refreshSlots();
         return `${base} A caravan merchant buys items: pick the seller and the item, then Evaluate or Sell.`;
       }
-      if (found.event === MONEYCHANGER_EVENT && walker) {
-        setShop({ goods: [], at: { ...walker }, changer: true });
+      if (found.event === MONEYCHANGER_EVENT && walk.walker) {
+        setShop({ goods: [], at: { ...walk.walker }, changer: true });
         return `${base} The Moneychanger charges ${MONEYCHANGER_FEE} copper: press Change money.`;
       }
       const goods = shopGoods(found.event);
-      if (goods.length > 0 && walker) {
-        setShop({ goods, at: { ...walker } });
+      if (goods.length > 0 && walk.walker) {
+        setShop({ goods, at: { ...walk.walker } });
         goodsSelect.replaceChildren(
           ...goods.map(
             (item) => new Option(`${itemAt(item)?.name ?? `item ${item}`} (${itemAt(item)?.value ?? '?'} copper)`, String(item)),
@@ -882,10 +877,10 @@ export function showViewer(
         );
         return `${base} A shop is open: pick the goods and press Buy.`;
       }
-      if (found.event === OLD_MAN_EVENT && images.dos && walker) {
+      if (found.event === OLD_MAN_EVENT && images.dos && walk.walker) {
         const old = oldMan(images.dos.read('wc.exe'), play.session.clock.day, play.session.story);
         if (old.heard) return `${base} ${old.intro.join(' ')}`;
-        setShop({ goods: [], at: { ...walker }, tale: old.story });
+        setShop({ goods: [], at: { ...walk.walker }, tale: old.story });
         return `${base} ${old.intro.join(' ')} Press Old man to stay and listen.`;
       }
       if (found.event === CROWD_EVENT && images.dos) return `${base} ${crowd(images.dos.read('wc.exe'), random).join(' ')}`;
@@ -895,12 +890,12 @@ export function showViewer(
         if (!result.taken) return base;
         return `${base} Old weapons and equipment lie among the bones: the party takes ${result.found.length - result.left.length} items${result.left.length > 0 ? ` and leaves ${result.left.length} behind` : ''}.`;
       }
-      if (found.event === TEMPLE_DOOR_EVENT && walker) {
-        setShop({ goods: [], at: { ...walker }, door: true });
+      if (found.event === TEMPLE_DOOR_EVENT && walk.walker) {
+        setShop({ goods: [], at: { ...walk.walker }, door: true });
         return `${base} You are at the temple's magical front door: press Temple door and speak the guard word.`;
       }
-      if (GATE_EVENTS.has(found.event) && walker) {
-        setShop({ goods: [], at: { ...walker }, gate: found.event });
+      if (GATE_EVENTS.has(found.event) && walk.walker) {
+        setShop({ goods: [], at: { ...walk.walker }, gate: found.event });
         return `${base} Before you lies a massive magic gate: press Magic gate and speak the word.`;
       }
       if (found.event === 3) {
@@ -924,17 +919,17 @@ export function showViewer(
   };
   const encounterText = (position: Position): string => {
     const zone = zoneAt(position);
-    if (!encounterRules || !encounterZones || counters.length === 0 || zone < 0) return '';
-    const result = roll(encounterRules, counters, zone, false, random);
+    if (!encounterRules || !encounterZones || walk.counters.length === 0 || zone < 0) return '';
+    const result = roll(encounterRules, walk.counters, zone, false, random);
     if (!result.fired) return '';
-    counters[zone] = result.counter;
+    walk.counters[zone] = result.counter;
     return describe(outcome(encounterZones[zone], false, random));
   };
   const searchText = (position: Position): string => {
     const zone = zoneAt(position);
-    if (!encounterRules || !encounterZones || counters.length === 0 || zone < 0) return ' Nothing is found.';
-    const result = search(encounterRules, counters, zone, false, encounterZones, random);
-    counters[zone] = result.counter;
+    if (!encounterRules || !encounterZones || walk.counters.length === 0 || zone < 0) return ' Nothing is found.';
+    const result = search(encounterRules, walk.counters, zone, false, encounterZones, random);
+    walk.counters[zone] = result.counter;
     return result.kind === 'nothing' ? ' Nothing is found.' : describe(result.outcome);
   };
 
@@ -1074,17 +1069,18 @@ export function showViewer(
   setGameContext(() => {
     if (over) return gameContext({ kind: 'idle' });
     if (play.tactical || play.delve?.board) return gameContext({ kind: 'tactical' });
-    if (play.delve?.loop && kind === 'dungeon' && !play.activeFight)
+    if (play.delve?.loop && walk.kind === 'dungeon' && !play.activeFight)
       return gameContext({ kind: 'dungeon', prompt: lastPromptLine(play.delve.log) });
-    if (walker && !play.activeFight) return gameContext({ kind: 'walk' });
+    if (walk.walker && !play.activeFight) return gameContext({ kind: 'walk' });
     return gameContext({ kind: 'idle' });
   });
 
   const hintSituation = (): HintSituation => {
     if (over) return { kind: 'over' };
     if (play.tactical || play.delve?.board) return { kind: 'tactical' };
-    if (play.delve?.loop && kind === 'dungeon' && !play.activeFight) return { kind: 'dungeon', prompt: lastPromptLine(play.delve.log) };
-    if (walker && !play.activeFight) return { kind: 'walk' };
+    if (play.delve?.loop && walk.kind === 'dungeon' && !play.activeFight)
+      return { kind: 'dungeon', prompt: lastPromptLine(play.delve.log) };
+    if (walk.walker && !play.activeFight) return { kind: 'walk' };
     return { kind: 'idle' };
   };
   const showHint = () => {
@@ -1119,7 +1115,7 @@ export function showViewer(
       }
       return;
     }
-    if (play.delve?.loop && kind === 'dungeon' && !play.activeFight && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    if (play.delve?.loop && walk.kind === 'dungeon' && !play.activeFight && !event.ctrlKey && !event.metaKey && !event.altKey) {
       const code = loopKey(event.key, play.delve.board);
       if (code === undefined) return;
       event.preventDefault();
@@ -1137,7 +1133,7 @@ export function showViewer(
       return;
     }
     const extras = data.dungeons[play.index].extras.dos;
-    if (play.delve && kind === 'dungeon' && way && extras) {
+    if (play.delve && walk.kind === 'dungeon' && way && extras) {
       event.preventDefault();
       const x = play.delve.x + way[0];
       const y = play.delve.y + way[1];
@@ -1159,23 +1155,23 @@ export function showViewer(
       draw();
       return;
     }
-    if (walker && (event.key === 's' || event.key === 'S')) {
+    if (walk.walker && (event.key === 's' || event.key === 'S')) {
       event.preventDefault();
-      info.textContent = `${name()}, column ${walker.x + 1}, row ${walker.y + 1}.${searchText(walker)}`;
+      info.textContent = `${name()}, column ${walk.walker.x + 1}, row ${walk.walker.y + 1}.${searchText(walk.walker)}`;
       return;
     }
     const direction = DIRECTIONS[event.key];
-    if (walker && direction) {
+    if (walk.walker && direction) {
       event.preventDefault();
-      const result = step(data.maps, walker, direction[0], direction[1]);
-      if (result.kind === 'moved') previous = walker;
-      walker = result.position;
-      if (play.session) play.session.position = { ...walker };
-      play.index = walker.map;
-      const tile = tileAt(data.maps, walker);
+      const result = step(data.maps, walk.walker, direction[0], direction[1]);
+      if (result.kind === 'moved') previous = walk.walker;
+      walk.walker = result.position;
+      if (play.session) play.session.position = { ...walk.walker };
+      play.index = walk.walker.map;
+      const tile = tileAt(data.maps, walk.walker);
       info.textContent =
         result.kind === 'moved'
-          ? `${name()}, column ${walker.x + 1}, row ${walker.y + 1}: tile ${tile}.${encounterText(walker)}`
+          ? `${name()}, column ${walk.walker.x + 1}, row ${walk.walker.y + 1}: tile ${tile}.${encounterText(walk.walker)}`
           : result.kind === 'blocked'
             ? `Blocked by tile ${result.tile}.`
             : 'You cannot go further.';
@@ -1183,8 +1179,8 @@ export function showViewer(
       return;
     }
     if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
-      play.index = (play.index + (event.key === 'ArrowRight' ? 1 : count[kind] - 1)) % count[kind];
-      source = 'default';
+      play.index = (play.index + (event.key === 'ArrowRight' ? 1 : count[walk.kind] - 1)) % count[walk.kind];
+      walk.source = 'default';
       apply();
     }
   };
@@ -1336,16 +1332,16 @@ export function showViewer(
   });
   const resumeInside = (dungeon: number): boolean => {
     if (!play.session || !images.dos) return false;
-    outside = { ...play.session.position };
-    kind = 'dungeon';
+    walk.outside = { ...play.session.position };
+    walk.kind = 'dungeon';
     play.index = dungeon;
     delveBox.checked = true;
     startDelve(true, resumeEntry(play.session.records));
     if (play.delve) return true;
-    kind = 'outdoor';
-    play.index = outside.map;
+    walk.kind = 'outdoor';
+    play.index = walk.outside.map;
     delveBox.checked = false;
-    outside = undefined;
+    walk.outside = undefined;
     return false;
   };
   const saveButton = element('button', 'Save game', { type: 'button' });
@@ -1408,11 +1404,11 @@ export function showViewer(
       buildItemTable,
       drawRules,
       placeOutside: (loaded) => {
-        kind = 'outdoor';
-        source = 'default';
-        walker = loaded.position;
-        counters = loaded.counters;
-        play.index = walker.map;
+        walk.kind = 'outdoor';
+        walk.source = 'default';
+        walk.walker = loaded.position;
+        walk.counters = loaded.counters;
+        play.index = walk.walker.map;
       },
       showParty,
       apply,
@@ -1475,7 +1471,14 @@ export function showViewer(
   const goodsSelect = element('select', '', { 'aria-label': 'Goods' });
   const buyButton = element('button', 'Buy', { type: 'button' });
   buyButton.addEventListener('click', () => {
-    if (!play.session || !walker || !shop || shop.at.map !== walker.map || shop.at.x !== walker.x || shop.at.y !== walker.y) {
+    if (
+      !play.session ||
+      !walk.walker ||
+      !shop ||
+      shop.at.map !== walk.walker.map ||
+      shop.at.x !== walk.walker.x ||
+      shop.at.y !== walk.walker.y
+    ) {
       info.textContent = 'There is no shop here.';
       return;
     }
@@ -1490,7 +1493,14 @@ export function showViewer(
   });
   const changeButton = element('button', 'Change money', { type: 'button' });
   changeButton.addEventListener('click', () => {
-    if (!play.session || !walker || !shop?.changer || shop.at.map !== walker.map || shop.at.x !== walker.x || shop.at.y !== walker.y) {
+    if (
+      !play.session ||
+      !walk.walker ||
+      !shop?.changer ||
+      shop.at.map !== walk.walker.map ||
+      shop.at.x !== walk.walker.x ||
+      shop.at.y !== walk.walker.y
+    ) {
       info.textContent = 'There is no Moneychanger here.';
       return;
     }
@@ -1512,11 +1522,11 @@ export function showViewer(
     const spells = data.spellPrices[rules.battle] ?? data.spellPrices.dos;
     if (
       !play.session ||
-      !walker ||
+      !walk.walker ||
       !shop?.market ||
-      shop.at.map !== walker.map ||
-      shop.at.x !== walker.x ||
-      shop.at.y !== walker.y ||
+      shop.at.map !== walk.walker.map ||
+      shop.at.x !== walk.walker.x ||
+      shop.at.y !== walk.walker.y ||
       !spells
     ) {
       info.textContent = 'There is no merchant here, or the DOS program is missing.';
@@ -1548,7 +1558,14 @@ export function showViewer(
   const potionSelect = element('select', '', { 'aria-label': 'Potion' });
   const brewButton = element('button', 'Brew', { type: 'button' });
   brewButton.addEventListener('click', () => {
-    if (!play.session || !walker || !shop?.alchemist || shop.at.map !== walker.map || shop.at.x !== walker.x || shop.at.y !== walker.y) {
+    if (
+      !play.session ||
+      !walk.walker ||
+      !shop?.alchemist ||
+      shop.at.map !== walk.walker.map ||
+      shop.at.x !== walk.walker.x ||
+      shop.at.y !== walk.walker.y
+    ) {
       info.textContent = 'There is no alchemist here.';
       return;
     }
@@ -1588,11 +1605,11 @@ export function showViewer(
     const skills = data.skills[rules.battle] ?? data.skills.dos;
     if (
       !play.session ||
-      !walker ||
+      !walk.walker ||
       !shop?.training ||
-      shop.at.map !== walker.map ||
-      shop.at.x !== walker.x ||
-      shop.at.y !== walker.y ||
+      shop.at.map !== walk.walker.map ||
+      shop.at.x !== walk.walker.x ||
+      shop.at.y !== walk.walker.y ||
       !skills
     ) {
       info.textContent = 'There is no trainer here, or the DOS program is missing.';
@@ -1613,7 +1630,14 @@ export function showViewer(
   const wizardSelect = element('select', '', { 'aria-label': 'Item to improve' });
   const improveButton = element('button', 'Improve', { type: 'button' });
   improveButton.addEventListener('click', () => {
-    if (!play.session || !walker || !shop?.wizard || shop.at.map !== walker.map || shop.at.x !== walker.x || shop.at.y !== walker.y) {
+    if (
+      !play.session ||
+      !walk.walker ||
+      !shop?.wizard ||
+      shop.at.map !== walk.walker.map ||
+      shop.at.x !== walk.walker.x ||
+      shop.at.y !== walk.walker.y
+    ) {
       info.textContent = 'There is no Wizard shop here.';
       return;
     }
@@ -1647,7 +1671,14 @@ export function showViewer(
   (['attack', 'talk', 'leave'] as const).forEach((choice) => caravanSelect.append(new Option(choice, choice)));
   const caravanButton = element('button', 'Caravan', { type: 'button' });
   caravanButton.addEventListener('click', () => {
-    if (!play.session || !walker || !shop?.caravan || shop.at.map !== walker.map || shop.at.x !== walker.x || shop.at.y !== walker.y) {
+    if (
+      !play.session ||
+      !walk.walker ||
+      !shop?.caravan ||
+      shop.at.map !== walk.walker.map ||
+      shop.at.x !== walk.walker.x ||
+      shop.at.y !== walk.walker.y
+    ) {
       info.textContent = 'There is no caravan here.';
       return;
     }
@@ -1660,7 +1691,14 @@ export function showViewer(
   (['help', 'ignore'] as const).forEach((choice) => thugsSelect.append(new Option(choice, choice)));
   const thugsButton = element('button', 'Thugs', { type: 'button' });
   thugsButton.addEventListener('click', () => {
-    if (!play.session || !walker || !shop?.thugs || shop.at.map !== walker.map || shop.at.x !== walker.x || shop.at.y !== walker.y) {
+    if (
+      !play.session ||
+      !walk.walker ||
+      !shop?.thugs ||
+      shop.at.map !== walk.walker.map ||
+      shop.at.x !== walk.walker.x ||
+      shop.at.y !== walk.walker.y
+    ) {
       info.textContent = 'There are no thugs here.';
       return;
     }
@@ -1673,7 +1711,7 @@ export function showViewer(
   });
   const taleButton = element('button', 'Old man', { type: 'button' });
   taleButton.addEventListener('click', () => {
-    if (!walker || !shop?.tale || shop.at.map !== walker.map || shop.at.x !== walker.x || shop.at.y !== walker.y) {
+    if (!walk.walker || !shop?.tale || shop.at.map !== walk.walker.map || shop.at.x !== walk.walker.x || shop.at.y !== walk.walker.y) {
       info.textContent = 'There is no old man here.';
       return;
     }
@@ -1684,17 +1722,17 @@ export function showViewer(
   gateButton.addEventListener('click', () => {
     if (
       !play.session ||
-      !walker ||
+      !walk.walker ||
       shop?.gate === undefined ||
-      shop.at.map !== walker.map ||
-      shop.at.x !== walker.x ||
-      shop.at.y !== walker.y
+      shop.at.map !== walk.walker.map ||
+      shop.at.x !== walk.walker.x ||
+      shop.at.y !== walk.walker.y
     ) {
       info.textContent = 'There is no magic gate here.';
       return;
     }
     if (!hasGateKey(play.session.records)) {
-      if (previous) walker = previous;
+      if (previous) walk.walker = previous;
       setShop(undefined);
       info.textContent = 'None of your items can open the lock. The party steps back.';
       apply();
@@ -1705,7 +1743,14 @@ export function showViewer(
   });
   const doorButton = element('button', 'Temple door', { type: 'button' });
   doorButton.addEventListener('click', () => {
-    if (!play.session || !walker || !shop?.door || shop.at.map !== walker.map || shop.at.x !== walker.x || shop.at.y !== walker.y) {
+    if (
+      !play.session ||
+      !walk.walker ||
+      !shop?.door ||
+      shop.at.map !== walk.walker.map ||
+      shop.at.x !== walk.walker.x ||
+      shop.at.y !== walk.walker.y
+    ) {
       info.textContent = 'There is no temple door here.';
       return;
     }

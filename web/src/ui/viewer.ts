@@ -41,19 +41,13 @@ import { ALCHEMIST_EVENT, POTION_PRICES, POTION_SPELLS, brew } from '../game/alc
 import { MARKET_PENALTY, type Prices, haggleFactor, sellItem, sellValue } from '../game/market.ts';
 import { COIN_NAMES, carriedSlots, characterSheet } from '../game/partyView.ts';
 import { applyRewards, collectRewards } from '../game/rewards.ts';
-import { fightGroup, fightLabel, fightRound, finishFight, MAX_ROUNDS, startFight, type Fight } from '../game/fightGroup.ts';
-import { opponents, type Commands } from '../game/battleRun.ts';
-import { attemptSpell, castable } from '../game/magic.ts';
-import { magicSlots, spendCharge } from '../game/spells.ts';
-import type { DungeonEntry, EncounterGroup } from '../game/model.ts';
+import { fightGroup } from '../game/fightGroup.ts';
+import type { DungeonEntry } from '../game/model.ts';
 import {
-  applyBattle,
   applyFighters,
   load,
   characterIndexes,
-  characters,
   newSession,
-  partyLost,
   BOARD_DEFAULT,
   QUICK_DEFAULT,
   ROUTINES_DEFAULT,
@@ -76,6 +70,8 @@ import { CGA_HEIGHT, CGA_WIDTH, cgaRgba } from '../game/cga.ts';
 import { keepChange, withChanges } from '../game/dungeonChanges.ts';
 import { DungeonLoop, type LoopSnapshot } from '../game/dungeonLoop.ts';
 import { createPlayState } from './playState.ts';
+import { createFightPanel } from './fightPanel.ts';
+import { element, field } from './dom.ts';
 import { createTacticalView } from './tacticalView.ts';
 import { saveBlocked as saveBlockedBy, saveGame } from './saveGame.ts';
 import { DungeonMachine, type BattlePositions, type Event as MachineEvent } from '../game/dungeonMachine.ts';
@@ -116,17 +112,6 @@ import { MAP_PIXELS, renderMap, renderSheet, SHEET_PIXELS } from './render.ts';
 const VERSION_NAMES: Record<Version, string> = { dos: 'DOS', 'atari-st': 'Atari ST', c64: 'Commodore 64' };
 
 type Kind = 'outdoor' | 'dungeon';
-
-function element<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  text = '',
-  attributes: Record<string, string> = {},
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  node.textContent = text;
-  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
-  return node;
-}
 
 export type StartMode = 'viewer' | 'new' | 'continue';
 
@@ -306,11 +291,6 @@ export function showViewer(
   const change = element('button', 'Use other game files', { type: 'button' });
   change.addEventListener('click', onChange);
 
-  const field = (label: string, select: HTMLSelectElement) => {
-    const wrapper = element('label', `${label} `);
-    wrapper.append(select);
-    return wrapper;
-  };
   controls.append(
     field('Show', kindSelect),
     field('', mapSelect),
@@ -338,7 +318,7 @@ export function showViewer(
   const walkLabel = element('label');
   walkLabel.append(walkBox, ' Walk (arrow keys, S to search)');
   walkBox.addEventListener('change', () => {
-    activeFight = undefined;
+    play.activeFight = undefined;
     commandBox.replaceChildren();
     if (walkBox.checked) {
       play.delve = undefined;
@@ -958,7 +938,7 @@ export function showViewer(
     }
     const group = encounterGroups?.[found.group];
     if (startOutdoor(found.group)) return ' The battle is fought on the board.';
-    if (play.session && group && itemEffects()) return beginFight(group);
+    if (play.session && group && itemEffects()) return fightPanel.begin(group);
     const names = group
       ? group.monsters.map((m, i) => `${data.monsters[m]?.name ?? `monster ${m}`} (about ${group.sizes[i]})`).join(', ')
       : '';
@@ -1120,17 +1100,17 @@ export function showViewer(
   setGameContext(() => {
     if (over) return gameContext({ kind: 'idle' });
     if (play.tactical || play.delve?.board) return gameContext({ kind: 'tactical' });
-    if (play.delve?.loop && kind === 'dungeon' && !activeFight)
+    if (play.delve?.loop && kind === 'dungeon' && !play.activeFight)
       return gameContext({ kind: 'dungeon', prompt: lastPromptLine(play.delve.log) });
-    if (walker && !activeFight) return gameContext({ kind: 'walk' });
+    if (walker && !play.activeFight) return gameContext({ kind: 'walk' });
     return gameContext({ kind: 'idle' });
   });
 
   const hintSituation = (): HintSituation => {
     if (over) return { kind: 'over' };
     if (play.tactical || play.delve?.board) return { kind: 'tactical' };
-    if (play.delve?.loop && kind === 'dungeon' && !activeFight) return { kind: 'dungeon', prompt: lastPromptLine(play.delve.log) };
-    if (walker && !activeFight) return { kind: 'walk' };
+    if (play.delve?.loop && kind === 'dungeon' && !play.activeFight) return { kind: 'dungeon', prompt: lastPromptLine(play.delve.log) };
+    if (walker && !play.activeFight) return { kind: 'walk' };
     return { kind: 'idle' };
   };
   const showHint = () => {
@@ -1165,7 +1145,7 @@ export function showViewer(
       }
       return;
     }
-    if (play.delve?.loop && kind === 'dungeon' && !activeFight && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    if (play.delve?.loop && kind === 'dungeon' && !play.activeFight && !event.ctrlKey && !event.metaKey && !event.altKey) {
       const code = loopKey(event.key, play.delve.board);
       if (code === undefined) return;
       event.preventDefault();
@@ -1177,7 +1157,7 @@ export function showViewer(
       return;
     }
     const way = DIRECTIONS[event.key];
-    if (way && activeFight) {
+    if (way && play.activeFight) {
       event.preventDefault();
       info.textContent = 'Finish the fight first.';
       return;
@@ -1359,104 +1339,26 @@ export function showViewer(
   );
   const battleButton = element('button', 'Fight with the starting party', { type: 'button' });
   const battleLog = element('pre', effects ? '' : 'Battles need the weapon and armour data of one of the versions.');
-  let activeFight: { fight: Fight; live: number[] } | undefined;
   const commandBox = element('div', '', { class: 'controls' });
-  const commandRows: { slot: number; select: HTMLSelectElement; target: HTMLSelectElement }[] = [];
-  const roundButton = element('button', 'Round', { type: 'button' });
-  const spellName = (spell: number) => spellNamesNow()?.[spell] ?? `spell ${spell}`;
-  const buildCommands = () => {
-    commandBox.replaceChildren();
-    commandRows.length = 0;
-    if (!activeFight || !play.session) return;
-    const { fight, live } = activeFight;
-    fight.battle.party.forEach((fighter, slot) => {
-      if (fighter.dead || fighter.down) return;
-      const name = fightLabel(fight, slot);
-      const select = element('select', '', { 'aria-label': `Command for ${name}` });
-      select.append(new Option('Attack', 'attack'), new Option('Wait', 'wait'));
-      magicSlots(play.session!.records[live[slot]]).forEach((magic) =>
-        select.append(new Option(`Cast ${spellName(magic.spell)}`, String(magic.slot))),
-      );
-      castable(play.session!.records[live[slot]], spellRulesNow()).forEach((spell) =>
-        select.append(new Option(`Magic ${spellName(spell)}`, `m${spell}`)),
-      );
-      const target = element('select', '', { 'aria-label': `Target of ${name}` });
-      opponents(fight.battle, slot).forEach((foe) => target.append(new Option(fightLabel(fight, foe), String(foe))));
-      commandRows.push({ slot, select, target });
-      commandBox.append(field(name, select), field('at', target));
-    });
-    commandBox.append(roundButton);
-  };
-  const beginFight = (group: EncounterGroup): string => {
-    if (!play.session || !itemEffects()) return '';
-    const live = characters(play.session);
-    const fight = startFight(
-      live.map((k) => play.session!.records[k]),
-      live.map((k) => partyNames[k] ?? `character ${k}`),
-      group,
-      monstersNow(),
-      itemTable,
-      random,
-      false,
-      live.map((k) => play.session!.poison[k]),
-    );
-    activeFight = { fight, live };
-    battleLog.textContent = '';
-    buildCommands();
-    return ' A fight begins: choose a command for each character and press Round.';
-  };
-  roundButton.addEventListener('click', () => {
-    if (!activeFight || !play.session) return;
-    const { fight, live } = activeFight;
-    const commands: Commands = (slot) => {
-      const row = commandRows.find((entry) => entry.slot === slot);
-      if (!row) return undefined;
-      const target = row.target.value === '' ? undefined : Number(row.target.value);
-      if (row.select.value === 'attack') return target === undefined ? { kind: 'attack' } : { kind: 'attack', target };
-      if (row.select.value === 'wait') return { kind: 'wait' };
-      if (row.select.value.startsWith('m')) {
-        const spell = Number(row.select.value.slice(1));
-        const tried = attemptSpell(play.session!.records[live[slot]], fight.battle.party[slot], spell, spellRulesNow(), random);
-        if (tried === 'poor') return { kind: 'wait' };
-        const fizzle = tried === 'fizzle';
-        return target === undefined ? { kind: 'cast', spell, fizzle } : { kind: 'cast', spell, target, fizzle };
-      }
-      const spell = spendCharge(play.session!.records[live[slot]], Number(row.select.value));
-      if (spell === undefined) return { kind: 'wait' };
-      return target === undefined ? { kind: 'cast', spell } : { kind: 'cast', spell, target };
-    };
-    const lines = fightRound(fight, random, commands, spellNamesNow());
-    const shown = [...(battleLog.textContent ? [battleLog.textContent] : []), ...lines];
-    if (fight.outcome === 'going' && fight.rounds < MAX_ROUNDS) {
-      battleLog.textContent = shown.join('\n');
-      buildCommands();
-      showParty();
-      return;
-    }
-    const result = finishFight(fight, spellNamesNow());
-    applyBattle(play.session, result.party);
-    const loot = giveRewards(play.session.records, result.defeated);
-    activeFight = undefined;
-    buildCommands();
-    showParty();
-    battleLog.textContent = [...shown, ...loot].join('\n');
-    info.textContent = `The fight is over: ${result.outcome === 'won' ? 'the party wins' : result.outcome === 'lost' || partyLost(play.session) ? 'the party is lost' : 'nobody wins'}.`;
-  });
-  battleButton.addEventListener('click', () => {
-    const group = battleGroups[Number(battleSelect.value)];
-    if (!effects || !group) return;
-    const result = fightGroup(
-      startCharacters.map((character) => character.record),
-      startCharacters.map((character) => character.name),
-      group,
-      monstersNow(),
-      itemTable,
-      random,
-    );
-    battleLog.textContent = [
-      ...result.lines,
-      result.outcome === 'won' ? 'The party wins.' : result.outcome === 'lost' ? 'The party is lost.' : 'The fight goes on.',
-    ].join('\n');
+  const fightPanel = createFightPanel({
+    play,
+    commandBox,
+    battleLog,
+    battleButton,
+    battleSelect,
+    battleGroups,
+    effects,
+    startCharacters,
+    info,
+    partyNames,
+    random,
+    itemTable: () => itemTable,
+    monstersNow,
+    itemEffects,
+    spellNamesNow,
+    spellRulesNow,
+    giveRewards,
+    showParty,
   });
   const resumeInside = (dungeon: number): boolean => {
     if (!play.session || !images.dos) return false;
@@ -1478,7 +1380,7 @@ export function showViewer(
     saveBlockedBy({
       exploring: play.delve ? { loading: play.delve.held.loading, board: play.delve.board } : undefined,
       tactical: play.tactical !== undefined,
-      fight: activeFight !== undefined,
+      fight: play.activeFight !== undefined,
     });
   const storeSave = (): string =>
     saveGame({
@@ -1913,7 +1815,7 @@ export function showViewer(
     delveBox.checked = false;
     play.tactical = undefined;
     tacticalCanvas.hidden = true;
-    activeFight = undefined;
+    play.activeFight = undefined;
     loadButton.click();
     if (play.session === before) return;
     over = undefined;

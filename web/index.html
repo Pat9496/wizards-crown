@@ -97,6 +97,45 @@
         background: #7a5c2e;
         outline: 2px solid #f0c75e;
       }
+      main.play canvas {
+        border: 3px solid #7a6a55;
+        box-shadow:
+          0 0 0 3px #14110f,
+          0 0 0 5px #3a3027;
+        margin: 1rem 0;
+      }
+      main.play h1 {
+        letter-spacing: 0.05em;
+        margin: 0 0 1rem;
+      }
+      main.play .hint {
+        margin: 0 0 0.75rem;
+        padding: 0.25rem 0.75rem;
+        font:
+          0.9rem/1.4 ui-monospace,
+          monospace;
+        color: #c9b78f;
+        background: #1c1713;
+        border-left: 3px solid #f0c75e;
+      }
+      main.play .panel {
+        margin: 0 0 0.75rem;
+        padding: 0.5rem 0.75rem;
+        font:
+          0.9rem/1.5 ui-monospace,
+          monospace;
+        background: #1c1713;
+        border: 1px solid #3a3027;
+        white-space: pre-wrap;
+      }
+      main.play .panel:empty {
+        display: none;
+      }
+      main.play .panel .controls {
+        font:
+          1rem/1.5 system-ui,
+          sans-serif;
+      }
       table.rules {
         border-collapse: collapse;
         font-size: 0.85rem;

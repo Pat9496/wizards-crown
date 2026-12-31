@@ -53,6 +53,7 @@ function showTitle(images: GameImages, bundled: GameImages | undefined, note = '
   window.onkeydown = null;
   setGameContext(undefined);
   app.replaceChildren();
+  app.classList.add('play');
   const heading = document.createElement('h1');
   heading.textContent = "Wizard's Crown";
   const button = (text: string, action: () => void, disabled = false): HTMLButtonElement => {

@@ -103,6 +103,7 @@ import {
 } from './dungeonExplore.ts';
 import { gameContext, lastPromptLine } from './gamepad.ts';
 import { setGameContext } from './gamepadView.ts';
+import { keyHint, type HintSituation } from './keyHint.ts';
 import { gameKey } from './keys.ts';
 import { battleLooks, renderBattle } from './battleLook.ts';
 import { enterSquare, squareRoutine } from '../game/dungeonSquares.ts';
@@ -142,6 +143,7 @@ export function showViewer(
 ): void {
   let pendingImport = imported;
   const playing = mode !== 'viewer';
+  root.classList.toggle('play', playing);
   let over: EndState | undefined;
   const data = loadGameData(images);
   const looks: Record<Kind, MapTiles[]> = {
@@ -187,7 +189,9 @@ export function showViewer(
   const heading = element('h1', "Wizard's Crown");
   const versions = element('p', `Versions included: ${data.versions.map((v) => VERSION_NAMES[v]).join(', ')}.`);
   const canvas = element('canvas', '', { width: String(MAP_PIXELS), height: String(MAP_PIXELS), 'aria-label': 'The map' });
-  const info = element('p', 'Move over the map to read a square.', { 'aria-live': 'polite' });
+  const info = element('p', 'Move over the map to read a square.', { 'aria-live': 'polite', class: 'panel' });
+  const hint = element('p', '', { class: 'hint' });
+  hint.hidden = true;
   const controls = element('div', '', { class: 'controls' });
   const context = canvas.getContext('2d');
   if (!context) throw new Error('The browser cannot draw on a canvas');
@@ -281,6 +285,7 @@ export function showViewer(
     draw();
     paintDelve();
     refreshServices();
+    showHint();
   };
 
   kindSelect.addEventListener('change', () => {
@@ -791,7 +796,7 @@ export function showViewer(
     drawTactical();
     return true;
   };
-  const delveLog = element('pre');
+  const delveLog = element('pre', '', { class: 'panel' });
   const delvePanel = element('div');
   delvePanel.style.display = 'flex';
   delvePanel.style.gap = '1em';
@@ -901,9 +906,9 @@ export function showViewer(
     return lines;
   };
   const partyNames = (Object.values(data.startParty)[0]?.characters ?? []).map((character) => character.name);
-  const partyBox = element('pre');
+  const partyBox = element('pre', '', { class: 'panel' });
   const delveRecords = (machine: DungeonMachine): Uint8Array[] => Array.from({ length: partyNames.length }, (_, k) => machine.record(k));
-  const endPanel = element('div', '', { role: 'alert' });
+  const endPanel = element('div', '', { role: 'alert', class: 'panel' });
   endPanel.hidden = true;
   const endMessage = element('p');
   const endContinue = element('button', 'Continue', { type: 'button' });
@@ -918,6 +923,7 @@ export function showViewer(
     endMessage.textContent = state === 'ending' ? 'The game ends here.' : 'The party is lost.';
     endContinue.disabled = localStorage.getItem('wizards-crown-save') === null;
     endPanel.hidden = false;
+    showHint();
   };
   const showParty = () => {
     const records = session ? session.records : delve ? delveRecords(delve.machine) : undefined;
@@ -1222,6 +1228,20 @@ export function showViewer(
     return gameContext({ kind: 'idle' });
   });
 
+  const hintSituation = (): HintSituation => {
+    if (over) return { kind: 'over' };
+    if (tactical || delve?.board) return { kind: 'tactical' };
+    if (delve?.loop && kind === 'dungeon' && !activeFight) return { kind: 'dungeon', prompt: lastPromptLine(delve.log) };
+    if (walker && !activeFight) return { kind: 'walk' };
+    return { kind: 'idle' };
+  };
+  const showHint = () => {
+    if (!playing) return;
+    const text = keyHint(hintSituation());
+    hint.textContent = text;
+    hint.hidden = text === '';
+  };
+
   const DIRECTIONS: Record<string, [number, number]> = {
     ArrowUp: [0, -1],
     ArrowDown: [0, 1],
@@ -1229,7 +1249,7 @@ export function showViewer(
     ArrowRight: [1, 0],
   };
 
-  window.onkeydown = (event) => {
+  const handleKey = (event: KeyboardEvent) => {
     if (event.target instanceof HTMLSelectElement) return;
     if (over) return;
     if (tactical) {
@@ -1315,6 +1335,11 @@ export function showViewer(
       source = 'default';
       apply();
     }
+  };
+
+  window.onkeydown = (event) => {
+    handleKey(event);
+    showHint();
   };
 
   const figureSets: Record<string, FigureTiles[]> = {
@@ -1983,7 +2008,7 @@ export function showViewer(
     over = undefined;
     endPanel.hidden = true;
   });
-  const servicePanel = element('div');
+  const servicePanel = element('div', '', { class: 'panel' });
   if (playing) {
     const section = (key: ServiceKey | undefined, ...nodes: Node[]) => {
       const box = element('div', '', { class: 'controls' });
@@ -2023,6 +2048,7 @@ export function showViewer(
       endPanel,
       canvas,
       tacticalCanvas,
+      hint,
       info,
       servicePanel,
       delvePanel,

@@ -43,7 +43,7 @@ import { COIN_NAMES, carriedSlots, characterSheet } from '../game/partyView.ts';
 import { applyRewards, collectRewards } from '../game/rewards.ts';
 import { fightGroup } from '../game/fightGroup.ts';
 import type { DungeonEntry } from '../game/model.ts';
-import { applyFighters, load, characterIndexes, newSession, type CreatureRules } from '../game/session.ts';
+import { applyFighters, characterIndexes, newSession, type CreatureRules } from '../game/session.ts';
 import {
   ITEM_BYTES,
   ITEM_OFFSET,
@@ -65,7 +65,8 @@ import { createFightPanel } from './fightPanel.ts';
 import { element, field } from './dom.ts';
 import { createTacticalView } from './tacticalView.ts';
 import { saveBlocked as saveBlockedBy, saveGame } from './saveGame.ts';
-import { applyLoadedRules, createRulesState, snapshotRules } from './rulesState.ts';
+import { createLoader } from './loadGame.ts';
+import { createRulesState, snapshotRules } from './rulesState.ts';
 import { engineStatus } from './liveStatus.ts';
 import { DungeonMachine, type BattlePositions, type Event as MachineEvent } from '../game/dungeonMachine.ts';
 import { LiveBoard } from '../game/dungeon/liveBoard.ts';
@@ -1379,56 +1380,46 @@ export function showViewer(
     }
     info.textContent = storeSave();
   });
-  loadButton.addEventListener('click', () => {
-    const fromFile = pendingImport;
-    pendingImport = undefined;
-    const text = fromFile ?? localStorage.getItem('wizards-crown-save');
-    const size = Object.values(data.startParty)[0]?.characters[0]?.record.length;
-    if (!text || !size) {
-      info.textContent = 'There is no saved game.';
-      return;
-    }
-    try {
-      play.session = load(text, size);
-    } catch (error) {
-      info.textContent = fromFile
-        ? `That file is not a saved game, so your saved game was kept (${error instanceof Error ? error.message : 'it could not be read'}).`
-        : error instanceof Error
-          ? error.message
-          : 'The saved game could not be read.';
-      return;
-    }
-    if (fromFile) localStorage.setItem('wizards-crown-save', fromFile);
-    applyLoadedRules(rules, play.session.rules, data.versions, rulesAvailable);
-    rulesSelect.value = rules.creatures;
-    robbedBox.checked = play.session.rules.robbed;
-    inlineBox.checked = rules.inline && images.dos !== undefined;
-    routinesBox.checked = rules.routines && images.dos !== undefined;
-    if (rules.live) rules.live.enabled = routinesBox.checked;
-    quickBox.checked = rules.quick && images.dos !== undefined;
-    if (rules.fights) rules.fights.enabled = quickBox.checked;
-    boardBox.checked = rules.board && images.dos !== undefined;
-    if (rules.boardFights) rules.boardFights.enabled = boardBox.checked;
-    else attachBoard?.();
-    battleRulesSelect.value = rules.battle;
-    rules.itemTable = buildItemTable();
-    drawRules();
-    walkBox.checked = true;
-    kind = 'outdoor';
-    source = 'default';
-    walker = play.session.position;
-    counters = play.session.counters;
-    play.index = walker.map;
-    showParty();
-    info.textContent = 'Game loaded.';
-    apply();
-    if (play.session.inside !== undefined) {
-      const dungeon = play.session.inside;
-      info.textContent = resumeInside(dungeon)
-        ? `Game loaded. The party is back in dungeon ${String.fromCharCode(65 + dungeon)}.`
-        : 'Game loaded, but the dungeon cannot be entered with the files at hand, so the party stands outside.';
-    }
-  });
+  loadButton.addEventListener(
+    'click',
+    createLoader({
+      play,
+      rules,
+      versions: data.versions,
+      available: rulesAvailable,
+      dos: images.dos !== undefined,
+      recordSize: Object.values(data.startParty)[0]?.characters[0]?.record.length,
+      takeImport: () => {
+        const taken = pendingImport;
+        pendingImport = undefined;
+        return taken;
+      },
+      stored: () => localStorage.getItem('wizards-crown-save'),
+      store: (text) => localStorage.setItem('wizards-crown-save', text),
+      rulesSelect,
+      battleRulesSelect: () => battleRulesSelect,
+      robbedBox,
+      inlineBox,
+      routinesBox,
+      quickBox,
+      boardBox,
+      walkBox,
+      attachBoard: () => attachBoard?.(),
+      buildItemTable,
+      drawRules,
+      placeOutside: (loaded) => {
+        kind = 'outdoor';
+        source = 'default';
+        walker = loaded.position;
+        counters = loaded.counters;
+        play.index = walker.map;
+      },
+      showParty,
+      apply,
+      resumeInside,
+      info,
+    }),
+  );
   controls.append(saveButton, loadButton);
   const healerSelect = element('select', '', { 'aria-label': 'First aid given by' });
   const patientSelect = element('select', '', { 'aria-label': 'First aid given to' });

@@ -121,3 +121,14 @@ export function endState(records: readonly Uint8Array[], events: readonly Event[
   const party = characterIndexes(records);
   return party.length > 0 && party.every((k) => records[k][LIFE_OFFSET] === 0) ? 'lost' : undefined;
 }
+
+export function autosaveDue(state: {
+  playing: boolean;
+  over: boolean;
+  busy: boolean;
+  left: boolean;
+  fought: boolean;
+  saved: boolean;
+}): boolean {
+  return state.playing && !state.over && !state.busy && (state.left || state.fought || state.saved);
+}

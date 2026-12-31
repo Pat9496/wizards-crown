@@ -95,6 +95,7 @@ import {
   resumeEntry,
   robbedIn,
   savesDungeon,
+  autosaveDue,
   trackDungeon,
   withPosition,
   type EndState,
@@ -689,6 +690,7 @@ export function showViewer(
       return;
     }
     info.textContent = 'The battle is over.';
+    autosave({ left: false, fought: true, saved: false });
   };
   const startTactical = () => {
     const pending = pendingBattle;
@@ -1135,6 +1137,11 @@ export function showViewer(
       delveBox.checked = false;
       returnOutside();
     }
+    autosave({
+      left: delve === undefined,
+      fought: fightLines.length > 0,
+      saved: delve?.machine.events.some((event) => event.kind === 'save') ?? false,
+    });
     return lines.join('\n');
   };
 
@@ -1148,6 +1155,8 @@ export function showViewer(
     if (!delve?.loop) return;
     const loop = delve.loop;
     const machine = delve.machine;
+    const boardBefore = delve.board;
+    const squareSaved = savesDungeon(delve.held, snapshot.events);
     delve.held = trackDungeon(delve.held, snapshot);
     index = followDungeon(delve.held, index);
     delve.x = snapshot.column;
@@ -1162,6 +1171,7 @@ export function showViewer(
     delve.board = boardShown(delve.board, snapshot.events);
     if (robbedIn(snapshot.events)) delve.robbed = true;
     delve.log = foldLog(delve.log, snapshot.events, dungeonText);
+    const fought = fightLines.length > 0 || (boardBefore && !delve.board);
     delve.log.push(...fightLines);
     fightLines.length = 0;
     delveLog.textContent = delve.log.join('\n');
@@ -1180,6 +1190,7 @@ export function showViewer(
     apply();
     if (left && robbed) info.textContent = 'The characters are robbed and leave the dungeon.';
     else if (returned) info.textContent = 'The party leaves the dungeon and stands outside again.';
+    autosave({ left: returned, fought, saved: squareSaved });
   };
   const pressLoop = (code: number) => {
     if (!delve?.loop) return;
@@ -1542,12 +1553,12 @@ export function showViewer(
   };
   const saveButton = element('button', 'Save game', { type: 'button' });
   const loadButton = element('button', 'Load game', { type: 'button' });
-  saveButton.addEventListener('click', () => {
-    if (!session) return;
-    if (delve && (delve.held.loading || tactical || delve.board || activeFight)) {
-      info.textContent = 'The game cannot be saved in the middle of a fight or while a dungeon is loading.';
-      return;
-    }
+  const saveBlocked = (): boolean =>
+    delve !== undefined && (delve.held.loading || tactical !== undefined || delve.board || activeFight !== undefined);
+  const storeSave = (): string => {
+    if (!session) return 'There is no game to save.';
+    const size = Object.values(data.startParty)[0]?.characters[0]?.record.length;
+    const before = session.inside;
     if (delve?.loop) {
       keepDungeon(delve.held.dungeon, delve.machine);
       session.inside = delve.held.dungeon;
@@ -1561,8 +1572,28 @@ export function showViewer(
       quick: quickWanted,
       board: boardWanted,
     };
-    localStorage.setItem('wizards-crown-save', save(session));
-    info.textContent = 'Game saved.';
+    try {
+      const text = save(session);
+      if (size) load(text, size);
+      localStorage.setItem('wizards-crown-save', text);
+    } catch {
+      session.inside = before;
+      return 'The game could not be saved.';
+    }
+    return 'Game saved.';
+  };
+  const autosave = (triggers: { left: boolean; fought: boolean; saved: boolean }) => {
+    if (!autosaveDue({ playing, over: over !== undefined, busy: saveBlocked(), ...triggers })) return;
+    const message = storeSave();
+    if (message !== 'Game saved.') info.textContent = message;
+  };
+  saveButton.addEventListener('click', () => {
+    if (!session) return;
+    if (saveBlocked()) {
+      info.textContent = 'The game cannot be saved in the middle of a fight or while a dungeon is loading.';
+      return;
+    }
+    info.textContent = storeSave();
   });
   loadButton.addEventListener('click', () => {
     const fromFile = pendingImport;

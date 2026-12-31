@@ -3,6 +3,7 @@ import type { Event } from '../src/game/dungeonMachine.ts';
 import { LIFE_OFFSET } from '../src/game/session.ts';
 import { IN_USE_OFFSET } from '../src/game/town.ts';
 import {
+  autosaveDue,
   boardShown,
   endState,
   dungeonKey,
@@ -213,5 +214,25 @@ describe('endState', () => {
 
   it('ignores other events', () => {
     expect(endState([member(5)], [{ kind: 'leave' }])).toBeUndefined();
+  });
+});
+
+describe('autosaveDue', () => {
+  const idle = { playing: true, over: false, busy: false, left: false, fought: false, saved: false };
+
+  it('saves on leaving, after a fight and on a save square', () => {
+    expect(autosaveDue({ ...idle, left: true })).toBe(true);
+    expect(autosaveDue({ ...idle, fought: true })).toBe(true);
+    expect(autosaveDue({ ...idle, saved: true })).toBe(true);
+  });
+
+  it('does not save without a trigger', () => {
+    expect(autosaveDue(idle)).toBe(false);
+  });
+
+  it('does not save in the viewer, after the game is over or in the middle of a fight', () => {
+    expect(autosaveDue({ ...idle, left: true, playing: false })).toBe(false);
+    expect(autosaveDue({ ...idle, left: true, over: true })).toBe(false);
+    expect(autosaveDue({ ...idle, left: true, busy: true })).toBe(false);
   });
 });

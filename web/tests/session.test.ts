@@ -96,6 +96,20 @@ describe('a game session', () => {
     delete old.dungeons;
     expect(load(JSON.stringify(old), 162).dungeons).toEqual({});
   });
+  it('keeps the dungeon the party stands in through a save and loads a save made without one', () => {
+    const session = newSession(start());
+    expect(load(save(session), 162).inside).toBeUndefined();
+    session.inside = 6;
+    expect(load(save(session), 162).inside).toBe(6);
+    session.inside = 0;
+    expect(load(save(session), 162).inside).toBe(0);
+    session.inside = undefined;
+    expect('inside' in JSON.parse(save(session))).toBe(false);
+  });
+  it('refuses a damaged dungeon number in a save', () => {
+    const saved = JSON.parse(save(newSession(start()))) as Record<string, unknown>;
+    for (const inside of [12, -1, 1.5, '3', null]) expect(() => load(JSON.stringify({ ...saved, inside }), 162)).toThrow();
+  });
   it('refuses damaged dungeon data in a save', () => {
     const session = newSession(start());
     const saved = JSON.parse(save(session)) as Record<string, unknown>;

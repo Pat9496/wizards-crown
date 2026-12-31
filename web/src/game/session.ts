@@ -57,6 +57,7 @@ export interface Session {
   story: Uint8Array;
   dungeons: DungeonChanges;
   rules: Rules;
+  inside?: number | undefined;
 }
 
 export function newSession(start: StartParty): Session {
@@ -137,6 +138,12 @@ function readDungeons(raw: unknown): DungeonChanges {
   return out;
 }
 
+function readInside(raw: unknown): number | undefined {
+  if (raw === undefined) return undefined;
+  if (!Number.isInteger(raw) || (raw as number) < 0 || (raw as number) > 11) throw new Error('A saved game holds a damaged dungeon');
+  return raw as number;
+}
+
 function readRules(raw: unknown): Rules {
   if (raw === undefined) return defaultRules();
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new Error('A saved game holds damaged rules');
@@ -181,13 +188,14 @@ export function save(session: Session): string {
       Object.entries(session.dungeons).map(([letter, change]) => [letter, { map: hex(change.map), settings: hex(change.settings) }]),
     ),
     rules: session.rules,
+    inside: session.inside,
   });
 }
 
 export function load(text: string, recordSize: number): Session {
   const raw: unknown = JSON.parse(text);
   if (typeof raw !== 'object' || raw === null) throw new Error('A saved game is not a record');
-  const { records, position, counters, hour, clock, poison, story, dungeons, rules } = raw as Record<string, unknown>;
+  const { records, position, counters, hour, clock, poison, story, dungeons, rules, inside } = raw as Record<string, unknown>;
   const where = position as Record<string, unknown> | null;
   if (!Array.isArray(records) || records.length === 0 || !where) throw new Error('A saved game is incomplete');
   const { map, x, y } = where;
@@ -201,5 +209,6 @@ export function load(text: string, recordSize: number): Session {
     story: story === undefined ? new Uint8Array(STORY_COUNT) : unhex(story, STORY_COUNT),
     dungeons: readDungeons(dungeons),
     rules: readRules(rules),
+    ...(inside === undefined ? {} : { inside: readInside(inside) }),
   };
 }

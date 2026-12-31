@@ -1,4 +1,5 @@
 import type { Event } from '../game/dungeonMachine.ts';
+import type { DungeonEntry } from '../game/model.ts';
 import { gameKey } from './keys.ts';
 
 const COLUMN_BYTE = 79;
@@ -30,6 +31,14 @@ export function withPosition(record: Uint8Array, source: Uint8Array): Uint8Array
   const copy = record.slice();
   for (let byte = COLUMN_BYTE; byte <= FACING_BYTE; byte++) copy[byte] = source[byte];
   return copy;
+}
+
+export function resumeEntry(records: readonly Uint8Array[]): DungeonEntry {
+  return {
+    columns: records.map((record) => record[COLUMN_BYTE]),
+    rows: records.map((record) => record[COLUMN_BYTE + 1]),
+    facing: records.map((record) => record[FACING_BYTE]),
+  };
 }
 
 export function foldLog(log: readonly string[], events: readonly Event[], text: (index: number) => string, limit = LOG_LIMIT): string[] {

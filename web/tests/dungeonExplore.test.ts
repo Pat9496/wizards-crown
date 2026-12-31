@@ -7,6 +7,7 @@ import {
   followDungeon,
   foldLog,
   loopKey,
+  resumeEntry,
   robbedIn,
   savesDungeon,
   trackDungeon,
@@ -169,5 +170,14 @@ describe('loopKey', () => {
     expect(loopKey('ArrowRight', true)).toBe(0xcd);
     expect(loopKey('y', true)).toBe(0x79);
     expect(loopKey('Enter', true)).toBe(0x0d);
+  });
+});
+
+describe('resumeEntry', () => {
+  it('reads the square and facing of every character from its record', () => {
+    const records = [new Uint8Array(162), new Uint8Array(162)];
+    records[0].set([3, 4, 2], 79);
+    records[1].set([5, 6, 4], 79);
+    expect(resumeEntry(records)).toEqual({ columns: [3, 5], rows: [4, 6], facing: [2, 4] });
   });
 });

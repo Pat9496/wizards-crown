@@ -45,7 +45,7 @@ import { fightGroup, fightLabel, fightRound, finishFight, MAX_ROUNDS, startFight
 import { opponents, type Commands } from '../game/battleRun.ts';
 import { attemptSpell, castable } from '../game/magic.ts';
 import { magicSlots, spendCharge } from '../game/spells.ts';
-import type { EncounterGroup } from '../game/model.ts';
+import type { DungeonEntry, EncounterGroup } from '../game/model.ts';
 import {
   applyBattle,
   applyFighters,
@@ -91,6 +91,7 @@ import {
   followDungeon,
   foldLog,
   loopKey,
+  resumeEntry,
   robbedIn,
   savesDungeon,
   trackDungeon,
@@ -371,9 +372,10 @@ export function showViewer(
   const delveBox = element('input', '', { type: 'checkbox' });
   const delveLabel = element('label');
   delveLabel.append(delveBox, ' Explore (keys)');
-  const startDelve = (keep: boolean): void => {
+  const startDelve = (keep: boolean, resume?: DungeonEntry): void => {
     const letter = String.fromCharCode(65 + index);
-    const entry = data.dungeonEntries.dos?.[letter]?.[0];
+    const base = data.dungeonEntries.dos?.[letter]?.[0];
+    const entry = resume ?? base;
     const extras = data.dungeons[index].extras.dos;
     const settings = data.dungeons[index].settings.dos;
     const dos = data.dungeons[index].variants.dos;
@@ -1499,10 +1501,32 @@ export function showViewer(
       result.outcome === 'won' ? 'The party wins.' : result.outcome === 'lost' ? 'The party is lost.' : 'The fight goes on.',
     ].join('\n');
   });
+  const resumeInside = (dungeon: number): boolean => {
+    if (!session || !images.dos) return false;
+    outside = { ...session.position };
+    kind = 'dungeon';
+    index = dungeon;
+    delveBox.checked = true;
+    startDelve(true, resumeEntry(session.records));
+    if (delve) return true;
+    kind = 'outdoor';
+    index = outside.map;
+    delveBox.checked = false;
+    outside = undefined;
+    return false;
+  };
   const saveButton = element('button', 'Save game', { type: 'button' });
   const loadButton = element('button', 'Load game', { type: 'button' });
   saveButton.addEventListener('click', () => {
     if (!session) return;
+    if (delve && (delve.held.loading || tactical || delve.board || activeFight)) {
+      info.textContent = 'The game cannot be saved in the middle of a fight or while a dungeon is loading.';
+      return;
+    }
+    if (delve?.loop) {
+      keepDungeon(delve.held.dungeon, delve.machine);
+      session.inside = delve.held.dungeon;
+    } else session.inside = undefined;
     session.rules = {
       creatures: creatureRulesFrom,
       battle: battleRulesFrom,
@@ -1564,6 +1588,12 @@ export function showViewer(
     showParty();
     info.textContent = 'Game loaded.';
     apply();
+    if (session.inside !== undefined) {
+      const dungeon = session.inside;
+      info.textContent = resumeInside(dungeon)
+        ? `Game loaded. The party is back in dungeon ${String.fromCharCode(65 + dungeon)}.`
+        : 'Game loaded, but the dungeon cannot be entered with the files at hand, so the party stands outside.';
+    }
   });
   controls.append(saveButton, loadButton);
   const healerSelect = element('select', '', { 'aria-label': 'First aid given by' });

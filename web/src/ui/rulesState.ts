@@ -3,6 +3,7 @@ import type { LiveBoard } from '../game/dungeon/liveBoard.ts';
 import type { LiveFights } from '../game/dungeon/liveFights.ts';
 import type { LiveRoutines } from '../game/dungeon/routines/live.ts';
 import type { FighterItem } from '../game/fighters.ts';
+import type { Shadow } from './dungeonShadow.ts';
 import { BOARD_DEFAULT, QUICK_DEFAULT, ROUTINES_DEFAULT, type CreatureRules, type Rules } from '../game/session.ts';
 
 export interface RulesState {
@@ -16,6 +17,8 @@ export interface RulesState {
   live: LiveRoutines | undefined;
   fights: LiveFights | undefined;
   boardFights: LiveBoard | undefined;
+  shadow: Shadow | undefined;
+  attachBoard: (() => void) | undefined;
 }
 
 export function createRulesState(battle: Version): RulesState {
@@ -30,6 +33,8 @@ export function createRulesState(battle: Version): RulesState {
     live: undefined,
     fights: undefined,
     boardFights: undefined,
+    shadow: undefined,
+    attachBoard: undefined,
   };
 }
 

@@ -8,6 +8,7 @@ describe('createWalkState', () => {
     expect(walk.source).toBe('default');
     expect(walk.walker).toBeUndefined();
     expect(walk.outside).toBeUndefined();
+    expect(walk.previous).toBeUndefined();
     expect(walk.counters.length).toBe(0);
   });
 
@@ -16,6 +17,8 @@ describe('createWalkState', () => {
     const second = createWalkState();
     expect(first.counters).not.toBe(second.counters);
     first.walker = { map: 1, x: 2, y: 3 };
+    first.previous = { map: 4, x: 5, y: 6 };
     expect(second.walker).toBeUndefined();
+    expect(second.previous).toBeUndefined();
   });
 });

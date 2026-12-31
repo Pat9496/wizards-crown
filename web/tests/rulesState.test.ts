@@ -30,6 +30,8 @@ describe('createRulesState', () => {
       live: undefined,
       fights: undefined,
       boardFights: undefined,
+      shadow: undefined,
+      attachBoard: undefined,
     });
   });
 

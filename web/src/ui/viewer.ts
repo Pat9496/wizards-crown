@@ -130,13 +130,20 @@ export function showViewer(
   let look = 0;
   let zones = false;
   let marks = false;
-  let previous: Position | undefined;
   const fightLines: string[] = [];
-  let shadow: Shadow | undefined;
   const rules = createRulesState(defaultBattleRules(data));
-  let attachBoard: (() => void) | undefined;
   const play = createPlayState();
   const walk = createWalkState();
+  const boxes = {
+    walk: element('input', '', { type: 'checkbox' }),
+    delve: element('input', '', { type: 'checkbox' }),
+    tactical: element('input', '', { type: 'checkbox' }),
+    inline: element('input', '', { type: 'checkbox' }),
+    routines: element('input', '', { type: 'checkbox' }),
+    quick: element('input', '', { type: 'checkbox' }),
+    board: element('input', '', { type: 'checkbox' }),
+    robbed: element('input', '', { type: 'checkbox' }),
+  };
 
   root.replaceChildren();
   const heading = element('h1', "Wizard's Crown");
@@ -244,7 +251,7 @@ export function showViewer(
   kindSelect.addEventListener('change', () => {
     walk.kind = kindSelect.value === 'dungeon' ? 'dungeon' : 'outdoor';
     play.delve = undefined;
-    delveBox.checked = false;
+    boxes.delve.checked = false;
     play.index = 0;
     walk.source = 'default';
     apply();
@@ -253,7 +260,7 @@ export function showViewer(
     play.index = Number(mapSelect.value);
     walk.source = 'default';
     play.delve = undefined;
-    delveBox.checked = false;
+    boxes.delve.checked = false;
     apply();
   });
   lookSelect.addEventListener('change', () => {
@@ -302,15 +309,14 @@ export function showViewer(
     info.textContent = parts.join(', ');
   });
 
-  const walkBox = element('input', '', { type: 'checkbox' });
   const walkLabel = element('label');
-  walkLabel.append(walkBox, ' Walk (arrow keys, S to search)');
-  walkBox.addEventListener('change', () => {
+  walkLabel.append(boxes.walk, ' Walk (arrow keys, S to search)');
+  boxes.walk.addEventListener('change', () => {
     play.activeFight = undefined;
     commandBox.replaceChildren();
-    if (walkBox.checked) {
+    if (boxes.walk.checked) {
       play.delve = undefined;
-      delveBox.checked = false;
+      boxes.delve.checked = false;
       walk.kind = 'outdoor';
       walk.source = 'default';
       const start = Object.values(data.startParty)[0];
@@ -329,9 +335,8 @@ export function showViewer(
   });
   controls.append(walkLabel);
 
-  const delveBox = element('input', '', { type: 'checkbox' });
   const delveLabel = element('label');
-  delveLabel.append(delveBox, ' Explore (keys)');
+  delveLabel.append(boxes.delve, ' Explore (keys)');
   const startDelve = (keep: boolean, resume?: DungeonEntry): void => {
     const letter = String.fromCharCode(65 + play.index);
     const base = data.dungeonEntries.dos?.[letter]?.[0];
@@ -341,13 +346,13 @@ export function showViewer(
     const dos = data.dungeons[play.index].variants.dos;
     const start = data.startParty.dos;
     const exe = images.dos;
-    if (!delveBox.checked || !entry || !extras || !settings || !dos || !start || !exe) {
+    if (!boxes.delve.checked || !entry || !extras || !settings || !dos || !start || !exe) {
       play.delve = undefined;
-      delveBox.checked = false;
+      boxes.delve.checked = false;
       apply();
       return;
     }
-    walkBox.checked = false;
+    boxes.walk.checked = false;
     walk.walker = undefined;
     const kept = keep && play.session ? play.session : newSession(start);
     if (kept !== play.session) {
@@ -360,7 +365,7 @@ export function showViewer(
     const raw = files.read(`dmap${lower}.src`).slice(0, GRID_SIZE * GRID_SIZE);
     const startSettings = files.read(`ddat${lower}.src`).slice(0, settings.length);
     const fightHere = (monsters: number[], sizes: number[], fighting: DungeonMachine, positions: BattlePositions) => {
-      if (tacticalBox.checked) {
+      if (boxes.tactical.checked) {
         play.pendingBattle = { monsters, sizes, positions };
         fightLines.push('The battle is fought on the board.');
         return;
@@ -390,7 +395,7 @@ export function showViewer(
       );
     };
     let loop: DungeonLoop | undefined;
-    const inlineNow = inlineBox.checked;
+    const inlineNow = boxes.inline.checked;
     const draws = new Draws(random);
     try {
       loop = new DungeonLoop({
@@ -403,13 +408,13 @@ export function showViewer(
         header: start.header,
         random: (most) => {
           const value = draws.next(most);
-          shadow?.record(most, value);
+          rules.shadow?.record(most, value);
           return value;
         },
         files: withChosenMonsters(files, chosenMonsterStats),
         entry,
         inline: inlineNow,
-        robbery: robbedBox.checked,
+        robbery: boxes.robbed.checked,
         battle: fightHere,
       });
     } catch {
@@ -445,11 +450,11 @@ export function showViewer(
       ...(loop ? { loop } : {}),
     };
     delveLog.textContent = '';
-    shadow = undefined;
+    rules.shadow = undefined;
     rules.live = undefined;
     rules.fights = undefined;
     rules.boardFights = undefined;
-    attachBoard = undefined;
+    rules.attachBoard = undefined;
     showShadow();
     showLive();
     showParty();
@@ -468,9 +473,9 @@ export function showViewer(
             script: scripts.script,
             dungeon: play.index,
             draws,
-            record: (most, value) => shadow?.record(most, value),
+            record: (most, value) => rules.shadow?.record(most, value),
           });
-          rules.live.enabled = routinesBox.checked;
+          rules.live.enabled = boxes.routines.checked;
         }
         const quick = quickScripts(exe, start);
         if (quick) {
@@ -478,23 +483,23 @@ export function showViewer(
             loop: watched,
             scripts: quick,
             draws,
-            record: (most, value) => shadow?.record(most, value),
+            record: (most, value) => rules.shadow?.record(most, value),
           });
-          rules.fights.enabled = quickBox.checked;
+          rules.fights.enabled = boxes.quick.checked;
         }
-        attachBoard = () => {
-          if (rules.boardFights || !boardBox.checked) return;
+        rules.attachBoard = () => {
+          if (rules.boardFights || !boxes.board.checked) return;
           const lifted = boardScripts(exe, start);
           if (!lifted) return;
           rules.boardFights = new LiveBoard({
             loop: watched,
             scripts: lifted,
             draws,
-            record: (most, value) => shadow?.record(most, value),
+            record: (most, value) => rules.shadow?.record(most, value),
           });
         };
-        attachBoard();
-        shadow = new Shadow({
+        rules.attachBoard();
+        rules.shadow = new Shadow({
           capture: () => frameOf(watched, party),
           extras: (dungeon) => data.dungeons[dungeon]?.extras.dos,
           dungeon: play.index,
@@ -512,18 +517,18 @@ export function showViewer(
       }
     } else info.textContent = 'Exploring: use the arrow keys.';
   };
-  delveBox.addEventListener('change', () => startDelve(false));
+  boxes.delve.addEventListener('change', () => startDelve(false));
   const enterDungeon = (dungeon: number, base: string): string => {
     if (!walk.walker) return base;
     walk.outside = { ...walk.walker };
     walk.kind = 'dungeon';
     play.index = dungeon;
-    delveBox.checked = true;
+    boxes.delve.checked = true;
     startDelve(true);
     if (play.delve) return `${base} The party enters dungeon ${String.fromCharCode(65 + dungeon)}.`;
     walk.kind = 'outdoor';
     play.index = walk.outside.map;
-    delveBox.checked = false;
+    boxes.delve.checked = false;
     walk.outside = undefined;
     apply();
     return `${base} The way cannot be followed with the files at hand.`;
@@ -532,67 +537,61 @@ export function showViewer(
     if (!walk.outside) return false;
     walk.walker = walk.outside;
     walk.outside = undefined;
-    previous = undefined;
+    walk.previous = undefined;
     walk.kind = 'outdoor';
     walk.source = 'default';
     play.index = walk.walker.map;
-    walkBox.checked = true;
+    boxes.walk.checked = true;
     if (play.session) {
       play.session.position = { ...walk.walker };
       walk.counters = play.session.counters;
     }
     return true;
   };
-  const tacticalBox = element('input', '', { type: 'checkbox' });
-  tacticalBox.checked = images.dos !== undefined;
+  boxes.tactical.checked = images.dos !== undefined;
   const tacticalLabel = element('label');
-  tacticalLabel.append(tacticalBox, ' Original tactical battles');
+  tacticalLabel.append(boxes.tactical, ' Original tactical battles');
   tacticalLabel.title = 'Dungeon fights use this only when the fights inside the dungeon loop are off';
-  const inlineBox = element('input', '', { type: 'checkbox' });
-  inlineBox.checked = images.dos !== undefined;
-  inlineBox.addEventListener('change', () => {
-    rules.inline = inlineBox.checked;
+  boxes.inline.checked = images.dos !== undefined;
+  boxes.inline.addEventListener('change', () => {
+    rules.inline = boxes.inline.checked;
   });
-  const routinesBox = element('input', '', { type: 'checkbox' });
-  routinesBox.checked = rules.routines && images.dos !== undefined;
-  routinesBox.addEventListener('change', () => {
-    rules.routines = routinesBox.checked;
-    if (rules.live) rules.live.enabled = routinesBox.checked;
+  boxes.routines.checked = rules.routines && images.dos !== undefined;
+  boxes.routines.addEventListener('change', () => {
+    rules.routines = boxes.routines.checked;
+    if (rules.live) rules.live.enabled = boxes.routines.checked;
     showLive();
   });
-  const quickBox = element('input', '', { type: 'checkbox' });
-  quickBox.checked = rules.quick && images.dos !== undefined;
-  quickBox.addEventListener('change', () => {
-    rules.quick = quickBox.checked;
-    if (rules.fights) rules.fights.enabled = quickBox.checked;
+  boxes.quick.checked = rules.quick && images.dos !== undefined;
+  boxes.quick.addEventListener('change', () => {
+    rules.quick = boxes.quick.checked;
+    if (rules.fights) rules.fights.enabled = boxes.quick.checked;
     showLive();
   });
-  const boardBox = element('input', '', { type: 'checkbox' });
-  boardBox.checked = rules.board && images.dos !== undefined;
-  boardBox.addEventListener('change', () => {
-    rules.board = boardBox.checked;
-    if (rules.boardFights) rules.boardFights.enabled = boardBox.checked;
-    else attachBoard?.();
+  boxes.board.checked = rules.board && images.dos !== undefined;
+  boxes.board.addEventListener('change', () => {
+    rules.board = boxes.board.checked;
+    if (rules.boardFights) rules.boardFights.enabled = boxes.board.checked;
+    else rules.attachBoard?.();
     showLive();
   });
   const boardLabel = element('label');
-  boardLabel.append(boardBox, ' Board fights in the engine');
+  boardLabel.append(boxes.board, ' Board fights in the engine');
   boardLabel.title =
     'Off by default: the ported engine plays the fight board when you answer n, and the board is drawn exactly as the DOS program draws it, but every key replays the fight from its start, so long fights get slower; the set-up before the board and the steps after the fight stay with the DOS program';
   const quickLabel = element('label');
-  quickLabel.append(quickBox, ' Quick combat in the engine');
+  quickLabel.append(boxes.quick, ' Quick combat in the engine');
   quickLabel.title =
     'The ported engine plays the quick combat when you answer y; board fights, camps and the steps after a fight stay with the DOS program';
   const routinesLabel = element('label');
-  routinesLabel.append(routinesBox, ' Square routines in the engine');
+  routinesLabel.append(boxes.routines, ' Square routines in the engine');
   routinesLabel.title = 'The ported engine runs the square routines it can; board fights, camps and file loads stay with the DOS program';
   const inlineLabel = element('label');
-  inlineLabel.append(inlineBox, ' Fights inside the dungeon loop');
+  inlineLabel.append(boxes.inline, ' Fights inside the dungeon loop');
   inlineLabel.title = 'Read when Explore is switched on';
-  const robbedBox = element('input', '', { type: 'checkbox' });
-  robbedBox.checked = true;
+  boxes.robbed.checked = true;
   const robbedLabel = element('label');
-  robbedLabel.append(robbedBox, ' Lost fights rob the party');
+  robbedLabel.append(boxes.robbed, ' Lost fights rob the party');
   const battleLookSelect = element('select', '', { 'aria-label': 'Battle look' });
   const battle = battleLooks(images);
   battle.looks.forEach((entry, n) => battleLookSelect.append(new Option(entry.label, String(n))));
@@ -615,8 +614,8 @@ export function showViewer(
     battleLookSelect,
     tacticalCanvas,
     tacticalContext,
-    robbedBox,
-    delveBox,
+    robbedBox: boxes.robbed,
+    delveBox: boxes.delve,
     delveLog,
     info,
     random: (most) => random(most),
@@ -628,7 +627,7 @@ export function showViewer(
   const startOutdoor = (group: number): boolean => {
     const exe = images.dos;
     const start = data.startParty.dos;
-    if (!tacticalBox.checked || !exe || !start || !play.session || !walk.walker) return false;
+    if (!boxes.tactical.checked || !exe || !start || !play.session || !walk.walker) return false;
     const battle = new TacticalBattle({
       exe: exe.read('wc.exe'),
       letter: 0,
@@ -675,23 +674,23 @@ export function showViewer(
   const shadowView = element('div');
   shadowView.append(shadowStatus, shadowLog);
   const showShadow = () => {
-    shadowView.hidden = !shadowBox.checked || !shadow;
-    shadowStatus.textContent = shadow ? [shadow.summary(), shadow.skips()].filter((part) => part !== '').join('. ') : '';
-    shadowLog.textContent = shadow?.lines().join('\n') ?? '';
+    shadowView.hidden = !shadowBox.checked || !rules.shadow;
+    shadowStatus.textContent = rules.shadow ? [rules.shadow.summary(), rules.shadow.skips()].filter((part) => part !== '').join('. ') : '';
+    shadowLog.textContent = rules.shadow?.lines().join('\n') ?? '';
   };
   shadowBox.addEventListener('change', () => {
-    if (shadowBox.checked) shadow?.resume();
+    if (shadowBox.checked) rules.shadow?.resume();
     showShadow();
   });
   const liveStatus = element('p');
   const showLive = () => {
     const status = engineStatus({
       routines: rules.live,
-      routinesOn: routinesBox.checked,
+      routinesOn: boxes.routines.checked,
       quick: rules.fights,
-      quickOn: quickBox.checked,
+      quickOn: boxes.quick.checked,
       board: rules.boardFights,
-      boardOn: boardBox.checked,
+      boardOn: boxes.board.checked,
     });
     liveStatus.hidden = status.hidden;
     liveStatus.textContent = status.text;
@@ -984,7 +983,7 @@ export function showViewer(
     if (play.pendingBattle) tacticalView.start();
     if (play.delve.machine.events.some((event) => event.kind === 'leave' || event.kind === 'ending')) {
       play.delve = undefined;
-      delveBox.checked = false;
+      boxes.delve.checked = false;
       returnOutside();
     }
     autosave({
@@ -1034,7 +1033,7 @@ export function showViewer(
     let returned = false;
     if (left) {
       play.delve = undefined;
-      delveBox.checked = false;
+      boxes.delve.checked = false;
       returned = returnOutside();
     }
     apply();
@@ -1053,8 +1052,8 @@ export function showViewer(
     }
     fightLines.length = 0;
     const held = play.delve.held;
-    play.delve.loop.robbery = robbedBox.checked;
-    const checking = shadowBox.checked ? shadow : undefined;
+    play.delve.loop.robbery = boxes.robbed.checked;
+    const checking = shadowBox.checked ? rules.shadow : undefined;
     checking?.begin(code);
     play.delve.loop.press(code);
     const snapshot = play.delve.loop.snapshot();
@@ -1164,7 +1163,7 @@ export function showViewer(
     if (walk.walker && direction) {
       event.preventDefault();
       const result = step(data.maps, walk.walker, direction[0], direction[1]);
-      if (result.kind === 'moved') previous = walk.walker;
+      if (result.kind === 'moved') walk.previous = walk.walker;
       walk.walker = result.position;
       if (play.session) play.session.position = { ...walk.walker };
       play.index = walk.walker.map;
@@ -1335,12 +1334,12 @@ export function showViewer(
     walk.outside = { ...play.session.position };
     walk.kind = 'dungeon';
     play.index = dungeon;
-    delveBox.checked = true;
+    boxes.delve.checked = true;
     startDelve(true, resumeEntry(play.session.records));
     if (play.delve) return true;
     walk.kind = 'outdoor';
     play.index = walk.outside.map;
-    delveBox.checked = false;
+    boxes.delve.checked = false;
     walk.outside = undefined;
     return false;
   };
@@ -1356,7 +1355,7 @@ export function showViewer(
     saveGame({
       session: play.session,
       recordSize: Object.values(data.startParty)[0]?.characters[0]?.record.length,
-      rules: snapshotRules(rules, robbedBox.checked),
+      rules: snapshotRules(rules, boxes.robbed.checked),
       exploring: play.delve?.loop ? play.delve.held.dungeon : undefined,
       keepDungeon: (dungeon) => {
         if (play.delve) keepDungeon(dungeon, play.delve.machine);
@@ -1394,13 +1393,13 @@ export function showViewer(
       store: (text) => localStorage.setItem('wizards-crown-save', text),
       rulesSelect,
       battleRulesSelect: () => battleRulesSelect,
-      robbedBox,
-      inlineBox,
-      routinesBox,
-      quickBox,
-      boardBox,
-      walkBox,
-      attachBoard: () => attachBoard?.(),
+      robbedBox: boxes.robbed,
+      inlineBox: boxes.inline,
+      routinesBox: boxes.routines,
+      quickBox: boxes.quick,
+      boardBox: boxes.board,
+      walkBox: boxes.walk,
+      attachBoard: () => rules.attachBoard?.(),
       buildItemTable,
       drawRules,
       placeOutside: (loaded) => {
@@ -1732,7 +1731,7 @@ export function showViewer(
       return;
     }
     if (!hasGateKey(play.session.records)) {
-      if (previous) walk.walker = previous;
+      if (walk.previous) walk.walker = walk.previous;
       setShop(undefined);
       info.textContent = 'None of your items can open the lock. The party steps back.';
       apply();
@@ -1805,7 +1804,7 @@ export function showViewer(
   endContinue.addEventListener('click', () => {
     const before = play.session;
     play.delve = undefined;
-    delveBox.checked = false;
+    boxes.delve.checked = false;
     play.tactical = undefined;
     tacticalCanvas.hidden = true;
     play.activeFight = undefined;
@@ -1877,8 +1876,8 @@ export function showViewer(
   }
   apply();
   if (mode === 'new') {
-    walkBox.checked = true;
-    walkBox.dispatchEvent(new Event('change'));
+    boxes.walk.checked = true;
+    boxes.walk.dispatchEvent(new Event('change'));
   } else if (mode === 'continue') {
     loadButton.click();
   }

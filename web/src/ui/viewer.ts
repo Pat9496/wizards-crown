@@ -107,6 +107,7 @@ import { gameKey } from './keys.ts';
 import { battleLooks, renderBattle } from './battleLook.ts';
 import { enterSquare, squareRoutine } from '../game/dungeonSquares.ts';
 import { eventKind } from '../game/events.ts';
+import { activeServices, type ServiceKey, type ServiceState } from './services.ts';
 import { dungeonForEvent } from '../game/dungeonEntrances.ts';
 import { type FighterItem } from '../game/fighters.ts';
 import { CITY_MAP, step, tileAt, type Position } from '../game/world.ts';
@@ -279,6 +280,7 @@ export function showViewer(
     refresh();
     draw();
     paintDelve();
+    refreshServices();
   };
 
   kindSelect.addEventListener('change', () => {
@@ -929,22 +931,18 @@ export function showViewer(
       : '';
   };
   const TAVERNS = new Set([1, 12, 15, 17]);
-  let shop:
-    | {
-        goods: number[];
-        at: Position;
-        changer?: boolean;
-        market?: boolean;
-        alchemist?: boolean;
-        training?: boolean;
-        wizard?: boolean;
-        caravan?: boolean;
-        thugs?: boolean;
-        door?: boolean;
-        gate?: number;
-        tale?: string[];
-      }
-    | undefined;
+  let shop: ServiceState | undefined;
+  const serviceSections = new Map<ServiceKey, HTMLElement>();
+  const refreshServices = () => {
+    const open = new Set(activeServices(shop, walker));
+    serviceSections.forEach((section, key) => {
+      section.style.display = open.has(key) ? 'flex' : 'none';
+    });
+  };
+  const setShop = (value: ServiceState | undefined) => {
+    shop = value;
+    refreshServices();
+  };
   const describe = (found: Outcome): string => {
     if (found.kind === 'event') {
       const base = ` You are at ${eventKind(found.event)} (event ${found.event}).`;
@@ -968,7 +966,7 @@ export function showViewer(
         return `${base} ${paid ? 'The Town Mayor gives the reward for cleaning up our town: two gold sovereigns each.' : 'The Town Mayor has nothing for you.'}`;
       }
       if (found.event === WIZARD_EVENT && walker) {
-        shop = { goods: [], at: { ...walker }, wizard: true };
+        setShop({ goods: [], at: { ...walker }, wizard: true });
         const offer = wizardOffer(session.records);
         wizardSelect.replaceChildren(
           ...(offer === 'poor'
@@ -988,12 +986,12 @@ export function showViewer(
             : `${base} The Wizards improve a magical item for ${IMPROVEMENT_PRICE} gold: pick it and press Improve.`;
       }
       if (found.event === TRAINING_EVENT && walker) {
-        shop = { goods: [], at: { ...walker }, training: true };
+        setShop({ goods: [], at: { ...walker }, training: true });
         refreshSkills();
         return `${base} A trainer teaches skills: pick the character and the skill, then press Train.`;
       }
       if (found.event === ALCHEMIST_EVENT && walker) {
-        shop = { goods: [], at: { ...walker }, alchemist: true };
+        setShop({ goods: [], at: { ...walker }, alchemist: true });
         const names = spellNamesNow();
         potionSelect.replaceChildren(
           ...POTION_SPELLS.map((spell, k) => new Option(`${names?.[spell] ?? `spell ${spell}`} (${POTION_PRICES[k]} copper)`, String(k))),
@@ -1001,25 +999,25 @@ export function showViewer(
         return `${base} The Proprietor rents out his equipment: pick a potion and press Brew.`;
       }
       if (found.event === THUGS_EVENT && walker && session.story[8] === 0) {
-        shop = { goods: [], at: { ...walker }, thugs: true };
+        setShop({ goods: [], at: { ...walker }, thugs: true });
         return `${base} The Party sees some thugs chasing a young girl: choose Help or Ignore, then press Thugs.`;
       }
       if (found.event === CARAVAN_EVENT && walker) {
-        shop = { goods: [], at: { ...walker }, caravan: true };
+        setShop({ goods: [], at: { ...walker }, caravan: true });
         return `${base} Some merchants with guards: choose Attack, Talk or Leave, then press Caravan.`;
       }
       if (found.event === MARKET_EVENT && walker) {
-        shop = { goods: [], at: { ...walker }, market: true };
+        setShop({ goods: [], at: { ...walker }, market: true });
         refreshSlots();
         return `${base} A caravan merchant buys items: pick the seller and the item, then Evaluate or Sell.`;
       }
       if (found.event === MONEYCHANGER_EVENT && walker) {
-        shop = { goods: [], at: { ...walker }, changer: true };
+        setShop({ goods: [], at: { ...walker }, changer: true });
         return `${base} The Moneychanger charges ${MONEYCHANGER_FEE} copper: press Change money.`;
       }
       const goods = shopGoods(found.event);
       if (goods.length > 0 && walker) {
-        shop = { goods, at: { ...walker } };
+        setShop({ goods, at: { ...walker } });
         goodsSelect.replaceChildren(
           ...goods.map(
             (item) => new Option(`${itemAt(item)?.name ?? `item ${item}`} (${itemAt(item)?.value ?? '?'} copper)`, String(item)),
@@ -1030,7 +1028,7 @@ export function showViewer(
       if (found.event === OLD_MAN_EVENT && images.dos && walker) {
         const old = oldMan(images.dos.read('wc.exe'), session.clock.day, session.story);
         if (old.heard) return `${base} ${old.intro.join(' ')}`;
-        shop = { goods: [], at: { ...walker }, tale: old.story };
+        setShop({ goods: [], at: { ...walker }, tale: old.story });
         return `${base} ${old.intro.join(' ')} Press Old man to stay and listen.`;
       }
       if (found.event === CROWD_EVENT && images.dos) return `${base} ${crowd(images.dos.read('wc.exe'), random).join(' ')}`;
@@ -1041,11 +1039,11 @@ export function showViewer(
         return `${base} Old weapons and equipment lie among the bones: the party takes ${result.found.length - result.left.length} items${result.left.length > 0 ? ` and leaves ${result.left.length} behind` : ''}.`;
       }
       if (found.event === TEMPLE_DOOR_EVENT && walker) {
-        shop = { goods: [], at: { ...walker }, door: true };
+        setShop({ goods: [], at: { ...walker }, door: true });
         return `${base} You are at the temple's magical front door: press Temple door and speak the guard word.`;
       }
       if (GATE_EVENTS.has(found.event) && walker) {
-        shop = { goods: [], at: { ...walker }, gate: found.event };
+        setShop({ goods: [], at: { ...walker }, gate: found.event });
         return `${base} Before you lies a massive magic gate: press Magic gate and speak the word.`;
       }
       if (found.event === 3) {
@@ -1888,7 +1886,7 @@ export function showViewer(
       return;
     }
     const result = thugs(thugsSelect.value as ThugsChoice, session.story);
-    shop = undefined;
+    setShop(undefined);
     const fight = result.kind === 'fight' ? describe({ kind: 'group', group: result.group }) : '';
     const lines = result.kind === 'fight' ? result.lines : [];
     info.textContent = [...lines, fight.trim()].filter((line) => line !== '').join(' ');
@@ -1901,7 +1899,7 @@ export function showViewer(
       return;
     }
     info.textContent = shop.tale.join(' ');
-    shop = undefined;
+    setShop(undefined);
   });
   const gateButton = element('button', 'Magic gate', { type: 'button' });
   gateButton.addEventListener('click', () => {
@@ -1911,7 +1909,7 @@ export function showViewer(
     }
     if (!hasGateKey(session.records)) {
       if (previous) walker = previous;
-      shop = undefined;
+      setShop(undefined);
       info.textContent = 'None of your items can open the lock. The party steps back.';
       apply();
       return;
@@ -1985,6 +1983,39 @@ export function showViewer(
     over = undefined;
     endPanel.hidden = true;
   });
+  const servicePanel = element('div');
+  if (playing) {
+    const section = (key: ServiceKey | undefined, ...nodes: Node[]) => {
+      const box = element('div', '', { class: 'controls' });
+      box.append(...nodes);
+      if (key) {
+        box.style.display = 'none';
+        serviceSections.set(key, box);
+      }
+      servicePanel.append(box);
+    };
+    section(
+      undefined,
+      field('Healer', healerSelect),
+      field('Patient', patientSelect),
+      aidButton,
+      field('Prayer', prayerSelect),
+      prayButton,
+      cureButton,
+      leaveButton,
+    );
+    section('shop', field('Goods', goodsSelect), buyButton);
+    section('changer', changeButton);
+    section('market', field('Item to sell', slotSelect), evaluateButton, sellButton);
+    section('alchemist', field('Potion', potionSelect), brewButton);
+    section('training', field('Skill to train', skillSelect), trainButton);
+    section('wizard', field('Item to improve', wizardSelect), improveButton);
+    section('caravan', field('Caravan', caravanSelect), caravanButton);
+    section('thugs', field('Thugs', thugsSelect), thugsButton);
+    section('door', doorButton);
+    section('gate', gateButton);
+    section('tale', taleButton);
+  }
   if (playing) {
     root.append(
       ...(unavailable.length > 0 ? [unavailableList] : []),
@@ -1993,6 +2024,7 @@ export function showViewer(
       canvas,
       tacticalCanvas,
       info,
+      servicePanel,
       delvePanel,
       partyBox,
       options,

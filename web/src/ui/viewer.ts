@@ -43,16 +43,7 @@ import { COIN_NAMES, carriedSlots, characterSheet } from '../game/partyView.ts';
 import { applyRewards, collectRewards } from '../game/rewards.ts';
 import { fightGroup } from '../game/fightGroup.ts';
 import type { DungeonEntry } from '../game/model.ts';
-import {
-  applyFighters,
-  load,
-  characterIndexes,
-  newSession,
-  BOARD_DEFAULT,
-  QUICK_DEFAULT,
-  ROUTINES_DEFAULT,
-  type CreatureRules,
-} from '../game/session.ts';
+import { applyFighters, load, characterIndexes, newSession, type CreatureRules } from '../game/session.ts';
 import {
   ITEM_BYTES,
   ITEM_OFFSET,
@@ -74,6 +65,7 @@ import { createFightPanel } from './fightPanel.ts';
 import { element, field } from './dom.ts';
 import { createTacticalView } from './tacticalView.ts';
 import { saveBlocked as saveBlockedBy, saveGame } from './saveGame.ts';
+import { applyLoadedRules, createRulesState, snapshotRules } from './rulesState.ts';
 import { engineStatus } from './liveStatus.ts';
 import { DungeonMachine, type BattlePositions, type Event as MachineEvent } from '../game/dungeonMachine.ts';
 import { LiveBoard } from '../game/dungeon/liveBoard.ts';
@@ -145,9 +137,7 @@ export function showViewer(
   let outside: Position | undefined;
   const fightLines: string[] = [];
   let shadow: Shadow | undefined;
-  let live: LiveRoutines | undefined;
-  let fights: LiveFights | undefined;
-  let boardFights: LiveBoard | undefined;
+  const rules = createRulesState(defaultBattleRules(data));
   let attachBoard: (() => void) | undefined;
   const play = createPlayState();
 
@@ -389,7 +379,7 @@ export function showViewer(
         live.map((k) => partyNames[k] ?? `character ${k}`),
         { monsters, sizes },
         monstersNow(),
-        itemTable,
+        rules.itemTable,
         random,
         true,
       );
@@ -459,9 +449,9 @@ export function showViewer(
     };
     delveLog.textContent = '';
     shadow = undefined;
-    live = undefined;
-    fights = undefined;
-    boardFights = undefined;
+    rules.live = undefined;
+    rules.fights = undefined;
+    rules.boardFights = undefined;
     attachBoard = undefined;
     showShadow();
     showLive();
@@ -476,30 +466,30 @@ export function showViewer(
         const party = kept.records.length;
         const scripts = routineScripts(exe, start);
         if (scripts) {
-          live = new LiveRoutines({
+          rules.live = new LiveRoutines({
             loop: watched,
             script: scripts.script,
             dungeon: play.index,
             draws,
             record: (most, value) => shadow?.record(most, value),
           });
-          live.enabled = routinesBox.checked;
+          rules.live.enabled = routinesBox.checked;
         }
         const quick = quickScripts(exe, start);
         if (quick) {
-          fights = new LiveFights({
+          rules.fights = new LiveFights({
             loop: watched,
             scripts: quick,
             draws,
             record: (most, value) => shadow?.record(most, value),
           });
-          fights.enabled = quickBox.checked;
+          rules.fights.enabled = quickBox.checked;
         }
         attachBoard = () => {
-          if (boardFights || !boardBox.checked) return;
+          if (rules.boardFights || !boardBox.checked) return;
           const lifted = boardScripts(exe, start);
           if (!lifted) return;
-          boardFights = new LiveBoard({
+          rules.boardFights = new LiveBoard({
             loop: watched,
             scripts: lifted,
             draws,
@@ -514,7 +504,7 @@ export function showViewer(
           camp: inlineNow ? 'menu' : 'hook',
           routines: new RoutineWatch(watched, party, play.index),
           ...(scripts ? { scripts } : {}),
-          ...(live ? { live } : {}),
+          ...(rules.live ? { live: rules.live } : {}),
         });
         showShadow();
         showLive();
@@ -563,32 +553,28 @@ export function showViewer(
   tacticalLabel.title = 'Dungeon fights use this only when the fights inside the dungeon loop are off';
   const inlineBox = element('input', '', { type: 'checkbox' });
   inlineBox.checked = images.dos !== undefined;
-  let inlineWanted = true;
   inlineBox.addEventListener('change', () => {
-    inlineWanted = inlineBox.checked;
+    rules.inline = inlineBox.checked;
   });
   const routinesBox = element('input', '', { type: 'checkbox' });
-  let routinesWanted = ROUTINES_DEFAULT;
-  routinesBox.checked = routinesWanted && images.dos !== undefined;
+  routinesBox.checked = rules.routines && images.dos !== undefined;
   routinesBox.addEventListener('change', () => {
-    routinesWanted = routinesBox.checked;
-    if (live) live.enabled = routinesBox.checked;
+    rules.routines = routinesBox.checked;
+    if (rules.live) rules.live.enabled = routinesBox.checked;
     showLive();
   });
   const quickBox = element('input', '', { type: 'checkbox' });
-  let quickWanted = QUICK_DEFAULT;
-  quickBox.checked = quickWanted && images.dos !== undefined;
+  quickBox.checked = rules.quick && images.dos !== undefined;
   quickBox.addEventListener('change', () => {
-    quickWanted = quickBox.checked;
-    if (fights) fights.enabled = quickBox.checked;
+    rules.quick = quickBox.checked;
+    if (rules.fights) rules.fights.enabled = quickBox.checked;
     showLive();
   });
   const boardBox = element('input', '', { type: 'checkbox' });
-  let boardWanted = BOARD_DEFAULT;
-  boardBox.checked = boardWanted && images.dos !== undefined;
+  boardBox.checked = rules.board && images.dos !== undefined;
   boardBox.addEventListener('change', () => {
-    boardWanted = boardBox.checked;
-    if (boardFights) boardFights.enabled = boardBox.checked;
+    rules.board = boardBox.checked;
+    if (rules.boardFights) rules.boardFights.enabled = boardBox.checked;
     else attachBoard?.();
     showLive();
   });
@@ -703,11 +689,11 @@ export function showViewer(
   const liveStatus = element('p');
   const showLive = () => {
     const status = engineStatus({
-      routines: live,
+      routines: rules.live,
       routinesOn: routinesBox.checked,
-      quick: fights,
+      quick: rules.fights,
       quickOn: quickBox.checked,
-      board: boardFights,
+      board: rules.boardFights,
       boardOn: boardBox.checked,
     });
     liveStatus.hidden = status.hidden;
@@ -732,9 +718,7 @@ export function showViewer(
   let counters: Uint8Array = new Uint8Array(0);
   const random = (most: number) => Math.floor(Math.random() * (most + 1));
   const rulesAvailable = rulesVersions(data);
-  let battleRulesFrom: Version = defaultBattleRules(data);
-  let creatureRulesFrom: CreatureRules = 'default';
-  const creatureVersion = (): Version | undefined => (creatureRulesFrom === 'default' ? undefined : creatureRulesFrom);
+  const creatureVersion = (): Version | undefined => (rules.creatures === 'default' ? undefined : rules.creatures);
   const monstersNow = () => data.monsters.map((monster) => ({ name: monster.name, stats: monsterStats(monster, creatureVersion()) }));
   const itemAt = (k: number) => {
     const item = data.items[k];
@@ -748,9 +732,9 @@ export function showViewer(
     const stats = chosenMonsterStats();
     return stats ? withMonsterStats(exe, stats) : exe;
   };
-  const itemEffects = () => data.itemEffects[battleRulesFrom];
-  const spellRulesNow = () => data.spellRules[battleRulesFrom] ?? [];
-  const spellNamesNow = () => data.spellNames[battleRulesFrom] ?? data.spellNames.dos ?? Object.values(data.spellNames)[0];
+  const itemEffects = () => data.itemEffects[rules.battle];
+  const spellRulesNow = () => data.spellRules[rules.battle] ?? [];
+  const spellNamesNow = () => data.spellNames[rules.battle] ?? data.spellNames.dos ?? Object.values(data.spellNames)[0];
   const buildItemTable = (): FighterItem[] =>
     data.items.map((_, k) => ({
       category: itemAt(k)?.category ?? 0,
@@ -759,7 +743,7 @@ export function showViewer(
       protection: [0, 0, 0, 0, 0],
       ...itemEffects()?.[k],
     }));
-  let itemTable = buildItemTable();
+  rules.itemTable = buildItemTable();
   const giveRewards = (records: Uint8Array[], defeated: Uint8Array[]): string[] => {
     const found = collectRewards(defeated, records, random);
     const left = applyRewards(records, found, (item) => itemAt(item)?.hands ?? 0);
@@ -1078,7 +1062,7 @@ export function showViewer(
     checking?.begin(code);
     play.delve.loop.press(code);
     const snapshot = play.delve.loop.snapshot();
-    live?.follow(snapshot);
+    rules.live?.follow(snapshot);
     checking?.finish(snapshot);
     showShadow();
     showLive();
@@ -1303,10 +1287,10 @@ export function showViewer(
     );
   };
   rulesSelect.addEventListener('change', () => {
-    creatureRulesFrom = rulesSelect.value as CreatureRules;
-    itemTable = buildItemTable();
+    rules.creatures = rulesSelect.value as CreatureRules;
+    rules.itemTable = buildItemTable();
     drawRules();
-    info.textContent = `Monster and item numbers now follow ${creatureRulesFrom === 'default' ? 'the default' : `the ${VERSION_NAMES[creatureRulesFrom]} version`}.`;
+    info.textContent = `Monster and item numbers now follow ${rules.creatures === 'default' ? 'the default' : `the ${VERSION_NAMES[rules.creatures]} version`}.`;
   });
   drawRules();
 
@@ -1341,7 +1325,7 @@ export function showViewer(
     info,
     partyNames,
     random,
-    itemTable: () => itemTable,
+    itemTable: () => rules.itemTable,
     monstersNow,
     itemEffects,
     spellNamesNow,
@@ -1375,15 +1359,7 @@ export function showViewer(
     saveGame({
       session: play.session,
       recordSize: Object.values(data.startParty)[0]?.characters[0]?.record.length,
-      rules: {
-        creatures: creatureRulesFrom,
-        battle: battleRulesFrom,
-        robbed: robbedBox.checked,
-        inline: inlineWanted,
-        routines: routinesWanted,
-        quick: quickWanted,
-        board: boardWanted,
-      },
+      rules: snapshotRules(rules, robbedBox.checked),
       exploring: play.delve?.loop ? play.delve.held.dungeon : undefined,
       keepDungeon: (dungeon) => {
         if (play.delve) keepDungeon(dungeon, play.delve.machine);
@@ -1423,27 +1399,19 @@ export function showViewer(
       return;
     }
     if (fromFile) localStorage.setItem('wizards-crown-save', fromFile);
-    creatureRulesFrom =
-      play.session.rules.creatures === 'default' || data.versions.includes(play.session.rules.creatures)
-        ? play.session.rules.creatures
-        : 'default';
-    if (rulesAvailable.includes(play.session.rules.battle)) battleRulesFrom = play.session.rules.battle;
-    rulesSelect.value = creatureRulesFrom;
+    applyLoadedRules(rules, play.session.rules, data.versions, rulesAvailable);
+    rulesSelect.value = rules.creatures;
     robbedBox.checked = play.session.rules.robbed;
-    inlineWanted = play.session.rules.inline;
-    inlineBox.checked = inlineWanted && images.dos !== undefined;
-    routinesWanted = play.session.rules.routines;
-    routinesBox.checked = routinesWanted && images.dos !== undefined;
-    if (live) live.enabled = routinesBox.checked;
-    quickWanted = play.session.rules.quick;
-    quickBox.checked = quickWanted && images.dos !== undefined;
-    if (fights) fights.enabled = quickBox.checked;
-    boardWanted = play.session.rules.board;
-    boardBox.checked = boardWanted && images.dos !== undefined;
-    if (boardFights) boardFights.enabled = boardBox.checked;
+    inlineBox.checked = rules.inline && images.dos !== undefined;
+    routinesBox.checked = rules.routines && images.dos !== undefined;
+    if (rules.live) rules.live.enabled = routinesBox.checked;
+    quickBox.checked = rules.quick && images.dos !== undefined;
+    if (rules.fights) rules.fights.enabled = quickBox.checked;
+    boardBox.checked = rules.board && images.dos !== undefined;
+    if (rules.boardFights) rules.boardFights.enabled = boardBox.checked;
     else attachBoard?.();
-    battleRulesSelect.value = battleRulesFrom;
-    itemTable = buildItemTable();
+    battleRulesSelect.value = rules.battle;
+    rules.itemTable = buildItemTable();
     drawRules();
     walkBox.checked = true;
     kind = 'outdoor';
@@ -1550,7 +1518,7 @@ export function showViewer(
   };
   patientSelect.addEventListener('change', refreshSlots);
   const merchant = (): { prices: Prices; seller: number; slot: number } | undefined => {
-    const spells = data.spellPrices[battleRulesFrom] ?? data.spellPrices.dos;
+    const spells = data.spellPrices[rules.battle] ?? data.spellPrices.dos;
     if (
       !play.session ||
       !walker ||
@@ -1611,7 +1579,7 @@ export function showViewer(
   });
   const skillSelect = element('select', '', { 'aria-label': 'Skill to train' });
   const refreshSkills = () => {
-    const skills = data.skills[battleRulesFrom] ?? data.skills.dos;
+    const skills = data.skills[rules.battle] ?? data.skills.dos;
     const record = play.session?.records[Number(patientSelect.value)];
     skillSelect.replaceChildren(
       ...(skills && record
@@ -1626,7 +1594,7 @@ export function showViewer(
   patientSelect.addEventListener('change', refreshSkills);
   const trainButton = element('button', 'Train', { type: 'button' });
   trainButton.addEventListener('click', () => {
-    const skills = data.skills[battleRulesFrom] ?? data.skills.dos;
+    const skills = data.skills[rules.battle] ?? data.skills.dos;
     if (
       !play.session ||
       !walker ||
@@ -1763,9 +1731,9 @@ export function showViewer(
   const battleRulesSelect = element('select', '', { 'aria-label': 'Battle rules from' });
   rulesAvailable.forEach((version) => battleRulesSelect.append(new Option(VERSION_NAMES[version], version)));
   battleRulesSelect.addEventListener('change', () => {
-    battleRulesFrom = battleRulesSelect.value as Version;
-    itemTable = buildItemTable();
-    info.textContent = `Weapon, armour and spell rules now follow the ${VERSION_NAMES[battleRulesFrom]} version.`;
+    rules.battle = battleRulesSelect.value as Version;
+    rules.itemTable = buildItemTable();
+    info.textContent = `Weapon, armour and spell rules now follow the ${VERSION_NAMES[rules.battle]} version.`;
   });
   if (rulesAvailable.length > 1) controls.append(field('Battle rules from', battleRulesSelect));
   controls.append(

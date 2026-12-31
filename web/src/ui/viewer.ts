@@ -103,6 +103,7 @@ import { gameKey } from './keys.ts';
 import { battleLooks, renderBattle } from './battleLook.ts';
 import { enterSquare, squareRoutine } from '../game/dungeonSquares.ts';
 import { eventKind } from '../game/events.ts';
+import { dungeonForEvent } from '../game/dungeonEntrances.ts';
 import { type FighterItem } from '../game/fighters.ts';
 import { CITY_MAP, step, tileAt, type Position } from '../game/world.ts';
 import { MAP_PIXELS, renderMap, renderSheet, SHEET_PIXELS } from './render.ts';
@@ -150,6 +151,7 @@ export function showViewer(
   let marks = false;
   let walker: Position | undefined;
   let previous: Position | undefined;
+  let outside: Position | undefined;
   let session: Session | undefined;
   const fightLines: string[] = [];
   let tactical: TacticalBattle | undefined;
@@ -369,7 +371,7 @@ export function showViewer(
   const delveBox = element('input', '', { type: 'checkbox' });
   const delveLabel = element('label');
   delveLabel.append(delveBox, ' Explore (keys)');
-  delveBox.addEventListener('change', () => {
+  const startDelve = (keep: boolean): void => {
     const letter = String.fromCharCode(65 + index);
     const entry = data.dungeonEntries.dos?.[letter]?.[0];
     const extras = data.dungeons[index].extras.dos;
@@ -385,9 +387,11 @@ export function showViewer(
     }
     walkBox.checked = false;
     walker = undefined;
-    const kept = newSession(start);
-    kept.dungeons = session?.dungeons ?? {};
-    session = kept;
+    const kept = keep && session ? session : newSession(start);
+    if (kept !== session) {
+      kept.dungeons = session?.dungeons ?? {};
+      session = kept;
+    }
     source = 'dos';
     const lower = letter.toLowerCase();
     const files = withChanges(exe, kept.dungeons);
@@ -545,7 +549,38 @@ export function showViewer(
         delveLog.textContent = delve?.log.join('\n') ?? '';
       }
     } else info.textContent = 'Exploring: use the arrow keys.';
-  });
+  };
+  delveBox.addEventListener('change', () => startDelve(false));
+  const enterDungeon = (dungeon: number, base: string): string => {
+    if (!walker) return base;
+    outside = { ...walker };
+    kind = 'dungeon';
+    index = dungeon;
+    delveBox.checked = true;
+    startDelve(true);
+    if (delve) return `${base} The party enters dungeon ${String.fromCharCode(65 + dungeon)}.`;
+    kind = 'outdoor';
+    index = outside.map;
+    delveBox.checked = false;
+    outside = undefined;
+    apply();
+    return `${base} The way cannot be followed with the files at hand.`;
+  };
+  const returnOutside = (): boolean => {
+    if (!outside) return false;
+    walker = outside;
+    outside = undefined;
+    previous = undefined;
+    kind = 'outdoor';
+    source = 'default';
+    index = walker.map;
+    walkBox.checked = true;
+    if (session) {
+      session.position = { ...walker };
+      counters = session.counters;
+    }
+    return true;
+  };
   const tacticalBox = element('input', '', { type: 'checkbox' });
   tacticalBox.checked = images.dos !== undefined;
   const tacticalLabel = element('label');
@@ -889,6 +924,8 @@ export function showViewer(
     if (found.kind === 'event') {
       const base = ` You are at ${eventKind(found.event)} (event ${found.event}).`;
       if (!session) return base;
+      const dungeon = dungeonForEvent(found.event);
+      if (dungeon !== undefined && walker && images.dos) return enterDungeon(dungeon, base);
       if (TAVERNS.has(found.event)) {
         const result = tavern(session.records, random);
         restUntilMorningOrNight(session.clock);
@@ -1072,6 +1109,7 @@ export function showViewer(
     if (delve.machine.events.some((event) => event.kind === 'leave' || event.kind === 'ending')) {
       delve = undefined;
       delveBox.checked = false;
+      returnOutside();
     }
     return lines.join('\n');
   };
@@ -1108,12 +1146,15 @@ export function showViewer(
     if (pendingBattle) startTactical();
     const robbed = delve.robbed;
     const left = loop.finished || snapshot.events.some((event) => event.kind === 'leave' || event.kind === 'ending');
+    let returned = false;
     if (left) {
       delve = undefined;
       delveBox.checked = false;
+      returned = returnOutside();
     }
     apply();
     if (left && robbed) info.textContent = 'The characters are robbed and leave the dungeon.';
+    else if (returned) info.textContent = 'The party leaves the dungeon and stands outside again.';
   };
   const pressLoop = (code: number) => {
     if (!delve?.loop) return;
@@ -1221,6 +1262,7 @@ export function showViewer(
       const result = step(data.maps, walker, direction[0], direction[1]);
       if (result.kind === 'moved') previous = walker;
       walker = result.position;
+      if (session) session.position = { ...walker };
       index = walker.map;
       const tile = tileAt(data.maps, walker);
       info.textContent =

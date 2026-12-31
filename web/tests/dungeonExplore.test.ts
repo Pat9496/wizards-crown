@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { Event } from '../src/game/dungeonMachine.ts';
+import { LIFE_OFFSET } from '../src/game/session.ts';
+import { IN_USE_OFFSET } from '../src/game/town.ts';
 import {
   boardShown,
+  endState,
   dungeonKey,
   facingName,
   followDungeon,
@@ -179,5 +182,36 @@ describe('resumeEntry', () => {
     records[0].set([3, 4, 2], 79);
     records[1].set([5, 6, 4], 79);
     expect(resumeEntry(records)).toEqual({ columns: [3, 5], rows: [4, 6], facing: [2, 4] });
+  });
+});
+
+describe('endState', () => {
+  const member = (life: number, inUse = 1) => {
+    const record = new Uint8Array(100);
+    record[IN_USE_OFFSET] = inUse;
+    record[LIFE_OFFSET] = life;
+    return record;
+  };
+
+  it('reports a lost party when every character in use has no life left', () => {
+    expect(endState([member(0), member(0), member(7, 0)], [])).toBe('lost');
+  });
+
+  it('keeps going while one character in use lives', () => {
+    expect(endState([member(0), member(3)], [])).toBeUndefined();
+    expect(endState([member(1)], [])).toBeUndefined();
+  });
+
+  it('does not call an empty party lost', () => {
+    expect(endState([], [])).toBeUndefined();
+    expect(endState([member(0, 0)], [])).toBeUndefined();
+  });
+
+  it('reports the ending from the event, even with a living party', () => {
+    expect(endState([member(5)], [{ kind: 'ending' }])).toBe('ending');
+  });
+
+  it('ignores other events', () => {
+    expect(endState([member(5)], [{ kind: 'leave' }])).toBeUndefined();
   });
 });

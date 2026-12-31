@@ -1,5 +1,6 @@
 import type { Event } from '../game/dungeonMachine.ts';
 import type { DungeonEntry } from '../game/model.ts';
+import { characterIndexes, LIFE_OFFSET } from '../game/session.ts';
 import { gameKey } from './keys.ts';
 
 const COLUMN_BYTE = 79;
@@ -111,4 +112,12 @@ export function robbedIn(events: readonly Event[]): boolean {
 
 export function loopKey(key: string, board: boolean): number | undefined {
   return board ? gameKey(key) : dungeonKey(key);
+}
+
+export type EndState = 'lost' | 'ending';
+
+export function endState(records: readonly Uint8Array[], events: readonly Event[]): EndState | undefined {
+  if (events.some((event) => event.kind === 'ending')) return 'ending';
+  const party = characterIndexes(records);
+  return party.length > 0 && party.every((k) => records[k][LIFE_OFFSET] === 0) ? 'lost' : undefined;
 }

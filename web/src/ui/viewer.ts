@@ -77,7 +77,7 @@ import { canEnter } from '../game/board.ts';
 import { CGA_HEIGHT, CGA_WIDTH, cgaRgba } from '../game/cga.ts';
 import { keepChange, withChanges } from '../game/dungeonChanges.ts';
 import { DungeonLoop, type LoopSnapshot } from '../game/dungeonLoop.ts';
-import { DungeonMachine, type BattlePositions } from '../game/dungeonMachine.ts';
+import { DungeonMachine, type BattlePositions, type Event as MachineEvent } from '../game/dungeonMachine.ts';
 import { LiveBoard } from '../game/dungeon/liveBoard.ts';
 import { LiveFights } from '../game/dungeon/liveFights.ts';
 import { Draws, LiveRoutines } from '../game/dungeon/routines/live.ts';
@@ -89,6 +89,7 @@ import {
   boardShown,
   facingName,
   followDungeon,
+  endState,
   foldLog,
   loopKey,
   resumeEntry,
@@ -96,6 +97,7 @@ import {
   savesDungeon,
   trackDungeon,
   withPosition,
+  type EndState,
   type Held,
 } from './dungeonExplore.ts';
 import { gameContext, lastPromptLine } from './gamepad.ts';
@@ -137,6 +139,8 @@ export function showViewer(
   imported?: string,
 ): void {
   let pendingImport = imported;
+  const playing = mode !== 'viewer';
+  let over: EndState | undefined;
   const data = loadGameData(images);
   const looks: Record<Kind, MapTiles[]> = {
     outdoor: outdoorTileSets(images),
@@ -895,8 +899,25 @@ export function showViewer(
   const partyNames = (Object.values(data.startParty)[0]?.characters ?? []).map((character) => character.name);
   const partyBox = element('pre');
   const delveRecords = (machine: DungeonMachine): Uint8Array[] => Array.from({ length: partyNames.length }, (_, k) => machine.record(k));
+  const endPanel = element('div', '', { role: 'alert' });
+  endPanel.hidden = true;
+  const endMessage = element('p');
+  const endContinue = element('button', 'Continue', { type: 'button' });
+  const endTitle = element('button', 'Title', { type: 'button' });
+  endPanel.append(endMessage, endContinue, endTitle);
+  const checkEnd = (events: readonly MachineEvent[]) => {
+    if (!playing || over) return;
+    const records = session ? session.records : delve ? delveRecords(delve.machine) : undefined;
+    const state = records ? endState(records, events) : undefined;
+    if (!state) return;
+    over = state;
+    endMessage.textContent = state === 'ending' ? 'The game ends here.' : 'The party is lost.';
+    endContinue.disabled = localStorage.getItem('wizards-crown-save') === null;
+    endPanel.hidden = false;
+  };
   const showParty = () => {
     const records = session ? session.records : delve ? delveRecords(delve.machine) : undefined;
+    checkEnd([]);
     partyBox.textContent = records
       ? characterIndexes(records)
           .map((k) => {
@@ -1107,6 +1128,7 @@ export function showViewer(
     });
     lines.push(...fightLines);
     showParty();
+    checkEnd(delve.machine.events);
     if (pendingBattle) startTactical();
     if (delve.machine.events.some((event) => event.kind === 'leave' || event.kind === 'ending')) {
       delve = undefined;
@@ -1145,6 +1167,7 @@ export function showViewer(
     delveLog.textContent = delve.log.join('\n');
     info.textContent = `${name()}, column ${snapshot.column + 1}, row ${snapshot.row + 1}, facing ${facingName(snapshot.facing)}.`;
     showParty();
+    checkEnd(snapshot.events);
     if (pendingBattle) startTactical();
     const robbed = delve.robbed;
     const left = loop.finished || snapshot.events.some((event) => event.kind === 'leave' || event.kind === 'ending');
@@ -1183,6 +1206,7 @@ export function showViewer(
   };
 
   setGameContext(() => {
+    if (over) return gameContext({ kind: 'idle' });
     if (tactical || delve?.board) return gameContext({ kind: 'tactical' });
     if (delve?.loop && kind === 'dungeon' && !activeFight) return gameContext({ kind: 'dungeon', prompt: lastPromptLine(delve.log) });
     if (walker && !activeFight) return gameContext({ kind: 'walk' });
@@ -1198,6 +1222,7 @@ export function showViewer(
 
   window.onkeydown = (event) => {
     if (event.target instanceof HTMLSelectElement) return;
+    if (over) return;
     if (tactical) {
       const code = gameKey(event.key);
       if (code === undefined) return;
@@ -1909,7 +1934,6 @@ export function showViewer(
   const unavailable = unavailableLoops(data, images);
   const unavailableList = element('ul', '', { role: 'status' });
   for (const line of unavailable) unavailableList.append(element('li', line));
-  const playing = mode !== 'viewer';
   const extras: HTMLElement[] = [rulesHeading, rulesControls, rulesTable, battleHeading, battleControls, commandBox, battleLog];
   if (hasFigures) extras.push(sheetHeading, sheetControls, sheetCanvas);
   if (titles.length > 0) extras.push(titleHeading, titleControls, titleCanvas);
@@ -1917,8 +1941,31 @@ export function showViewer(
   options.append(element('summary', 'Viewer and options'), controls, ...extras);
   const back = element('button', 'Title', { type: 'button' });
   back.addEventListener('click', () => onTitle?.());
+  endTitle.addEventListener('click', () => onTitle?.());
+  endContinue.addEventListener('click', () => {
+    const before = session;
+    delve = undefined;
+    delveBox.checked = false;
+    tactical = undefined;
+    tacticalCanvas.hidden = true;
+    activeFight = undefined;
+    loadButton.click();
+    if (session === before) return;
+    over = undefined;
+    endPanel.hidden = true;
+  });
   if (playing) {
-    root.append(...(unavailable.length > 0 ? [unavailableList] : []), back, canvas, tacticalCanvas, info, delvePanel, partyBox, options);
+    root.append(
+      ...(unavailable.length > 0 ? [unavailableList] : []),
+      back,
+      endPanel,
+      canvas,
+      tacticalCanvas,
+      info,
+      delvePanel,
+      partyBox,
+      options,
+    );
   } else {
     root.append(
       heading,

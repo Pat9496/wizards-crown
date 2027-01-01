@@ -359,7 +359,7 @@ dungeon; the common code only walks and fights. The engine does not yet read the
   layer that holds the number, and clears bit 6 of that square's map byte (`& 0xBF`), then, for each of the eight directions, calls the routine at `0x09D1` and repeats the clearing
   on the square it steps to, so the square's eight neighbours are uncovered too. Then the dispatch described above runs. Bit 6 of a map byte is set on 772 of 900 squares in dungeon A, on
   75 in B, on 598 of the marked squares in D and on nearly all in L, so clearing it looks like uncovering a square on the map
-  (an unexplored flag); that reading is an inference, as is that the numbers are areas.
+  (an unexplored flag); that reading is an inference, as is that the numbers are areas. It is supported by the Atari ST screenshots: in the 18 of them, squares in the 18 by 10 map window are either drawn normally or are pure black, and none shows the small marked tile that the terrain table holds for the indexes 64 to 119 (the ST table entry is shape 12, the DOS and C64 ones shape 13), although the square drawing at `0x03EC` indexes that table with the byte masked by `0x7f`, so the covered squares are blanked somewhere other than in that routine. Which squares those are on screen was not checked square by square against the map.
   The routine at `0x09D1` moves the square held in `DS:0x78E4` and `DS:0x78E6` one step in the direction in `DS:0x7AFA`
   (0 to 7, clockwise from north) using the bit table `1 9 8 12 4 6 2 3` at `DS:0x20EE` (bit 8 is east, 4 south, 2 west, 1 north),
   stops at the limits in `DS:0x2222` and `DS:0x2224` (41 and 35 in the file, so these are not the dungeon's own) and sets `DS:0x7B62`

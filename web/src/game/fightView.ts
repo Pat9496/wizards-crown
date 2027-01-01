@@ -17,6 +17,7 @@ const COMMAND_CHECK_OFFSET = 0x01dc;
 const COMMAND_LETTERS = 0x2311;
 const COMMAND_COUNT = 21;
 const COMMAND_REFUSED = 0xffff;
+const SEGMENT_SIZE = 0x10000;
 const STATE_NONE = 0;
 const STATE_DEAD = 0xff;
 
@@ -60,6 +61,8 @@ export function readFighters(cpu: Cpu): FighterView[] {
 
 export function fighterCommands(cpu: Cpu, fighter: number): string[] {
   const saved = { r: cpu.r.slice(), s: cpu.s.slice(), ip: cpu.ip, flags: cpu.flags, waiting: cpu.waiting };
+  const base = DS * 16;
+  const data = cpu.memory.slice(base, base + SEGMENT_SIZE);
   const letters: string[] = [];
   try {
     cpu.waiting = false;
@@ -67,6 +70,7 @@ export function fighterCommands(cpu: Cpu, fighter: number): string[] {
       if (callFar(cpu, COMMAND_CHECK_SEGMENT, COMMAND_CHECK_OFFSET, [command, fighter]) !== COMMAND_REFUSED)
         letters.push(String.fromCharCode(cpu.read8(DS, COMMAND_LETTERS + command)).toLowerCase());
   } finally {
+    cpu.memory.set(data, base);
     cpu.r.set(saved.r);
     cpu.s.set(saved.s);
     cpu.ip = saved.ip;

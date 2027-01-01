@@ -504,8 +504,10 @@ describe.skipIf(!dos)('TacticalBattle.fighters', () => {
     cpu.flags = 0x0ad7;
     const before = { r: cpu.r.slice(), s: cpu.s.slice(), ip: cpu.ip, flags: cpu.flags, waiting: cpu.waiting };
     const steps = cpu.steps;
+    const memoryBefore = cpu.memory.slice();
     const melee = battle.commands(0);
     const caster = battle.commands(7);
+    expect(cpu.memory.every((value, address) => value === memoryBefore[address])).toBe(true);
     expect(melee).toEqual(expect.arrayContaining(['a', 'd', 'g', 'q', 'z']));
     expect(melee).not.toContain('c');
     expect(melee).not.toContain('e');

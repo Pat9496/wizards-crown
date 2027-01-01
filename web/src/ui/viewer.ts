@@ -80,6 +80,7 @@ import { activeServices, type ServiceKey, type ServiceState } from './services.t
 import { dungeonForEvent } from '../game/dungeonEntrances.ts';
 import { type FighterItem } from '../game/fighters.ts';
 import { CITY_MAP, step, tileAt, type Position } from '../game/world.ts';
+import { createStageView } from './stageView.ts';
 import { MAP_PIXELS, renderMap, renderSheet, SHEET_PIXELS } from './render.ts';
 
 const VERSION_NAMES: Record<Version, string> = { dos: 'DOS', 'atari-st': 'Atari ST', c64: 'Commodore 64' };
@@ -1443,8 +1444,9 @@ export function showViewer(
   const extras: HTMLElement[] = [rulesHeading, rulesControls, rulesTable, battleHeading, battleControls, commandBox, battleLog];
   if (hasFigures) extras.push(sheetHeading, sheetControls, sheetCanvas);
   if (titles.length > 0) extras.push(titleHeading, titleControls, titleCanvas);
+  const stageView = playing ? createStageView(root, [canvas, tacticalCanvas], localStorage) : undefined;
   const options = element('details');
-  options.append(element('summary', 'Viewer and options'), controls, ...extras);
+  options.append(element('summary', 'Viewer and options'), ...(stageView ? [stageView.selector] : []), controls, ...extras);
   const back = element('button', 'Title', { type: 'button' });
   back.addEventListener('click', () => onTitle?.());
   endTitle.addEventListener('click', () => onTitle?.());
@@ -1498,8 +1500,7 @@ export function showViewer(
       ...(unavailable.length > 0 ? [unavailableList] : []),
       back,
       endPanel,
-      canvas,
-      tacticalCanvas,
+      ...(stageView ? [stageView.element] : []),
       hint,
       info,
       servicePanel,
@@ -1522,6 +1523,7 @@ export function showViewer(
     root.append(...extras);
   }
   apply();
+  stageView?.refresh();
   if (mode === 'new') {
     boxes.walk.checked = true;
     boxes.walk.dispatchEvent(new Event('change'));

@@ -13,9 +13,10 @@ import {
   parseFightLabels,
   recordName,
   statusLines,
-  typeOrder,
+  orderKeys,
 } from '../src/ui/fightFrame.ts';
 import { fightHitTest } from '../src/ui/frameInput.ts';
+import { glyphPixel, glyphRows } from '../src/ui/font6.ts';
 import {
   BUTTON,
   COLUMN_RIGHT,
@@ -32,6 +33,10 @@ import {
   composeFrame,
   drawFightCommand,
   drawFightHelp,
+  drawTypeOrder,
+  TYPE_ORDER_LABEL,
+  TYPE_ORDER_ROW,
+  textPosition,
   fightSlotTop,
   type FightSlot,
 } from '../src/ui/outdoorFrame.ts';
@@ -96,6 +101,12 @@ describe('fightSlots', () => {
     expect(FIGHT_KEYS.join('')).toBe('acdefgiklmopqrstuvwz');
   });
 
+  it('enables only the keys that are available', () => {
+    const slots = fightSlots(LABELS, new Set(['a', 'q', 'z']));
+    expect(slots.filter((slot) => slot.enabled).map((slot) => slot.key)).toEqual(['a', 'q', 'z']);
+    expect(fightSlots(LABELS, new Set()).some((slot) => slot.enabled)).toBe(false);
+  });
+
   it('keeps the keys and leaves the words empty without labels', () => {
     const slots = fightSlots([]);
     expect(slots.map((slot) => slot.label)).toEqual(Array(FIGHT_SLOT_COUNT).fill(''));
@@ -152,7 +163,7 @@ describe('recordName', () => {
   });
 });
 
-describe('statusLines and typeOrder', () => {
+describe('statusLines', () => {
   const fighter: FighterView = { index: 1, id: 0x81, x: 3, y: 4, state: 3, injury: 0, bleeding: 12, life: 170 };
 
   it('prints the injury, bleeding and life in three-character fields', () => {
@@ -160,9 +171,19 @@ describe('statusLines and typeOrder', () => {
     expect(statusLines('KULGAN', { ...fighter, injury: 7, bleeding: 100, life: 5 })[1]).toBe('INJURY:  7 BLEEDING:100 LIFE:5');
     expect(statusLines('KULGAN', undefined)).toEqual(['KULGAN']);
   });
+});
 
-  it('lists the twenty keys on two lines under the label', () => {
-    expect(typeOrder()).toEqual(['TYPE ORDER: A,C,D,E,F,G,I,K,L,M,', '            O,P,Q,R,S,T,U,V,W,Z,']);
+describe('orderKeys', () => {
+  it('lists the twenty keys, the first ten red and the last ten grey', () => {
+    const keys = orderKeys();
+    expect(keys.map((entry) => entry.key).join('')).toBe('acdefgiklmopqrstuvwz');
+    expect(keys.map((entry) => entry.grey)).toEqual(Array.from({ length: 20 }, (_, n) => n >= 10));
+    expect(keys.every((entry) => entry.enabled)).toBe(true);
+  });
+
+  it('marks the keys that are not available as disabled', () => {
+    const keys = orderKeys(new Set(['a', 'q']));
+    expect(keys.filter((entry) => entry.enabled).map((entry) => entry.key)).toEqual(['a', 'q']);
   });
 });
 
@@ -314,19 +335,104 @@ describe('fightHitTest', () => {
 
 describe('composeFrame with the fight column', () => {
   const window = new Uint8ClampedArray(18 * 16 * 10 * 4);
+  const lit = (image: Uint8ClampedArray, from: number, to: number): number => {
+    let count = 0;
+    for (let y = from; y < to; y++) for (let x = 0; x < 280; x++) if (image[(y * FRAME_WIDTH + x) * 4] !== 0) count++;
+    return count;
+  };
 
-  it('draws four text rows and the fight column instead of the dungeon column', () => {
-    const lines = ['KULGAN', 'INJURY:  0 BLEEDING:  0 LIFE:170', ...typeOrder()];
+  it('draws four text rows when asked and the fight column instead of the dungeon column', () => {
+    const lines = ['one', 'two', 'three', 'four'];
     const rgba = composeFrame(window, lines, [0, 0, 0], INK, { fight: fightSlots(LABELS), textRows: 4 });
-    const rows = (image: Uint8ClampedArray, from: number, to: number): number => {
-      let lit = 0;
-      for (let y = from; y < to; y++) for (let x = 0; x < 280; x++) if (image[(y * FRAME_WIDTH + x) * 4] !== 0) lit++;
-      return lit;
-    };
     const fewer = composeFrame(window, lines, [0, 0, 0], INK, { fight: fightSlots(LABELS) });
-    expect(rows(rgba, 190, 200)).toBeGreaterThan(rows(fewer, 190, 200));
-    const top = fightSlotTop(1);
-    expect(rgba[(top * FRAME_WIDTH + COLUMN_X) * 4]).toBe(GREY[0]);
+    expect(lit(rgba, 193, 200)).toBeGreaterThan(0);
+    expect(lit(fewer, 193, 200)).toBe(0);
+    expect(rgba[(fightSlotTop(1) * FRAME_WIDTH + COLUMN_X) * 4]).toBe(GREY[0]);
+  });
+
+  it('draws the type order rows only when it is given', () => {
+    const without = composeFrame(window, [], [0, 0, 0], INK, { fight: fightSlots(LABELS) });
+    const withOrder = composeFrame(window, [], [0, 0, 0], INK, { fight: fightSlots(LABELS), typeOrder: orderKeys() });
+    expect(lit(without, 172, 200)).toBe(0);
+    expect(lit(withOrder, 184, 200)).toBeGreaterThan(0);
+  });
+});
+
+describe('drawTypeOrder', () => {
+  const blank = () => new Uint8ClampedArray(FRAME_WIDTH * FRAME_HEIGHT * 4);
+  const colourAt = (rgba: Uint8ClampedArray, x: number, y: number): string => {
+    const n = (y * FRAME_WIDTH + x) * 4;
+    return rgba[n + 3] === 255 ? [rgba[n], rgba[n + 1], rgba[n + 2]].join() : '';
+  };
+  const count = (rgba: Uint8ClampedArray, column: number, row: number, wanted: string): { hits: number; others: number } => {
+    const { x, y } = textPosition(column, row);
+    let hits = 0;
+    let others = 0;
+    for (let dy = 0; dy < 7; dy++)
+      for (let dx = 0; dx < 12; dx++) {
+        const found = colourAt(rgba, x + dx, y + dy);
+        if (found === wanted) hits++;
+        else if (found !== '') others++;
+      }
+    return { hits, others };
+  };
+
+  it('starts on row 22 with the label and its space', () => {
+    expect(TYPE_ORDER_ROW).toBe(22);
+    expect(TYPE_ORDER_LABEL).toBe('TYPE ORDER: ');
+  });
+
+  it('draws the comma after each key in the same tone, dithered with it', () => {
+    const rows = glyphRows(',');
+    for (const [row, tone] of [
+      [TYPE_ORDER_ROW, BUTTON],
+      [TYPE_ORDER_ROW + 1, GREY],
+    ] as const)
+      for (const enabled of [true, false]) {
+        const { x, y } = textPosition(TYPE_ORDER_LABEL.length, row);
+        const rgba = blank();
+        drawTypeOrder(rgba, orderKeys(enabled ? undefined : new Set()), INK);
+        let expected = 0;
+        for (let gy = 0; gy < 7; gy++)
+          for (let gx = 0; gx < 6; gx++) {
+            const drawn = glyphPixel(rows, gx, gy) && (enabled || (x + 6 + gx + y + gy) % 2 === 0);
+            expect(colourAt(rgba, x + 6 + gx, y + gy)).toBe(drawn ? tone.join() : '');
+            if (drawn) expected++;
+          }
+        if (enabled) expect(expected).toBeGreaterThan(0);
+      }
+  });
+
+  it('puts the label on row 22 and the red keys after it, ten to a row', () => {
+    const rgba = blank();
+    drawTypeOrder(rgba, orderKeys(), INK);
+    expect(count(rgba, 0, TYPE_ORDER_ROW, INK.join()).hits).toBeGreaterThan(10);
+    expect(count(rgba, TYPE_ORDER_LABEL.length, TYPE_ORDER_ROW, BUTTON.join())).toMatchObject({ others: 0 });
+    expect(count(rgba, TYPE_ORDER_LABEL.length, TYPE_ORDER_ROW, BUTTON.join()).hits).toBeGreaterThan(5);
+    expect(count(rgba, TYPE_ORDER_LABEL.length + 18, TYPE_ORDER_ROW, BUTTON.join()).hits).toBeGreaterThan(5);
+    expect(count(rgba, TYPE_ORDER_LABEL.length, TYPE_ORDER_ROW + 1, GREY.join())).toMatchObject({ others: 0 });
+    expect(count(rgba, TYPE_ORDER_LABEL.length, TYPE_ORDER_ROW + 1, GREY.join()).hits).toBeGreaterThan(5);
+    expect(count(rgba, 0, TYPE_ORDER_ROW + 1, INK.join()).hits).toBe(0);
+  });
+
+  it('dithers a disabled key to half its pixels', () => {
+    const full = blank();
+    const half = blank();
+    drawTypeOrder(full, orderKeys(), INK);
+    drawTypeOrder(half, orderKeys(new Set()), INK);
+    const on = count(full, TYPE_ORDER_LABEL.length, TYPE_ORDER_ROW, BUTTON.join()).hits;
+    const off = count(half, TYPE_ORDER_LABEL.length, TYPE_ORDER_ROW, BUTTON.join()).hits;
+    expect(off).toBeGreaterThan(0);
+    expect(off).toBeLessThan(on);
+    const { x, y } = textPosition(TYPE_ORDER_LABEL.length, TYPE_ORDER_ROW);
+    for (let dy = 0; dy < 7; dy++)
+      for (let dx = 0; dx < 12; dx++) if (colourAt(half, x + dx, y + dy) !== '') expect((x + dx + y + dy) % 2).toBe(0);
+  });
+
+  it('draws nothing for a key that is not listed', () => {
+    const rgba = blank();
+    drawTypeOrder(rgba, orderKeys().slice(0, 1), INK);
+    expect(count(rgba, TYPE_ORDER_LABEL.length + 2, TYPE_ORDER_ROW, BUTTON.join()).hits).toBe(0);
   });
 });
 
@@ -392,6 +498,20 @@ describe.skipIf(!dos)('TacticalBattle.fighters', () => {
     expect(changed.find((fighter) => fighter.index === 0)).toMatchObject({ injury: 7, bleeding: 11 });
     expect(changed.some((fighter) => fighter.index === 1 || fighter.index === 2)).toBe(false);
     expect(changed.find((fighter) => fighter.index === 3)?.state).toBe(0x80);
+    cpu.flags = 0x0ad7;
+    const before = { r: cpu.r.slice(), s: cpu.s.slice(), ip: cpu.ip, flags: cpu.flags, waiting: cpu.waiting };
+    const steps = cpu.steps;
+    const melee = battle.commands(0);
+    const caster = battle.commands(7);
+    expect(melee).toEqual(expect.arrayContaining(['a', 'd', 'g', 'q', 'z']));
+    expect(melee).not.toContain('c');
+    expect(melee).not.toContain('e');
+    expect(caster).toContain('c');
+    expect(caster.every((letter) => letter === letter.toLowerCase() && /^[a-z]$/.test(letter))).toBe(true);
+    expect(cpu.r).toEqual(before.r);
+    expect(cpu.s).toEqual(before.s);
+    expect([cpu.ip, cpu.flags, cpu.waiting]).toEqual([before.ip, before.flags, before.waiting]);
+    expect(cpu.steps).toBeGreaterThan(steps);
     const text = fightText(battle.machine.events);
     const names = Array.from({ length: 8 }, (_, k) => recordName(battle.machine.record(k)));
     expect(text.name !== undefined ? actingSlot(text.name, names) : 0).not.toBeUndefined();

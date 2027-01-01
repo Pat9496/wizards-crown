@@ -1,5 +1,5 @@
 import { CGA_PALETTE, type Rgb } from '../data/shapes.ts';
-import { beginFar, continueFar, type Call } from './dosMachine.ts';
+import { beginFar, callFar, continueFar, type Call } from './dosMachine.ts';
 import { installDosEnvironment, type FileSource } from './dosEnvironment.ts';
 import { DungeonMachine, HOOK_ADDRESSES, type DungeonSetup } from './dungeonMachine.ts';
 
@@ -24,6 +24,11 @@ const MAP_LOADER_OFFSET = 0x01d9;
 const ENTRY_BASE = 0x7c58;
 const ENTRY_SIZE = 0x32;
 const ENTRY_COUNT = 32;
+const COMMAND_CHECK_SEGMENT = 0x090e;
+const COMMAND_CHECK_OFFSET = 0x01dc;
+const COMMAND_LETTERS = 0x2311;
+const COMMAND_COUNT = 21;
+const COMMAND_REFUSED = 0xffff;
 const STATE_NONE = 0;
 const STATE_DEAD = 0xff;
 const PARTY_ENTRIES = 8;
@@ -138,6 +143,25 @@ export class TacticalBattle {
       });
     }
     return found;
+  }
+
+  commands(fighter: number): string[] {
+    const cpu = this.machine.cpu;
+    const saved = { r: cpu.r.slice(), s: cpu.s.slice(), ip: cpu.ip, flags: cpu.flags, waiting: cpu.waiting };
+    const letters: string[] = [];
+    try {
+      cpu.waiting = false;
+      for (let command = 0; command < COMMAND_COUNT; command++)
+        if (callFar(cpu, COMMAND_CHECK_SEGMENT, COMMAND_CHECK_OFFSET, [command, fighter]) !== COMMAND_REFUSED)
+          letters.push(String.fromCharCode(cpu.read8(DS, COMMAND_LETTERS + command)).toLowerCase());
+    } finally {
+      cpu.r.set(saved.r);
+      cpu.s.set(saved.s);
+      cpu.ip = saved.ip;
+      cpu.flags = saved.flags;
+      cpu.waiting = saved.waiting;
+    }
+    return letters;
   }
 
   get finished(): boolean {

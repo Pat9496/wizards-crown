@@ -85,7 +85,7 @@ import { type FighterItem } from '../game/fighters.ts';
 import { CITY_MAP, step, tileAt, type Position } from '../game/world.ts';
 import { createStageView } from './stageView.ts';
 import { dungeonHitTest, fightHitTest, frameCoordinates, hitTest } from './frameInput.ts';
-import { actingSlot, fightFigures, fightSlots, fightText, parseFightLabels, recordName, statusLines, typeOrder } from './fightFrame.ts';
+import { actingSlot, fightFigures, fightSlots, fightText, parseFightLabels, orderKeys, recordName, statusLines } from './fightFrame.ts';
 import { directionKey, dungeonSlots, dungeonStatusLines, parseDungeonLabels } from './dungeonCommands.ts';
 import { partyFigures, pickFigures, renderDungeonWindow } from './dungeonWindow.ts';
 import { frameOf, stateOf } from './dungeonShadow.ts';
@@ -243,8 +243,9 @@ export function showViewer(
     const tiles = looks.dungeon[Math.min(look, looks.dungeon.length - 1)];
     const origin = { x: windowOrigin(centre.x, WINDOW_COLUMNS, GRID_SIZE - 1), y: windowOrigin(centre.y, WINDOW_ROWS, GRID_SIZE - 1) };
     figureCache ??= characterTileSets(images);
-    fightColumn = fightSlots(parseFightLabels(textx()));
-    const lines = text.name === undefined ? text.lines : [...statusLines(text.name, acting), ...typeOrder()];
+    const available = slot === undefined ? undefined : new Set(battle.commands(slot));
+    fightColumn = fightSlots(parseFightLabels(textx()), available);
+    const lines = text.name === undefined ? text.lines : statusLines(text.name, acting);
     frameCanvas.hidden = false;
     canvas.hidden = true;
     const image = frameContext.createImageData(FRAME_WIDTH, FRAME_HEIGHT);
@@ -254,7 +255,7 @@ export function showViewer(
         lines,
         [0, 0, 0],
         INK,
-        { fight: fightColumn, textRows: 4 },
+        { fight: fightColumn, textRows: 4, ...(text.name === undefined ? {} : { typeOrder: orderKeys(available) }) },
       ),
     );
     frameContext.putImageData(image, 0, 0);

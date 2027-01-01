@@ -2,7 +2,7 @@ import type { Event } from '../game/dungeonMachine.ts';
 import type { BattleGroup, FighterView } from '../game/tacticalBattle.ts';
 import type { WindowFigure } from './dungeonWindow.ts';
 import { TILE_BYTE } from './dungeonWindow.ts';
-import { FIGHT_SLOT_COUNT, type FightSlot } from './outdoorFrame.ts';
+import { FIGHT_SLOT_COUNT, type FightSlot, type OrderKey } from './outdoorFrame.ts';
 
 export const FIGHT_KEYS: readonly string[] = [
   'a',
@@ -43,10 +43,15 @@ export function parseFightLabels(bytes: Uint8Array): string[] {
   return words.length === FIGHT_SLOT_COUNT && words.every((word) => /^[A-Z]+$/.test(word)) ? words : [];
 }
 
-export function fightSlots(labels: readonly string[]): FightSlot[] {
+export function fightSlots(labels: readonly string[], available?: ReadonlySet<string>): FightSlot[] {
   return Array.from({ length: FIGHT_SLOT_COUNT }, (_, slot) => {
     const n = slot % 2 === 0 ? slot / 2 : FIGHT_SLOT_COUNT / 2 + (slot - 1) / 2;
-    return { key: FIGHT_KEYS[n], label: labels[n] ?? '', enabled: true, grey: slot % 2 === 1 };
+    return {
+      key: FIGHT_KEYS[n],
+      label: labels[n] ?? '',
+      enabled: available === undefined || available.has(FIGHT_KEYS[n]),
+      grey: slot % 2 === 1,
+    };
   });
 }
 
@@ -90,12 +95,8 @@ export function statusLines(name: string, fighter: FighterView | undefined): str
   return lines;
 }
 
-export function typeOrder(): string[] {
-  const keys = FIGHT_KEYS.map((key) => `${key.toUpperCase()},`);
-  return [
-    'TYPE ORDER: ' + keys.slice(0, FIGHT_SLOT_COUNT / 2).join(''),
-    ' '.repeat('TYPE ORDER: '.length) + keys.slice(FIGHT_SLOT_COUNT / 2).join(''),
-  ];
+export function orderKeys(available?: ReadonlySet<string>): OrderKey[] {
+  return FIGHT_KEYS.map((key, n) => ({ key, enabled: available === undefined || available.has(key), grey: n >= FIGHT_SLOT_COUNT / 2 }));
 }
 
 export function fightFigures(

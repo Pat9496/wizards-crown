@@ -57,6 +57,7 @@ export interface FrameOptions {
   dungeon?: readonly DungeonSlot[];
   fight?: readonly FightSlot[];
   textRows?: number;
+  typeOrder?: readonly OrderKey[];
   status?: Status;
 }
 
@@ -249,6 +250,30 @@ export function drawFightHelp(rgba: Uint8ClampedArray, ink: Colour): void {
   centredLabel(rgba, FIGHT_HELP_LABEL, FIGHT_HELP_TOP + 1, () => true);
 }
 
+export const TYPE_ORDER_ROW = 22;
+export const TYPE_ORDER_LABEL = 'TYPE ORDER: ';
+const TYPE_ORDER_PER_ROW = 10;
+
+export interface OrderKey {
+  key: string;
+  enabled: boolean;
+  grey: boolean;
+}
+
+export function drawTypeOrder(rgba: Uint8ClampedArray, keys: readonly OrderKey[], ink: Colour): void {
+  drawText(rgba, TYPE_ORDER_LABEL, 0, TYPE_ORDER_ROW, ink, MESSAGE_COLUMNS);
+  keys.forEach((entry, n) => {
+    const { x, y } = textPosition(
+      TYPE_ORDER_LABEL.length + 2 * (n % TYPE_ORDER_PER_ROW),
+      TYPE_ORDER_ROW + Math.floor(n / TYPE_ORDER_PER_ROW),
+    );
+    const colour = entry.grey ? GREY : BUTTON;
+    const lit = (px: number, py: number): boolean => entry.enabled || (px + py) % 2 === 0;
+    drawGlyph(rgba, entry.key.toUpperCase(), x, y, colour, FRAME_WIDTH - 1, lit);
+    drawGlyph(rgba, ',', x + CELL_WIDTH, y, colour, FRAME_WIDTH - 1, lit);
+  });
+}
+
 export function drawIcons(rgba: Uint8ClampedArray, ink: Colour): void {
   ARROWS.forEach((arrow, n) => {
     const left = ICON_X + (n % 3) * ICON_PITCH_X;
@@ -295,5 +320,6 @@ export function composeFrame(
   else (options.commands ?? []).forEach((slot, n) => drawCommand(rgba, slot, n, text));
   drawIcons(rgba, text);
   if (options.status) drawStatus(rgba, options.status, text);
+  if (options.typeOrder) drawTypeOrder(rgba, options.typeOrder, text);
   return rgba;
 }

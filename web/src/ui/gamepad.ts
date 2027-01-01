@@ -167,7 +167,10 @@ export const COMBAT_COMMANDS: readonly KeyEntry[] = [
   ESCAPE,
 ];
 
-export const WALK_COMMANDS: readonly KeyEntry[] = [{ label: 'Search (S)', key: 'S' }];
+export const WALK_COMMANDS: readonly KeyEntry[] = [
+  { label: 'Search (S)', key: 'S' },
+  { label: 'Check (C)', key: 'C' },
+];
 
 export const PICKER_KEYS: readonly KeyEntry[] = [
   ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map((letter) => ({ label: letter, key: letter })),

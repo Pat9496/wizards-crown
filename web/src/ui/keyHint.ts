@@ -9,7 +9,7 @@ export type HintSituation =
 
 const DUNGEON = 'Arrow keys move. < and > turn. Letter keys give the commands. Enter and Escape are passed on.';
 const TACTICAL = 'Arrow keys, letter keys, Enter and Escape go to the battle.';
-const WALK = 'Arrow keys step. S searches the square.';
+const WALK = 'Arrow keys step. S searches the square. C shows the party.';
 const OVER = 'Choose Continue or Title.';
 
 export function keyHint(situation: HintSituation): string {

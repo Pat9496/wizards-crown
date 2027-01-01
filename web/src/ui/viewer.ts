@@ -27,6 +27,8 @@ import { PRAYER_NAMES, TREAT_POISON_SKILL, curePoison, firstAid, leaveCamp, pray
 import { CARAVAN_EVENT, caravan, type CaravanChoice } from '../game/caravan.ts';
 import { THUGS_EVENT, thugs, type ThugsChoice } from '../game/thugs.ts';
 import { addDays, addHours, restUntilMorningOrNight } from '../game/clock.ts';
+import { timeWord } from '../game/dungeon/camp.ts';
+import { installDungeonTexts } from '../game/dungeon/texts.ts';
 import { GATE_EVENTS, hasGateKey } from '../game/gate.ts';
 import { TEMPLE_DOOR_EVENT, gateOpens, restInTemple, templeOpens } from '../game/temple.ts';
 import { BONES_EVENT, bones } from '../game/bones.ts';
@@ -81,6 +83,8 @@ import { dungeonForEvent } from '../game/dungeonEntrances.ts';
 import { type FighterItem } from '../game/fighters.ts';
 import { CITY_MAP, step, tileAt, type Position } from '../game/world.ts';
 import { createStageView } from './stageView.ts';
+import { frameCoordinates, hitTest } from './frameInput.ts';
+import { clockStatus } from './statusLine.ts';
 import {
   commandSlots,
   composeFrame,
@@ -113,6 +117,8 @@ export function showViewer(
   root.classList.toggle('play', playing);
   let over: EndState | undefined;
   const data = loadGameData(images);
+  if (playing && images.dos?.exists('wc.exe')) installDungeonTexts(images.dos.read('wc.exe'));
+  const walkSlots = commandSlots(WALK_COMMANDS);
   const looks: Record<Kind, MapTiles[]> = {
     outdoor: outdoorTileSets(images),
     dungeon: dungeonTileSets(images),
@@ -216,7 +222,8 @@ export function showViewer(
     const image = frameContext.createImageData(FRAME_WIDTH, FRAME_HEIGHT);
     image.data.set(
       composeFrame(renderWindow(current(), tiles, origin, party, GRID_SIZE), messages, tiles.set.palette[0], INK, {
-        commands: commandSlots(WALK_COMMANDS),
+        commands: walkSlots,
+        status: play.session ? clockStatus(play.session.clock, timeWord) : {},
       }),
     );
     frameContext.putImageData(image, 0, 0);
@@ -781,6 +788,22 @@ export function showViewer(
     ArrowRight: [1, 0],
   };
 
+  const moveWalker = (from: Position, dx: number, dy: number) => {
+    const result = step(data.maps, from, dx, dy);
+    if (result.kind === 'moved') walk.previous = from;
+    walk.walker = result.position;
+    if (play.session) play.session.position = { ...walk.walker };
+    play.index = walk.walker.map;
+    const tile = tileAt(data.maps, walk.walker);
+    info.textContent =
+      result.kind === 'moved'
+        ? `${name()}, column ${walk.walker.x + 1}, row ${walk.walker.y + 1}: tile ${tile}.${encounterText(walk.walker)}`
+        : result.kind === 'blocked'
+          ? `Blocked by tile ${result.tile}.`
+          : 'You cannot go further.';
+    apply();
+  };
+
   const handleKey = (event: KeyboardEvent) => {
     if (event.target instanceof HTMLSelectElement) return;
     if (over) return;
@@ -844,22 +867,17 @@ export function showViewer(
       info.textContent = `${name()}, column ${walk.walker.x + 1}, row ${walk.walker.y + 1}.${searchText(walk.walker)}`;
       return;
     }
+    if (playing && walk.walker && (event.key === 'c' || event.key === 'C') && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      showParty();
+      partyBox.scrollIntoView({ block: 'nearest' });
+      info.textContent = 'The party is shown below the screen.';
+      return;
+    }
     const direction = DIRECTIONS[event.key];
     if (walk.walker && direction) {
       event.preventDefault();
-      const result = step(data.maps, walk.walker, direction[0], direction[1]);
-      if (result.kind === 'moved') walk.previous = walk.walker;
-      walk.walker = result.position;
-      if (play.session) play.session.position = { ...walk.walker };
-      play.index = walk.walker.map;
-      const tile = tileAt(data.maps, walk.walker);
-      info.textContent =
-        result.kind === 'moved'
-          ? `${name()}, column ${walk.walker.x + 1}, row ${walk.walker.y + 1}: tile ${tile}.${encounterText(walk.walker)}`
-          : result.kind === 'blocked'
-            ? `Blocked by tile ${result.tile}.`
-            : 'You cannot go further.';
-      apply();
+      moveWalker(walk.walker, direction[0], direction[1]);
       return;
     }
     if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
@@ -873,6 +891,21 @@ export function showViewer(
     handleKey(event);
     showHint();
   };
+
+  if (playing)
+    frameCanvas.addEventListener('click', (event) => {
+      if (over || play.tactical || play.delve || !walk.walker) return;
+      const point = frameCoordinates(event.clientX, event.clientY, frameCanvas.getBoundingClientRect());
+      const hit = point ? hitTest(point, walkSlots) : undefined;
+      if (!hit) return;
+      if (hit.kind === 'command') {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: hit.key, bubbles: true, cancelable: true }));
+        return;
+      }
+      if (play.activeFight) info.textContent = 'Finish the fight first.';
+      else moveWalker(walk.walker, hit.dx, hit.dy);
+      showHint();
+    });
 
   const figureSets: Record<string, FigureTiles[]> = {
     character: characterTileSets(images),

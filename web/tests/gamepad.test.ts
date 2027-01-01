@@ -157,7 +157,7 @@ describe('game context', () => {
 
   it('knows the other situations', () => {
     expect(gameContext({ kind: 'idle' })).toEqual({ kind: 'none', entries: [] });
-    expect(gameContext({ kind: 'walk' }).entries.map((entry) => entry.key)).toEqual(['S']);
+    expect(gameContext({ kind: 'walk' }).entries.map((entry) => entry.key)).toEqual(['S', 'C']);
     const tactical = gameContext({ kind: 'tactical' });
     expect(tactical.kind).toBe('command');
     expect(tactical.entries.map((entry) => entry.key)).toEqual(expect.arrayContaining(['A', 'Q', 'Z', 'y', 'n']));

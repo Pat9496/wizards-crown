@@ -7,7 +7,7 @@ describe('keyHint', () => {
   });
 
   it('names the keys of the outdoor walk', () => {
-    expect(keyHint({ kind: 'walk' })).toBe('Arrow keys step. S searches the square.');
+    expect(keyHint({ kind: 'walk' })).toBe('Arrow keys step. S searches the square. C shows the party.');
   });
 
   it('names the keys of a fight', () => {

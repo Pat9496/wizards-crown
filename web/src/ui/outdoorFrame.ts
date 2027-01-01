@@ -54,6 +54,7 @@ export interface Status {
 
 export interface FrameOptions {
   commands?: readonly CommandSlot[];
+  dungeon?: readonly DungeonSlot[];
   status?: Status;
 }
 
@@ -244,7 +245,8 @@ export function composeFrame(
   wrapMessages(messages, MESSAGE_COLUMNS, MESSAGE_ROWS).forEach((line, n) =>
     drawText(rgba, line, 0, MESSAGE_FIRST_ROW + n, text, MESSAGE_COLUMNS),
   );
-  (options.commands ?? []).forEach((slot, n) => drawCommand(rgba, slot, n, text));
+  if (options.dungeon) options.dungeon.forEach((slot, n) => drawDungeonCommand(rgba, slot, n, text));
+  else (options.commands ?? []).forEach((slot, n) => drawCommand(rgba, slot, n, text));
   drawIcons(rgba, text);
   if (options.status) drawStatus(rgba, options.status, text);
   return rgba;

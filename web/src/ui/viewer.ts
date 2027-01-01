@@ -1,4 +1,5 @@
 import { unavailableLoops } from '../data/availability.ts';
+import { AtariStDisk } from '../data/atariSt.ts';
 import { loadGameData } from '../data/load.ts';
 import type { GameImages, Version } from '../data/images.ts';
 import {
@@ -83,11 +84,15 @@ import { dungeonForEvent } from '../game/dungeonEntrances.ts';
 import { type FighterItem } from '../game/fighters.ts';
 import { CITY_MAP, step, tileAt, type Position } from '../game/world.ts';
 import { createStageView } from './stageView.ts';
-import { frameCoordinates, hitTest } from './frameInput.ts';
+import { dungeonHitTest, frameCoordinates, hitTest } from './frameInput.ts';
+import { directionKey, dungeonSlots, dungeonStatusLines, parseDungeonLabels } from './dungeonCommands.ts';
+import { partyFigures, pickFigures, renderDungeonWindow } from './dungeonWindow.ts';
+import { frameOf, stateOf } from './dungeonShadow.ts';
 import { clockStatus } from './statusLine.ts';
 import {
   commandSlots,
   composeFrame,
+  type DungeonSlot,
   FRAME_HEIGHT,
   FRAME_WIDTH,
   INK,
@@ -208,7 +213,57 @@ export function showViewer(
     zoneLabel.hidden = walk.kind !== 'outdoor';
   };
 
+  let dungeonColumn: DungeonSlot[] = [];
+  let labelCache: string[] | undefined;
+  let figureCache: FigureTiles[] | undefined;
+  const dungeonLabels = (): string[] => {
+    if (labelCache) return labelCache;
+    try {
+      labelCache = images.data ? parseDungeonLabels(new AtariStDisk(images.data).read('WIZARD.DAT/TEXTX.DAT')) : [];
+    } catch {
+      labelCache = [];
+    }
+    return labelCache;
+  };
+  const dungeonFramed = (): boolean => {
+    const delve = play.delve;
+    return playing && delve?.loop !== undefined && !delve.board && walk.kind === 'dungeon' && play.session !== undefined;
+  };
+  const paintDungeonFrame = () => {
+    const delve = play.delve;
+    const session = play.session;
+    const extras = data.dungeons[play.index].extras.dos;
+    if (!delve?.loop || !session || !extras) return;
+    const tiles = looks.dungeon[Math.min(look, looks.dungeon.length - 1)];
+    const frame = frameOf(delve.loop, session.records.length);
+    const state = stateOf(frame, play.index, extras, undefined);
+    const figures = partyFigures(state.records, state.active);
+    const leader = figures[figures.length - 1] ?? { x: delve.x, y: delve.y };
+    const origin = { x: windowOrigin(leader.x, WINDOW_COLUMNS, GRID_SIZE - 1), y: windowOrigin(leader.y, WINDOW_ROWS, GRID_SIZE - 1) };
+    figureCache ??= characterTileSets(images);
+    dungeonColumn = dungeonSlots(state, dungeonLabels());
+    const lines = delve.log.length > 0 ? delve.log : dungeonStatusLines(state);
+    const image = frameContext.createImageData(FRAME_WIDTH, FRAME_HEIGHT);
+    image.data.set(
+      composeFrame(
+        renderDungeonWindow(delve.raw, tiles, origin, figures, pickFigures(figureCache, tiles), GRID_SIZE),
+        lines,
+        [0, 0, 0],
+        INK,
+        { dungeon: dungeonColumn },
+      ),
+    );
+    frameContext.putImageData(image, 0, 0);
+  };
+
   const paintFrame = () => {
+    if (dungeonFramed()) {
+      frameCanvas.hidden = false;
+      canvas.hidden = true;
+      paintDungeonFrame();
+      stageHooks.repaint();
+      return;
+    }
     const party = walk.walker;
     const framed = playing && walk.kind === 'outdoor' && party !== undefined && party.map === play.index && play.delve === undefined;
     frameCanvas.hidden = !framed;
@@ -264,8 +319,12 @@ export function showViewer(
 
   const paintDelve = () => {
     const loop = play.delve?.loop;
-    delveCanvas.hidden = !loop;
+    delveCanvas.hidden = !loop || dungeonFramed();
     if (!loop) return;
+    if (dungeonFramed()) {
+      paintFrame();
+      return;
+    }
     const image = delveContext.createImageData(CGA_WIDTH, CGA_HEIGHT);
     const board = play.delve?.board ? battle.looks[Number(battleLookSelect.value)] : undefined;
     image.data.set(board && battle.original ? renderBattle(loop.pixels(), battle.original, board) : cgaRgba(loop.pixels()));
@@ -894,7 +953,22 @@ export function showViewer(
 
   if (playing)
     frameCanvas.addEventListener('click', (event) => {
-      if (over || play.tactical || play.delve || !walk.walker) return;
+      if (over || play.tactical) return;
+      if (dungeonFramed()) {
+        const spot = frameCoordinates(event.clientX, event.clientY, frameCanvas.getBoundingClientRect());
+        const pressed = spot ? dungeonHitTest(spot, dungeonColumn) : undefined;
+        const key =
+          pressed?.kind === 'command'
+            ? dungeonColumn.find((slot) => slot.key === pressed.key)?.enabled
+              ? pressed.key
+              : undefined
+            : pressed
+              ? directionKey(pressed.dx, pressed.dy)
+              : undefined;
+        if (key) window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+        return;
+      }
+      if (play.delve || !walk.walker) return;
       const point = frameCoordinates(event.clientX, event.clientY, frameCanvas.getBoundingClientRect());
       const hit = point ? hitTest(point, walkSlots) : undefined;
       if (!hit) return;

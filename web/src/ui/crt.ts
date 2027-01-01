@@ -5,6 +5,7 @@ export interface FilterChoice {
 
 export const FILTERS: readonly FilterChoice[] = [
   { id: 'crt', label: 'CRT' },
+  { id: 'hyllian', label: 'CRT (Hyllian)' },
   { id: 'none', label: 'None (plain pixels)' },
 ];
 export const DEFAULT_FILTER = 'crt';

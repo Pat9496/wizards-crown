@@ -31,7 +31,7 @@ const memory = (initial?: string): FilterStorage & { value: string | undefined }
 describe('filter choice', () => {
   it('defaults to the CRT filter and lists more than one choice', () => {
     expect(DEFAULT_FILTER).toBe('crt');
-    expect(FILTERS.map((filter) => filter.id)).toEqual(['crt', 'none']);
+    expect(FILTERS.map((filter) => filter.id)).toEqual(['crt', 'hyllian', 'none']);
   });
 
   it('parses known values and falls back on anything else', () => {

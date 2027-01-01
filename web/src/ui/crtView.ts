@@ -1,4 +1,5 @@
 import { CRT_DEFAULTS, sourceRect, topVisible, type CrtParams } from './crt.ts';
+import { HYLLIAN_UNIFORMS, HYLLIAN_VERTEX, hyllianFragment } from './hyllian.ts';
 
 const VERTEX = `#version 300 es
 void main() {
@@ -67,7 +68,16 @@ void main() {
 
 const UNIFORMS = ['uTex', 'uSource', 'uOutput', 'uRect', 'uScan', 'uMask', 'uCurve', 'uVignette', 'uBright', 'uSharp', 'uBloom'] as const;
 
-type UniformName = (typeof UNIFORMS)[number];
+interface Program {
+  vertex: string;
+  fragment: () => string;
+  uniforms: readonly string[];
+}
+
+const PROGRAMS: Record<string, Program> = {
+  crt: { vertex: VERTEX, fragment: () => FRAGMENT, uniforms: UNIFORMS },
+  hyllian: { vertex: HYLLIAN_VERTEX, fragment: () => hyllianFragment(), uniforms: HYLLIAN_UNIFORMS },
+};
 
 export interface CrtHooks {
   failed(message: string): void;
@@ -75,7 +85,7 @@ export interface CrtHooks {
 
 export interface CrtView {
   repaint(): void;
-  enable(): void;
+  enable(id?: string): void;
   disable(): void;
   dispose(): void;
 }
@@ -94,16 +104,19 @@ function compile(gl: WebGL2RenderingContext, type: number, source: string): WebG
 }
 
 interface Resources {
+  id: string;
   program: WebGLProgram;
   texture: WebGLTexture;
-  uniforms: Record<UniformName, WebGLUniformLocation | null>;
+  uniforms: Record<string, WebGLUniformLocation | null>;
   textureWidth: number;
   textureHeight: number;
 }
 
-function build(gl: WebGL2RenderingContext): Resources {
-  const vertex = compile(gl, gl.VERTEX_SHADER, VERTEX);
-  const fragment = compile(gl, gl.FRAGMENT_SHADER, FRAGMENT);
+function build(gl: WebGL2RenderingContext, id: string): Resources {
+  const choice = PROGRAMS[id];
+  if (!choice) throw new Error('That screen filter is not known.');
+  const vertex = compile(gl, gl.VERTEX_SHADER, choice.vertex);
+  const fragment = compile(gl, gl.FRAGMENT_SHADER, choice.fragment());
   const program = gl.createProgram();
   if (!program) throw new Error('The screen filter could not create a program.');
   gl.attachShader(program, vertex);
@@ -123,9 +136,9 @@ function build(gl: WebGL2RenderingContext): Resources {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  const uniforms = {} as Record<UniformName, WebGLUniformLocation | null>;
-  for (const name of UNIFORMS) uniforms[name] = gl.getUniformLocation(program, name);
-  return { program, texture, uniforms, textureWidth: 0, textureHeight: 0 };
+  const uniforms: Record<string, WebGLUniformLocation | null> = {};
+  for (const name of choice.uniforms) uniforms[name] = gl.getUniformLocation(program, name);
+  return { id, program, texture, uniforms, textureWidth: 0, textureHeight: 0 };
 }
 
 export function createCrtView(
@@ -136,6 +149,7 @@ export function createCrtView(
 ): CrtView {
   let enabled = false;
   let failed = false;
+  let active = 'crt';
   let lost = false;
   let dirty = false;
   let connectedOnce = false;
@@ -197,18 +211,20 @@ export function createCrtView(
     }
     const fit = source.classList.contains('frame') ? 'fill' : 'contain';
     const rect = sourceRect(source.width, source.height, width, height, fit);
-    const at = resources.uniforms;
-    gl.uniform1i(at.uTex, 0);
-    gl.uniform2f(at.uSource, source.width, source.height);
-    gl.uniform2f(at.uOutput, width, height);
-    gl.uniform4f(at.uRect, rect.x, rect.y, rect.width, rect.height);
-    gl.uniform1f(at.uScan, params.scanlines);
-    gl.uniform1f(at.uMask, params.mask);
-    gl.uniform1f(at.uCurve, params.curvature);
-    gl.uniform1f(at.uVignette, params.vignette);
-    gl.uniform1f(at.uBright, params.brightness);
-    gl.uniform1f(at.uSharp, params.sharpness);
-    gl.uniform1f(at.uBloom, params.bloom);
+    const at = (name: string) => resources?.uniforms[name] ?? null;
+    gl.uniform1i(at('uTex'), 0);
+    gl.uniform2f(at('uSource'), source.width, source.height);
+    gl.uniform2f(at('uOutput'), width, height);
+    gl.uniform4f(at('uRect'), rect.x, rect.y, rect.width, rect.height);
+    if (resources.id === 'crt') {
+      gl.uniform1f(at('uScan'), params.scanlines);
+      gl.uniform1f(at('uMask'), params.mask);
+      gl.uniform1f(at('uCurve'), params.curvature);
+      gl.uniform1f(at('uVignette'), params.vignette);
+      gl.uniform1f(at('uBright'), params.brightness);
+      gl.uniform1f(at('uSharp'), params.sharpness);
+      gl.uniform1f(at('uBloom'), params.bloom);
+    }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     if (!gl.isContextLost() && gl.getError() !== gl.NO_ERROR) throw new Error('The screen filter reported a graphics error.');
   };
@@ -251,7 +267,7 @@ export function createCrtView(
     canvas.setAttribute('aria-hidden', 'true');
     const context = canvas.getContext('webgl2', { alpha: false, antialias: false, failIfMajorPerformanceCaveat: false });
     if (!context) throw new Error('WebGL2 is not available.');
-    resources = build(context);
+    resources = build(context, active);
     canvas.addEventListener('webglcontextlost', (event) => {
       event.preventDefault();
       lost = true;
@@ -259,7 +275,7 @@ export function createCrtView(
     });
     canvas.addEventListener('webglcontextrestored', () => {
       try {
-        resources = build(context);
+        resources = build(context, active);
         lost = false;
         repaint();
       } catch (error) {
@@ -275,8 +291,12 @@ export function createCrtView(
     }
   };
 
-  const enable = () => {
-    if (failed) return;
+  const enable = (id = active) => {
+    failed = false;
+    if (id !== active) {
+      active = id;
+      if (glCanvas) dispose();
+    }
     enabled = true;
     if (!glCanvas) {
       try {

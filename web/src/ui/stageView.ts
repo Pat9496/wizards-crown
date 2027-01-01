@@ -1,6 +1,7 @@
 import { FILTERS, loadFilter, parseFilter, storeFilter } from './crt.ts';
 import { createCrtView } from './crtView.ts';
 import { element, field } from './dom.ts';
+import { HYLLIAN_NOTICE } from './hyllian.ts';
 import { loadStageMode, parseStageMode, stageSize, storeStageMode, type StageMode, type StageStorage } from './stage.ts';
 
 const BELOW_STAGE = 48;
@@ -37,9 +38,13 @@ export function createStageView(root: HTMLElement, screens: HTMLCanvasElement[],
   const filterSelect = element('select');
   for (const choice of FILTERS) filterSelect.append(element('option', choice.label, { value: choice.id }));
   filterSelect.value = filter;
+  const credit = element('details', '', { class: 'panel' });
+  credit.append(element('summary', "Hyllian's CRT Shader licence"), element('pre', HYLLIAN_NOTICE));
   const applyFilter = () => {
-    if (filter === 'crt') crt.enable();
-    else crt.disable();
+    notice.hidden = true;
+    credit.hidden = filter !== 'hyllian';
+    if (filter === 'none') crt.disable();
+    else crt.enable(filter);
   };
 
   const refresh = () => {
@@ -71,7 +76,7 @@ export function createStageView(root: HTMLElement, screens: HTMLCanvasElement[],
   window.addEventListener('resize', onResize);
 
   const selector = element('div', '', { class: 'controls' });
-  selector.append(field('Screen', select), field('Screen filter', filterSelect), notice);
+  selector.append(field('Screen', select), field('Screen filter', filterSelect), notice, credit);
   applyFilter();
 
   return { element: stage, selector, refresh, repaint: () => crt.repaint() };

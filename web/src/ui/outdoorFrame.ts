@@ -146,10 +146,19 @@ function put(rgba: Uint8ClampedArray, x: number, y: number, colour: Colour, righ
   rgba[at + 3] = 255;
 }
 
-function drawGlyph(rgba: Uint8ClampedArray, character: string, left: number, top: number, colour: Colour, right = FRAME_WIDTH - 1): void {
+function drawGlyph(
+  rgba: Uint8ClampedArray,
+  character: string,
+  left: number,
+  top: number,
+  colour: Colour,
+  right = FRAME_WIDTH - 1,
+  keep: (x: number, y: number) => boolean = () => true,
+): void {
   const rows = glyphRows(character);
   for (let gy = 0; gy < rows.length; gy++)
-    for (let gx = 0; gx < CELL_WIDTH; gx++) if (glyphPixel(rows, gx, gy)) put(rgba, left + gx, top + gy, colour, right);
+    for (let gx = 0; gx < CELL_WIDTH; gx++)
+      if (glyphPixel(rows, gx, gy) && keep(left + gx, top + gy)) put(rgba, left + gx, top + gy, colour, right);
 }
 
 export function drawText(rgba: Uint8ClampedArray, text: string, column: number, row: number, colour: Colour, limit = TEXT_COLUMNS): void {
@@ -170,6 +179,28 @@ export function drawCommand(rgba: Uint8ClampedArray, slot: CommandSlot, index: n
   drawGlyph(rgba, slot.key, COLUMN_X, top, ink, COLUMN_RIGHT);
   for (let row = 0; row < 7; row++)
     for (let x = row === 0 ? COLUMN_X + 6 : COLUMN_X; x <= COLUMN_RIGHT; x++) put(rgba, x, top + 5 + row, BUTTON, COLUMN_RIGHT);
+  const label = slot.label.toUpperCase();
+  for (let n = 0; n < label.length; n++) drawGlyph(rgba, label[n], SLOT_GLYPH_X + n * CELL_WIDTH, top + 6, LABEL, COLUMN_RIGHT);
+}
+
+export const DUNGEON_SLOT_FIRST_TOP = 6;
+
+export interface DungeonSlot extends CommandSlot {
+  enabled: boolean;
+}
+
+export function dungeonSlotTop(index: number): number {
+  return DUNGEON_SLOT_FIRST_TOP + SLOT_PITCH * index;
+}
+
+export function drawDungeonCommand(rgba: Uint8ClampedArray, slot: DungeonSlot, index: number, ink: Colour): void {
+  const top = dungeonSlotTop(index);
+  const lit = (x: number, y: number): boolean => slot.enabled || (x + y) % 2 === 0;
+  const filled = (x: number, y: number): boolean => slot.enabled || (x + y) % 2 === 1;
+  drawGlyph(rgba, slot.key, COLUMN_X, top, ink, COLUMN_RIGHT, lit);
+  for (let row = 0; row < 7; row++)
+    for (let x = row === 0 ? COLUMN_X + 6 : COLUMN_X; x <= COLUMN_RIGHT; x++)
+      if (filled(x, top + 5 + row)) put(rgba, x, top + 5 + row, BUTTON, COLUMN_RIGHT);
   const label = slot.label.toUpperCase();
   for (let n = 0; n < label.length; n++) drawGlyph(rgba, label[n], SLOT_GLYPH_X + n * CELL_WIDTH, top + 6, LABEL, COLUMN_RIGHT);
 }

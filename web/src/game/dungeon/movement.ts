@@ -483,7 +483,7 @@ function trap(previous: MovementState, key: number, random: (most: number) => nu
   return searched(state, subject, answerTrap(subject, dialog, letter === KEY_YES, random));
 }
 
-function available(state: MovementState, letter: string): boolean {
+export function commandAvailable(state: MovementState, letter: string): boolean {
   const record = state.records[state.active];
   const [x, y] = ahead(record[COLUMN_BYTE], record[ROW_BYTE], record[FACING_BYTE]);
   const inside = x >= 0 && y >= 0 && x < GRID_SIZE && y < GRID_SIZE;
@@ -499,7 +499,7 @@ function helpPage(state: MovementState, from: number): MovementEvent[] {
   const lines: string[] = [];
   let index = from;
   while (lines.length < HELP_PAGE) {
-    if (available(state, HELP_KEYS[index])) lines.push(dungeonTexts.help[index]);
+    if (commandAvailable(state, HELP_KEYS[index])) lines.push(dungeonTexts.help[index]);
     index = (index + 1) % HELP_KEYS.length;
   }
   state.help = index;
@@ -626,7 +626,7 @@ function command(previous: MovementState, letter: number, random: (most: number)
   const record = previous.records[previous.active];
   const [x, y] = ahead(record[COLUMN_BYTE], record[ROW_BYTE], record[FACING_BYTE]);
   const ignored: MovementStep = { state: previous, events: [{ kind: 'ignored' }] };
-  if (!available(previous, String.fromCharCode(letter))) return ignored;
+  if (!commandAvailable(previous, String.fromCharCode(letter))) return ignored;
   if (letter === KEY_SEARCH) return searchAhead(previous, random);
   if (letter === KEY_OPEN) {
     if (!doorSquare(previous.world, x, y)) return ignored;

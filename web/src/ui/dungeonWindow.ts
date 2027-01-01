@@ -4,7 +4,7 @@ import { COLUMN_BYTE, FACING_BYTE, IN_USE_BYTE, ROW_BYTE } from '../game/dungeon
 import { WINDOW_HEIGHT, WINDOW_WIDTH } from './outdoorFrame.ts';
 
 export const COVERED = 0x40;
-export const TILE_BYTE = 43;
+export const TILE_BYTE = 41;
 const TILE_MASK = 0x3f;
 const BACKGROUND = 0;
 

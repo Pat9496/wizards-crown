@@ -206,7 +206,7 @@ describe('fightFigures', () => {
   });
   const tile = (monster: number): number | undefined => (monster === 42 ? 26 : monster === 12 ? 61 : undefined);
 
-  it('draws characters with record byte 43 and monsters with the tile of their group slot', () => {
+  it('draws characters with record byte 41 and monsters with the tile of their group slot', () => {
     const figures = fightFigures([fighter(0, 0x80, 2, 5), fighter(8, 0, 8, 5), fighter(10, 1, 8, 6)], records, group, tile, undefined);
     expect(figures).toEqual([
       { x: 2, y: 5, tile: 30, active: false },
@@ -438,6 +438,16 @@ describe('drawTypeOrder', () => {
 
 const images = findImages();
 const dos = images.dos;
+
+describe.skipIf(!dos || !images.data)('the figure byte of the party records', () => {
+  it('holds the same eight pictures in the DOS and the Atari ST start party', () => {
+    const data = loadGameData(images);
+    const fromDos = data.startParty.dos!.characters.map((character) => character.record[TILE_BYTE]);
+    const fromSt = data.startParty['atari-st']!.characters.map((character) => character.record[TILE_BYTE + 2]);
+    expect(fromDos).toEqual([4, 8, 2, 5, 6, 10, 9, 20]);
+    expect(fromSt).toEqual(fromDos);
+  });
+});
 
 describe.skipIf(!dos)('TacticalBattle.fighters', () => {
   it('lists the living fighters with their squares, group slots and life', () => {

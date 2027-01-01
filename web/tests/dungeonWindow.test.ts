@@ -164,14 +164,14 @@ describe('partyFigures', () => {
     return bytes;
   };
 
-  it('lists the characters in use with the tile of record byte 43 and the active one last', () => {
+  it('lists the characters in use with the tile of record byte 41 and the active one last', () => {
     const figures = partyFigures([record(1, 5, 6, 4), record(0, 1, 1, 9), record(2, 7, 8, 20), record(1, 9, 3, 2)], 0);
     expect(figures).toEqual([
       { x: 7, y: 8, tile: 20, active: false },
       { x: 9, y: 3, tile: 2, active: false },
       { x: 5, y: 6, tile: 4, active: true },
     ]);
-    expect(TILE_BYTE).toBe(43);
+    expect(TILE_BYTE).toBe(41);
   });
 
   it('marks nobody active when the active character is not in use, and skips short records', () => {

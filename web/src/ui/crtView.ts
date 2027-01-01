@@ -1,4 +1,4 @@
-import { CRT_DEFAULTS, sourceRect, type CrtParams } from './crt.ts';
+import { CRT_DEFAULTS, sourceRect, topVisible, type CrtParams } from './crt.ts';
 
 const VERTEX = `#version 300 es
 void main() {
@@ -172,11 +172,7 @@ export function createCrtView(
   };
 
   const visibleSource = (): HTMLCanvasElement | undefined => {
-    for (let n = sources.length - 1; n >= 0; n--) {
-      const source = sources[n];
-      if (source && !source.hidden && source.width > 0 && source.height > 0) return source;
-    }
-    return undefined;
+    return sources[topVisible(sources)];
   };
 
   const draw = (source: HTMLCanvasElement) => {

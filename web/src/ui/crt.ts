@@ -141,3 +141,17 @@ export function toSource(x: number, y: number, rect: UnitRect): { x: number; y: 
   const sy = (y - rect.y) / rect.height;
   return { x: sx, y: sy, inside: sx >= 0 && sx <= 1 && sy >= 0 && sy <= 1 };
 }
+
+export interface SourceState {
+  hidden: boolean;
+  width: number;
+  height: number;
+}
+
+export function topVisible(sources: readonly SourceState[]): number {
+  for (let n = sources.length - 1; n >= 0; n--) {
+    const source = sources[n];
+    if (source && !source.hidden && source.width > 0 && source.height > 0) return n;
+  }
+  return -1;
+}

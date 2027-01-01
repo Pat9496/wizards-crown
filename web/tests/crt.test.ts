@@ -14,6 +14,7 @@ import {
   sourceRect,
   storeFilter,
   toSource,
+  topVisible,
   vignetteWeight,
   type FilterStorage,
 } from '../src/ui/crt.ts';
@@ -246,5 +247,34 @@ describe('sourceRect and toSource', () => {
     expect(toSource(0.95, 0.5, rect).inside).toBe(false);
     expect(toSource(0.125, 0, rect)).toEqual({ x: 0, y: 0, inside: true });
     expect(toSource(0.875, 1, rect)).toEqual({ x: 1, y: 1, inside: true });
+  });
+});
+
+describe('topVisible', () => {
+  const shown = { hidden: false, width: 320, height: 200 };
+
+  it('picks the last visible source', () => {
+    expect(topVisible([shown, shown, { ...shown, hidden: true }])).toBe(1);
+    expect(topVisible([shown, shown, shown])).toBe(2);
+  });
+
+  it('skips hidden sources and empty canvases', () => {
+    expect(topVisible([shown, { ...shown, hidden: true }, { ...shown, width: 0 }, { ...shown, height: 0 }])).toBe(0);
+  });
+
+  it('puts the dungeon view above the map and below the battle', () => {
+    const [frame, map, dungeon, battle] = [shown, shown, shown, { ...shown, hidden: true }];
+    expect(topVisible([frame, map, dungeon, battle])).toBe(2);
+    expect(topVisible([frame, map, dungeon, { ...battle, hidden: false }])).toBe(3);
+  });
+
+  it('reports no source when none can be shown', () => {
+    expect(topVisible([])).toBe(-1);
+    expect(
+      topVisible([
+        { ...shown, hidden: true },
+        { ...shown, width: 0 },
+      ]),
+    ).toBe(-1);
   });
 });

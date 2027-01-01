@@ -251,6 +251,7 @@ export function showViewer(
   delveCanvas.style.width = `${CGA_WIDTH * 2}px`;
   delveCanvas.style.imageRendering = 'pixelated';
   delveCanvas.hidden = true;
+  if (playing) delveCanvas.classList.add('frame');
   const delveContext = delveCanvas.getContext('2d');
   if (!delveContext) throw new Error('The browser cannot draw on a canvas');
 
@@ -262,6 +263,7 @@ export function showViewer(
     const board = play.delve?.board ? battle.looks[Number(battleLookSelect.value)] : undefined;
     image.data.set(board && battle.original ? renderBattle(loop.pixels(), battle.original, board) : cgaRgba(loop.pixels()));
     delveContext.putImageData(image, 0, 0);
+    stageHooks.repaint();
   };
 
   const apply = () => {
@@ -1491,7 +1493,7 @@ export function showViewer(
   const extras: HTMLElement[] = [rulesHeading, rulesControls, rulesTable, battleHeading, battleControls, commandBox, battleLog];
   if (hasFigures) extras.push(sheetHeading, sheetControls, sheetCanvas);
   if (titles.length > 0) extras.push(titleHeading, titleControls, titleCanvas);
-  const stageView = playing ? createStageView(root, [frameCanvas, canvas, tacticalCanvas], localStorage) : undefined;
+  const stageView = playing ? createStageView(root, [frameCanvas, canvas, delveCanvas, tacticalCanvas], localStorage) : undefined;
   if (stageView) stageHooks.repaint = () => stageView.repaint();
   if (playing && typeof MutationObserver !== 'undefined')
     new MutationObserver(() => {

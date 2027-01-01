@@ -149,6 +149,7 @@ export function showViewer(
     'aria-label': 'The game screen',
   });
   frameCanvas.hidden = true;
+  const stageHooks = { repaint: () => {} };
   const frameContext = frameCanvas.getContext('2d');
   if (!frameContext) throw new Error('The browser cannot draw on a canvas');
   const messages: string[] = [];
@@ -206,7 +207,10 @@ export function showViewer(
     const framed = playing && walk.kind === 'outdoor' && party !== undefined && party.map === play.index && play.delve === undefined;
     frameCanvas.hidden = !framed;
     canvas.hidden = framed;
-    if (!framed || !party) return;
+    if (!framed || !party) {
+      stageHooks.repaint();
+      return;
+    }
     const tiles = looks[walk.kind][look];
     const origin = { x: windowOrigin(party.x, WINDOW_COLUMNS, GRID_SIZE - 1), y: windowOrigin(party.y, WINDOW_ROWS, GRID_SIZE - 1) };
     const image = frameContext.createImageData(FRAME_WIDTH, FRAME_HEIGHT);
@@ -216,6 +220,7 @@ export function showViewer(
       }),
     );
     frameContext.putImageData(image, 0, 0);
+    stageHooks.repaint();
   };
 
   const draw = () => {
@@ -424,6 +429,7 @@ export function showViewer(
     battleLookSelect,
     tacticalCanvas,
     tacticalContext,
+    painted: () => stageHooks.repaint(),
     robbedBox: boxes.robbed,
     delveBox: boxes.delve,
     delveLog,
@@ -1486,6 +1492,7 @@ export function showViewer(
   if (hasFigures) extras.push(sheetHeading, sheetControls, sheetCanvas);
   if (titles.length > 0) extras.push(titleHeading, titleControls, titleCanvas);
   const stageView = playing ? createStageView(root, [frameCanvas, canvas, tacticalCanvas], localStorage) : undefined;
+  if (stageView) stageHooks.repaint = () => stageView.repaint();
   if (playing && typeof MutationObserver !== 'undefined')
     new MutationObserver(() => {
       const text = (info.textContent ?? '').trim();

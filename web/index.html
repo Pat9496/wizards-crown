@@ -136,6 +136,14 @@
       main.play .stage canvas.frame {
         object-fit: fill;
       }
+      main.play .stage.crt-on canvas:not(.crt) {
+        opacity: 0;
+      }
+      main.play .stage canvas.crt {
+        pointer-events: none;
+        object-fit: fill;
+        image-rendering: auto;
+      }
       main.play .stage canvas[hidden] {
         display: none;
       }

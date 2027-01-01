@@ -1,3 +1,5 @@
+import { FILTERS, loadFilter, parseFilter, storeFilter } from './crt.ts';
+import { createCrtView } from './crtView.ts';
 import { element, field } from './dom.ts';
 import { loadStageMode, parseStageMode, stageSize, storeStageMode, type StageMode, type StageStorage } from './stage.ts';
 
@@ -11,17 +13,34 @@ const LABELS: Record<StageMode, string> = {
 
 export interface StageView {
   element: HTMLElement;
-  selector: HTMLLabelElement;
+  selector: HTMLElement;
   refresh(): void;
+  repaint(): void;
 }
 
-export function createStageView(root: HTMLElement, screens: HTMLElement[], storage: StageStorage | undefined): StageView {
+export function createStageView(root: HTMLElement, screens: HTMLCanvasElement[], storage: StageStorage | undefined): StageView {
   const stage = element('div', '', { class: 'stage' });
   stage.append(...screens);
   let mode = loadStageMode(storage);
   const select = element('select');
   for (const [value, text] of Object.entries(LABELS)) select.append(element('option', text, { value }));
   select.value = mode;
+  const notice = element('p', '', { class: 'panel' });
+  notice.hidden = true;
+  const crt = createCrtView(stage, screens, {
+    failed: (message) => {
+      notice.textContent = `The screen filter is not available here, so the plain picture is shown. ${message}`;
+      notice.hidden = false;
+    },
+  });
+  let filter = loadFilter(storage);
+  const filterSelect = element('select');
+  for (const choice of FILTERS) filterSelect.append(element('option', choice.label, { value: choice.id }));
+  filterSelect.value = filter;
+  const applyFilter = () => {
+    if (filter === 'crt') crt.enable();
+    else crt.disable();
+  };
 
   const refresh = () => {
     const style = getComputedStyle(root);
@@ -32,6 +51,7 @@ export function createStageView(root: HTMLElement, screens: HTMLElement[], stora
     stage.style.height = `${size.height}px`;
     stage.dataset['factor'] = String(size.factor);
     stage.dataset['mode'] = mode;
+    crt.repaint();
   };
 
   select.addEventListener('change', () => {
@@ -39,11 +59,20 @@ export function createStageView(root: HTMLElement, screens: HTMLElement[], stora
     storeStageMode(storage, mode);
     refresh();
   });
+  filterSelect.addEventListener('change', () => {
+    filter = parseFilter(filterSelect.value);
+    storeFilter(storage, filter);
+    applyFilter();
+  });
   const onResize = () => {
     if (stage.isConnected) refresh();
     else window.removeEventListener('resize', onResize);
   };
   window.addEventListener('resize', onResize);
 
-  return { element: stage, selector: field('Screen', select), refresh };
+  const selector = element('div', '', { class: 'controls' });
+  selector.append(field('Screen', select), field('Screen filter', filterSelect), notice);
+  applyFilter();
+
+  return { element: stage, selector, refresh, repaint: () => crt.repaint() };
 }

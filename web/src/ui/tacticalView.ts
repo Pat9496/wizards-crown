@@ -29,6 +29,7 @@ export interface TacticalDeps {
   showParty: () => void;
   apply: () => void;
   autosave: (triggers: { left: boolean; fought: boolean; saved: boolean }) => void;
+  painted?: () => void;
 }
 
 export interface TacticalView {
@@ -55,6 +56,7 @@ export function createTacticalView(deps: TacticalDeps): TacticalView {
     showParty,
     apply,
     autosave,
+    painted,
   } = deps;
   const drawTactical = () => {
     if (!play.tactical) return;
@@ -62,6 +64,7 @@ export function createTacticalView(deps: TacticalDeps): TacticalView {
     const look = battle.looks[Number(battleLookSelect.value)];
     image.data.set(battle.original && look ? renderBattle(play.tactical.pixels(), battle.original, look) : play.tactical.screen());
     tacticalContext.putImageData(image, 0, 0);
+    painted?.();
   };
   const endTactical = () => {
     if (!play.tactical || !play.session) return;

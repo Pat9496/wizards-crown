@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { findImages } from '../src/data/files.ts';
+import { dungeonTexts, installDungeonTexts } from '../src/game/dungeon/texts.ts';
 import { loadGameData } from '../src/data/load.ts';
 import { DATA_SEGMENT, type Event } from '../src/game/dungeonMachine.ts';
 import type { FighterView } from '../src/game/fightView.ts';
@@ -11,6 +12,8 @@ import {
   fightFigures,
   fightSlots,
   fightText,
+  helpLabel,
+  orderLabel,
   parseFightLabels,
   recordName,
   statusLines,
@@ -35,7 +38,6 @@ import {
   drawFightCommand,
   drawFightHelp,
   drawTypeOrder,
-  TYPE_ORDER_LABEL,
   TYPE_ORDER_ROW,
   textPosition,
   fightSlotTop,
@@ -43,44 +45,48 @@ import {
 } from '../src/ui/outdoorFrame.ts';
 
 const LABELS = [
-  'ATTAK',
-  'SPELL',
-  'DEFEN',
-  'ERECT',
-  'PRONE',
-  'GUARD',
-  'INSP',
-  'KILL',
-  'LOAD',
-  'MAGIC',
-  'DOOR',
-  'PRAY',
-  'QUIT',
-  'ITEM',
-  'SNEAK',
-  'AIM',
-  'TURN',
-  'VIEW',
-  'WHAT',
-  'DODGE',
+  'ALPHA',
+  'BRAVO',
+  'CHARL',
+  'DELTA',
+  'ECHO',
+  'FOXTR',
+  'GOLF',
+  'HOTEL',
+  'INDIA',
+  'JULIE',
+  'KILO',
+  'LIMA',
+  'MIKE',
+  'NOVEM',
+  'OSCAR',
+  'PAPA',
+  'QUEBE',
+  'ROMEO',
+  'SIERR',
+  'TANGO',
 ];
+const ORDER_LABEL = 'LEAD IN: ';
+const HELP_LABEL = 'AID';
+const WORDS = { injury: 'Hurt:', bleeding: 'Drip:', life: 'Vigor:', typeOrder: 'Lead in (', help: '?=Aid)' };
 
 const bytesOf = (text: string): Uint8Array => Uint8Array.from(Buffer.from(text, 'latin1'));
 
 describe('parseFightLabels', () => {
-  const file = (labels: readonly string[]): Uint8Array =>
-    bytesOf(`CAST\0TALK\0WAIT\0${labels.join('\0')}\0\0STOPS BLEEDING\0`.replace('CAST', '\0CAST'));
+  const file = (labels: readonly string[]): Uint8Array => bytesOf(`\0ONE\0TWO\0THREE\0${labels.join('\0')}\0\0some words\0`);
 
-  it('reads the twenty command words that follow the first one', () => {
+  it('reads the last twenty words of the first run of capitals that is long enough', () => {
     expect(parseFightLabels(file(LABELS))).toEqual(LABELS);
   });
 
   it('sets the high bit aside and rejects a run that is short or not capitals', () => {
     expect(parseFightLabels(Uint8Array.from(file(LABELS), (byte) => byte | 0x80))).toEqual(LABELS);
-    expect(parseFightLabels(file(LABELS.slice(0, 19)))).toEqual([]);
-    expect(parseFightLabels(file([...LABELS.slice(0, 19), 'do dge']))).toEqual([]);
+    expect(parseFightLabels(bytesOf(`\0SHORT\0RUN\0\0${LABELS.join('\0')}\0`))).toEqual(LABELS);
+    expect(parseFightLabels(bytesOf(`\0${LABELS.join('\0')}`))).toEqual(LABELS);
+    expect(parseFightLabels(file(LABELS.slice(0, 16)))).toEqual([]);
+    expect(parseFightLabels(file([...LABELS.slice(0, 5), 'do dge', ...LABELS.slice(6)]))).toEqual([]);
     expect(parseFightLabels(bytesOf('nothing here'))).toEqual([]);
-    expect(parseFightLabels(bytesOf('\0ATTAK\0SPELL'))).toEqual([]);
+    expect(parseFightLabels(bytesOf('\0ALPHA\0BRAVO'))).toEqual([]);
     expect(parseFightLabels(new Uint8Array())).toEqual([]);
   });
 });
@@ -89,10 +95,10 @@ describe('fightSlots', () => {
   it('interleaves the first ten words on the odd slots and the last ten on the even ones', () => {
     const slots = fightSlots(LABELS);
     expect(slots).toHaveLength(FIGHT_SLOT_COUNT);
-    expect(slots.slice(0, 6).map((slot) => slot.label)).toEqual(['ATTAK', 'DOOR', 'SPELL', 'PRAY', 'DEFEN', 'QUIT']);
+    expect(slots.slice(0, 6).map((slot) => slot.label)).toEqual(['ALPHA', 'KILO', 'BRAVO', 'LIMA', 'CHARL', 'MIKE']);
     expect(slots.slice(0, 6).map((slot) => slot.key)).toEqual(['a', 'o', 'c', 'p', 'd', 'q']);
-    expect(slots[19]).toMatchObject({ label: 'DODGE', key: 'z', grey: true });
-    expect(slots[18]).toMatchObject({ label: 'MAGIC', key: 'm', grey: false });
+    expect(slots[19]).toMatchObject({ label: 'TANGO', key: 'z', grey: true });
+    expect(slots[18]).toMatchObject({ label: 'JULIE', key: 'm', grey: false });
     expect(slots.map((slot) => slot.grey)).toEqual(Array.from({ length: FIGHT_SLOT_COUNT }, (_, n) => n % 2 === 1));
     expect(new Set(slots.map((slot) => slot.key)).size).toBe(FIGHT_SLOT_COUNT);
     expect(slots.every((slot) => slot.enabled)).toBe(true);
@@ -120,34 +126,34 @@ describe('fightText', () => {
   const clear: Event = { kind: 'clear' };
 
   it('takes the name after the last clear when the status prompt follows', () => {
-    const events = [clear, text('IMP'), text('  '), text('is dodging.'), clear, text('"BATTLEAXE" HAROLD'), text('Injury:'), text('Life:')];
-    expect(fightText(events)).toEqual({ name: '"BATTLEAXE" HAROLD', lines: [] });
+    const events = [clear, text('KOBOLD'), text('  '), text('is dodging.'), clear, text('"ROOK" HAROLD'), text('Hurt:'), text('Vigor:')];
+    expect(fightText(events, 'Hurt:')).toEqual({ name: '"ROOK" HAROLD', lines: [] });
   });
 
   it('joins what was said since the last clear into one line', () => {
-    const events = [clear, text('SOUL WIND'), text('Injury:'), clear, text('IMP'), text('  '), text('begins to scan.')];
-    expect(fightText(events)).toEqual({ name: undefined, lines: ['IMP begins to scan.'] });
+    const events = [clear, text('WIND RIDER'), text('Hurt:'), clear, text('KOBOLD'), text('  '), text('begins to scan.')];
+    expect(fightText(events, 'Hurt:')).toEqual({ name: undefined, lines: ['KOBOLD begins to scan.'] });
   });
 
   it('drops control characters and empty texts and ignores other events', () => {
     const events: Event[] = [text('Use quick combat (\u0002y/\u0002n) ?'), { kind: 'question', answer: true }, text(' \u0001 ')];
-    expect(fightText(events)).toEqual({ name: undefined, lines: ['Use quick combat (y/n) ?'] });
-    expect(fightText([])).toEqual({ name: undefined, lines: [] });
+    expect(fightText(events, 'Hurt:')).toEqual({ name: undefined, lines: ['Use quick combat (y/n) ?'] });
+    expect(fightText([], 'Hurt:')).toEqual({ name: undefined, lines: [] });
   });
 
   it('needs the injury marker and not just any other prompt word', () => {
-    expect(fightText([clear, text('SOUL WIND'), text('Life:')])).toEqual({ name: undefined, lines: ['SOUL WIND Life:'] });
-    expect(fightText([clear, text('SOUL WIND'), text('Injury:')])).toEqual({ name: 'SOUL WIND', lines: [] });
+    expect(fightText([clear, text('WIND RIDER'), text('Vigor:')], 'Hurt:')).toEqual({ name: undefined, lines: ['WIND RIDER Vigor:'] });
+    expect(fightText([clear, text('WIND RIDER'), text('Hurt:')], 'Hurt:')).toEqual({ name: 'WIND RIDER', lines: [] });
   });
 
   it('does not take a lone marker for a status prompt', () => {
-    expect(fightText([clear, text('Injury:')])).toEqual({ name: undefined, lines: ['Injury:'] });
+    expect(fightText([clear, text('Hurt:')], 'Hurt:')).toEqual({ name: undefined, lines: ['Hurt:'] });
   });
 });
 
 describe('actingSlot', () => {
   it('finds the party slot of the name', () => {
-    expect(actingSlot('SOUL WIND', ['MILES', '', 'SOUL WIND'])).toBe(2);
+    expect(actingSlot('WIND RIDER', ['MILES', '', 'WIND RIDER'])).toBe(2);
     expect(actingSlot('NOBODY', ['MILES'])).toBeUndefined();
     expect(actingSlot(undefined, ['MILES'])).toBeUndefined();
     expect(actingSlot('', ['', 'MILES'])).toBeUndefined();
@@ -157,9 +163,9 @@ describe('actingSlot', () => {
 describe('recordName', () => {
   it('reads the name up to its zero bytes', () => {
     const record = new Uint8Array(40);
-    record.set(bytesOf('  "BATTLEAXE" HAROLD'), 0);
+    record.set(bytesOf('  "ROOK" HAROLD'), 0);
     record[30] = 0x41;
-    expect(recordName(record)).toBe('"BATTLEAXE" HAROLD');
+    expect(recordName(record)).toBe('"ROOK" HAROLD');
     expect(recordName(new Uint8Array(40))).toBe('');
   });
 });
@@ -168,9 +174,36 @@ describe('statusLines', () => {
   const fighter: FighterView = { index: 1, id: 0x81, x: 3, y: 4, state: 3, injury: 0, bleeding: 12, life: 170, picture: 4 };
 
   it('prints the injury, bleeding and life in three-character fields', () => {
-    expect(statusLines('KULGAN', fighter)).toEqual(['KULGAN', 'INJURY:  0 BLEEDING: 12 LIFE:170']);
-    expect(statusLines('KULGAN', { ...fighter, injury: 7, bleeding: 100, life: 5 })[1]).toBe('INJURY:  7 BLEEDING:100 LIFE:5');
-    expect(statusLines('KULGAN', undefined)).toEqual(['KULGAN']);
+    expect(statusLines('KULGAN', fighter, WORDS)).toEqual(['KULGAN', 'HURT:  0 DRIP: 12 VIGOR:170']);
+    expect(statusLines('KULGAN', { ...fighter, injury: 7, bleeding: 100, life: 5 }, WORDS)[1]).toBe('HURT:  7 DRIP:100 VIGOR:5');
+    expect(statusLines('KULGAN', undefined, WORDS)).toEqual(['KULGAN']);
+    expect(statusLines('KULGAN', fighter, { ...WORDS, bleeding: '' })).toEqual(['KULGAN']);
+  });
+});
+
+describe('fight words', () => {
+  it('turns the type order text into a label and the help text into its word', () => {
+    expect(orderLabel(WORDS)).toBe('LEAD IN: ');
+    expect(orderLabel({ typeOrder: '' })).toBe('');
+    expect(orderLabel({ typeOrder: '(' })).toBe('');
+    expect(helpLabel(WORDS)).toBe('AID');
+    expect(helpLabel({ help: '' })).toBe('');
+    expect(helpLabel({ help: 'no equals' })).toBe('');
+  });
+
+  it('never takes an empty marker for a status prompt', () => {
+    const events: Event[] = [{ kind: 'clear' }, { kind: 'text', text: 'ONE' }, { kind: 'text', text: 'TWO' }];
+    expect(fightText(events, '')).toEqual({ name: undefined, lines: ['ONE TWO'] });
+  });
+
+  it('draws no label when none is given', () => {
+    const blank = () => new Uint8ClampedArray(FRAME_WIDTH * FRAME_HEIGHT * 4);
+    const plain = blank();
+    const labelled = blank();
+    drawFightHelp(plain, INK, '');
+    drawFightHelp(labelled, INK, HELP_LABEL);
+    const inks = (image: Uint8ClampedArray): number => image.filter((value, n) => n % 4 === 0 && value === LABEL[0]).length;
+    expect(inks(plain)).toBeLessThan(inks(labelled));
   });
 });
 
@@ -228,7 +261,7 @@ describe('drawFightCommand', () => {
     const n = (y * FRAME_WIDTH + x) * 4;
     return [rgba[n], rgba[n + 1], rgba[n + 2], rgba[n + 3]];
   };
-  const slot = (over: Partial<FightSlot> = {}): FightSlot => ({ key: 'a', label: 'ATTAK', enabled: true, grey: false, ...over });
+  const slot = (over: Partial<FightSlot> = {}): FightSlot => ({ key: 'a', label: 'ALPHA', enabled: true, grey: false, ...over });
 
   it('places the slots seven rows apart from row 11 and fills an enabled one solid', () => {
     expect(fightSlotTop(0)).toBe(11);
@@ -285,7 +318,7 @@ describe('drawFightCommand', () => {
   it('draws the help slot with a key letter above a notched button', () => {
     expect(FIGHT_HELP_TOP).toBe(164);
     const rgba = blank();
-    drawFightHelp(rgba, INK);
+    drawFightHelp(rgba, INK, HELP_LABEL);
     expect(at(rgba, COLUMN_X, FIGHT_HELP_TOP)[3]).toBe(0);
     expect(at(rgba, COLUMN_X + 6, FIGHT_HELP_TOP)).toEqual([...BUTTON, 255]);
     expect(at(rgba, COLUMN_X, FIGHT_HELP_TOP + 6)).toEqual([...BUTTON, 255]);
@@ -371,7 +404,8 @@ describe('drawTypeOrder', () => {
 
   it('starts on row 22 with the label and its space', () => {
     expect(TYPE_ORDER_ROW).toBe(22);
-    expect(TYPE_ORDER_LABEL).toBe('TYPE ORDER: ');
+    expect(orderLabel(WORDS)).toBe(ORDER_LABEL);
+    expect(helpLabel(WORDS)).toBe(HELP_LABEL);
   });
 
   it('draws the comma after each key in the same tone, dithered with it', () => {
@@ -381,9 +415,9 @@ describe('drawTypeOrder', () => {
       [TYPE_ORDER_ROW + 1, GREY],
     ] as const)
       for (const enabled of [true, false]) {
-        const { x, y } = textPosition(TYPE_ORDER_LABEL.length, row);
+        const { x, y } = textPosition(ORDER_LABEL.length, row);
         const rgba = blank();
-        drawTypeOrder(rgba, orderKeys(enabled ? undefined : new Set()), INK);
+        drawTypeOrder(rgba, orderKeys(enabled ? undefined : new Set()), INK, ORDER_LABEL);
         let expected = 0;
         for (let gy = 0; gy < 7; gy++)
           for (let gx = 0; gx < 6; gx++) {
@@ -397,34 +431,34 @@ describe('drawTypeOrder', () => {
 
   it('puts the label on row 22 and the red keys after it, ten to a row', () => {
     const rgba = blank();
-    drawTypeOrder(rgba, orderKeys(), INK);
+    drawTypeOrder(rgba, orderKeys(), INK, ORDER_LABEL);
     expect(count(rgba, 0, TYPE_ORDER_ROW, INK.join()).hits).toBeGreaterThan(10);
-    expect(count(rgba, TYPE_ORDER_LABEL.length, TYPE_ORDER_ROW, BUTTON.join())).toMatchObject({ others: 0 });
-    expect(count(rgba, TYPE_ORDER_LABEL.length, TYPE_ORDER_ROW, BUTTON.join()).hits).toBeGreaterThan(5);
-    expect(count(rgba, TYPE_ORDER_LABEL.length + 18, TYPE_ORDER_ROW, BUTTON.join()).hits).toBeGreaterThan(5);
-    expect(count(rgba, TYPE_ORDER_LABEL.length, TYPE_ORDER_ROW + 1, GREY.join())).toMatchObject({ others: 0 });
-    expect(count(rgba, TYPE_ORDER_LABEL.length, TYPE_ORDER_ROW + 1, GREY.join()).hits).toBeGreaterThan(5);
+    expect(count(rgba, ORDER_LABEL.length, TYPE_ORDER_ROW, BUTTON.join())).toMatchObject({ others: 0 });
+    expect(count(rgba, ORDER_LABEL.length, TYPE_ORDER_ROW, BUTTON.join()).hits).toBeGreaterThan(5);
+    expect(count(rgba, ORDER_LABEL.length + 18, TYPE_ORDER_ROW, BUTTON.join()).hits).toBeGreaterThan(5);
+    expect(count(rgba, ORDER_LABEL.length, TYPE_ORDER_ROW + 1, GREY.join())).toMatchObject({ others: 0 });
+    expect(count(rgba, ORDER_LABEL.length, TYPE_ORDER_ROW + 1, GREY.join()).hits).toBeGreaterThan(5);
     expect(count(rgba, 0, TYPE_ORDER_ROW + 1, INK.join()).hits).toBe(0);
   });
 
   it('dithers a disabled key to half its pixels', () => {
     const full = blank();
     const half = blank();
-    drawTypeOrder(full, orderKeys(), INK);
-    drawTypeOrder(half, orderKeys(new Set()), INK);
-    const on = count(full, TYPE_ORDER_LABEL.length, TYPE_ORDER_ROW, BUTTON.join()).hits;
-    const off = count(half, TYPE_ORDER_LABEL.length, TYPE_ORDER_ROW, BUTTON.join()).hits;
+    drawTypeOrder(full, orderKeys(), INK, ORDER_LABEL);
+    drawTypeOrder(half, orderKeys(new Set()), INK, ORDER_LABEL);
+    const on = count(full, ORDER_LABEL.length, TYPE_ORDER_ROW, BUTTON.join()).hits;
+    const off = count(half, ORDER_LABEL.length, TYPE_ORDER_ROW, BUTTON.join()).hits;
     expect(off).toBeGreaterThan(0);
     expect(off).toBeLessThan(on);
-    const { x, y } = textPosition(TYPE_ORDER_LABEL.length, TYPE_ORDER_ROW);
+    const { x, y } = textPosition(ORDER_LABEL.length, TYPE_ORDER_ROW);
     for (let dy = 0; dy < 7; dy++)
       for (let dx = 0; dx < 12; dx++) if (colourAt(half, x + dx, y + dy) !== '') expect((x + dx + y + dy) % 2).toBe(0);
   });
 
   it('draws nothing for a key that is not listed', () => {
     const rgba = blank();
-    drawTypeOrder(rgba, orderKeys().slice(0, 1), INK);
-    expect(count(rgba, TYPE_ORDER_LABEL.length + 2, TYPE_ORDER_ROW, BUTTON.join()).hits).toBe(0);
+    drawTypeOrder(rgba, orderKeys().slice(0, 1), INK, ORDER_LABEL);
+    expect(count(rgba, ORDER_LABEL.length + 2, TYPE_ORDER_ROW, BUTTON.join()).hits).toBe(0);
   });
 });
 
@@ -517,7 +551,8 @@ describe.skipIf(!dos)('TacticalBattle.fighters', () => {
     expect(cpu.s).toEqual(before.s);
     expect([cpu.ip, cpu.flags, cpu.waiting]).toEqual([before.ip, before.flags, before.waiting]);
     expect(cpu.steps).toBeGreaterThan(steps);
-    const text = fightText(battle.machine.events);
+    installDungeonTexts(dos!.read('wc.exe'));
+    const text = fightText(battle.machine.events, dungeonTexts.fight.injury);
     const names = Array.from({ length: 8 }, (_, k) => recordName(battle.machine.record(k)));
     expect(text.name !== undefined ? actingSlot(text.name, names) : 0).not.toBeUndefined();
   });

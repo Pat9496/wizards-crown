@@ -29,7 +29,7 @@ import { CARAVAN_EVENT, caravan, type CaravanChoice } from '../game/caravan.ts';
 import { THUGS_EVENT, thugs, type ThugsChoice } from '../game/thugs.ts';
 import { addDays, addHours, restUntilMorningOrNight } from '../game/clock.ts';
 import { timeWord } from '../game/dungeon/camp.ts';
-import { installDungeonTexts } from '../game/dungeon/texts.ts';
+import { dungeonTexts, installDungeonTexts } from '../game/dungeon/texts.ts';
 import { GATE_EVENTS, hasGateKey } from '../game/gate.ts';
 import { TEMPLE_DOOR_EVENT, gateOpens, restInTemple, templeOpens } from '../game/temple.ts';
 import { BONES_EVENT, bones } from '../game/bones.ts';
@@ -86,7 +86,19 @@ import { type FighterItem } from '../game/fighters.ts';
 import { CITY_MAP, step, tileAt, type Position } from '../game/world.ts';
 import { createStageView } from './stageView.ts';
 import { dungeonHitTest, fightHitTest, frameCoordinates, hitTest } from './frameInput.ts';
-import { actingSlot, fightFigures, fightSlots, fightText, parseFightLabels, orderKeys, recordName, statusLines } from './fightFrame.ts';
+import {
+  actingSlot,
+  fightFigures,
+  fightSlots,
+  fightText,
+  helpLabel,
+  orderKeys,
+  orderLabel,
+  parseFightLabels,
+  recordName,
+  statusLines,
+} from './fightFrame.ts';
+import { canvasVisibility, lookAt } from './frameLook.ts';
 import { directionKey, dungeonSlots, dungeonStatusLines, parseDungeonLabels } from './dungeonCommands.ts';
 import { partyFigures, pickFigures, renderDungeonWindow } from './dungeonWindow.ts';
 import { frameOf, stateOf } from './dungeonShadow.ts';
@@ -237,22 +249,27 @@ export function showViewer(
     const delve = play.delve;
     return delve?.loop && delve.board && walk.kind === 'dungeon' && play.session ? delve.loop.machine : undefined;
   };
-  const paintFightFrame = (fighting: DungeonMachine) => {
+  const showFrame = (painted: boolean) => {
+    const visible = canvasVisibility(painted);
+    frameCanvas.hidden = visible.frameHidden;
+    canvas.hidden = visible.plainHidden;
+  };
+  const paintFightFrame = (fighting: DungeonMachine): boolean => {
+    const tiles = lookAt(looks.dungeon, look);
+    if (!tiles) return false;
     const fighters = readFighters(fighting.cpu);
     const records = Array.from({ length: 8 }, (_, k) => fighting.record(k));
-    const text = fightText(fighting.events);
+    const words = dungeonTexts.fight;
+    const text = fightText(fighting.events, words.injury);
     const slot = actingSlot(text.name, records.map(recordName));
     const acting = slot === undefined ? undefined : fighters.find((fighter) => fighter.index === slot);
     const centre = acting ?? fighters.find((fighter) => fighter.index < 8) ?? { x: play.delve?.x ?? 0, y: play.delve?.y ?? 0 };
     const figures = fightFigures(fighters, slot);
-    const tiles = looks.dungeon[Math.min(look, looks.dungeon.length - 1)];
     const origin = { x: windowOrigin(centre.x, WINDOW_COLUMNS, GRID_SIZE - 1), y: windowOrigin(centre.y, WINDOW_ROWS, GRID_SIZE - 1) };
     figureCache ??= characterTileSets(images);
     const available = slot === undefined ? undefined : new Set(fighterCommands(fighting.cpu, slot));
     fightColumn = fightSlots(parseFightLabels(textx()), available);
-    const lines = text.name === undefined ? text.lines : statusLines(text.name, acting);
-    frameCanvas.hidden = false;
-    canvas.hidden = true;
+    const lines = text.name === undefined ? text.lines : statusLines(text.name, acting, words);
     const image = frameContext.createImageData(FRAME_WIDTH, FRAME_HEIGHT);
     image.data.set(
       composeFrame(
@@ -260,21 +277,27 @@ export function showViewer(
         lines,
         [0, 0, 0],
         INK,
-        { fight: fightColumn, textRows: 4, ...(text.name === undefined ? {} : { typeOrder: orderKeys(available) }) },
+        {
+          fight: fightColumn,
+          textRows: 4,
+          helpLabel: helpLabel(words),
+          ...(text.name === undefined ? {} : { typeOrder: orderKeys(available), typeOrderLabel: orderLabel(words) }),
+        },
       ),
     );
     frameContext.putImageData(image, 0, 0);
+    return true;
   };
   const dungeonFramed = (): boolean => {
     const delve = play.delve;
     return playing && delve?.loop !== undefined && !delve.board && walk.kind === 'dungeon' && play.session !== undefined;
   };
-  const paintDungeonFrame = () => {
+  const paintDungeonFrame = (): boolean => {
     const delve = play.delve;
     const session = play.session;
     const extras = data.dungeons[play.index].extras.dos;
-    if (!delve?.loop || !session || !extras) return;
-    const tiles = looks.dungeon[Math.min(look, looks.dungeon.length - 1)];
+    const tiles = lookAt(looks.dungeon, look);
+    if (!delve?.loop || !session || !extras || !tiles) return false;
     const frame = frameOf(delve.loop, session.records.length);
     const state = stateOf(frame, play.index, extras, undefined);
     const figures = partyFigures(state.records, state.active);
@@ -294,19 +317,18 @@ export function showViewer(
       ),
     );
     frameContext.putImageData(image, 0, 0);
+    return true;
   };
 
   const paintFrame = () => {
     const fighting = fightMachine();
     if (fighting) {
-      paintFightFrame(fighting);
+      showFrame(paintFightFrame(fighting));
       stageHooks.repaint();
       return;
     }
     if (dungeonFramed()) {
-      frameCanvas.hidden = false;
-      canvas.hidden = true;
-      paintDungeonFrame();
+      showFrame(paintDungeonFrame());
       stageHooks.repaint();
       return;
     }

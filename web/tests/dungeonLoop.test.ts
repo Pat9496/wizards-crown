@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { findImages } from '../src/data/files.ts';
+import { dungeonTexts, installDungeonTexts } from '../src/game/dungeon/texts.ts';
 import { loadGameData } from '../src/data/load.ts';
 import { DungeonLoop, type LoopSnapshot } from '../src/game/dungeonLoop.ts';
 import { HOOK_ADDRESSES, type Event } from '../src/game/dungeonMachine.ts';
@@ -919,7 +920,8 @@ describe.skipIf(!dos)('dungeon fights inside the loop', () => {
     expect(party.map((fighter) => fighter.picture)).toEqual(starters);
     expect(monsters.length).toBeGreaterThan(0);
     expect(monsters.every((fighter) => fighter.picture < 64)).toBe(true);
-    const text = fightText(loop.machine.events);
+    installDungeonTexts(dos!.read('wc.exe'));
+    const text = fightText(loop.machine.events, dungeonTexts.fight.injury);
     const slot = actingSlot(
       text.name,
       Array.from({ length: 8 }, (_, k) => recordName(loop.machine.record(k))),

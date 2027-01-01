@@ -27,18 +27,48 @@ export const FIGHT_KEYS: readonly string[] = [
 ];
 
 const NAME_BYTES = 20;
-const FIRST_LABEL = 'ATTAK';
-const STATUS_MARKER = 'Injury:';
+const LABEL_WORD = /^[A-Z]{2,6}$/;
+const SEPARATOR = ': ';
 const LOW_CONTROL = 0x20;
 const FIELD = 3;
 
 export function parseFightLabels(bytes: Uint8Array): string[] {
   let text = '';
   for (const byte of bytes) text += String.fromCharCode(byte & 0x7f);
-  const start = text.indexOf(`\0${FIRST_LABEL}\0`);
-  if (start < 0) return [];
-  const words = text.slice(start + 1).split('\0', FIGHT_SLOT_COUNT);
-  return words.length === FIGHT_SLOT_COUNT && words.every((word) => /^[A-Z]+$/.test(word)) ? words : [];
+  let run: string[] = [];
+  for (const word of [...text.split('\0'), '']) {
+    if (LABEL_WORD.test(word)) run.push(word);
+    else if (run.length >= FIGHT_SLOT_COUNT) return run.slice(-FIGHT_SLOT_COUNT);
+    else run = [];
+  }
+  return [];
+}
+
+export interface FightWords {
+  injury: string;
+  bleeding: string;
+  life: string;
+  typeOrder: string;
+  help: string;
+}
+
+export function orderLabel(words: Pick<FightWords, 'typeOrder'>): string {
+  const label = words.typeOrder
+    .replace(/\s*\($/, '')
+    .trim()
+    .toUpperCase();
+  return label === '' ? '' : label + SEPARATOR;
+}
+
+export function helpLabel(words: Pick<FightWords, 'help'>): string {
+  const at = words.help.indexOf('=');
+  return at < 0
+    ? ''
+    : words.help
+        .slice(at + 1)
+        .replace(/\).*$/, '')
+        .trim()
+        .toUpperCase();
 }
 
 export function fightSlots(labels: readonly string[], available?: ReadonlySet<string>): FightSlot[] {
@@ -64,7 +94,7 @@ export interface FightText {
   lines: string[];
 }
 
-export function fightText(events: readonly Event[]): FightText {
+export function fightText(events: readonly Event[], statusMarker: string): FightText {
   let from = 0;
   events.forEach((event, at) => {
     if (event.kind === 'clear') from = at + 1;
@@ -73,7 +103,8 @@ export function fightText(events: readonly Event[]): FightText {
     .slice(from)
     .flatMap((event) => (event.kind === 'text' ? [[...event.text].filter((c) => c.charCodeAt(0) >= LOW_CONTROL).join('')] : []))
     .filter((text) => text.trim() !== '');
-  if (texts.length > 1 && texts.some((text) => text.includes(STATUS_MARKER))) return { name: texts[0].trim(), lines: [] };
+  if (statusMarker !== '' && texts.length > 1 && texts.some((text) => text.includes(statusMarker)))
+    return { name: texts[0].trim(), lines: [] };
   const said = texts.map((text) => text.trim()).join(' ');
   return { name: undefined, lines: said === '' ? [] : [said] };
 }
@@ -84,11 +115,11 @@ export function actingSlot(name: string | undefined, names: readonly string[]): 
   return found < 0 ? undefined : found;
 }
 
-export function statusLines(name: string, fighter: FighterView | undefined): string[] {
+export function statusLines(name: string, fighter: FighterView | undefined, words: FightWords): string[] {
   const lines = [name];
-  if (fighter)
+  if (fighter && words.injury !== '' && words.bleeding !== '' && words.life !== '')
     lines.push(
-      `INJURY:${String(fighter.injury).padStart(FIELD)} BLEEDING:${String(fighter.bleeding).padStart(FIELD)} LIFE:${fighter.life}`,
+      `${words.injury.toUpperCase()}${String(fighter.injury).padStart(FIELD)} ${words.bleeding.toUpperCase()}${String(fighter.bleeding).padStart(FIELD)} ${words.life.toUpperCase()}${fighter.life}`,
     );
   return lines;
 }

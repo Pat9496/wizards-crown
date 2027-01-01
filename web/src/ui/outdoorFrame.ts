@@ -58,6 +58,8 @@ export interface FrameOptions {
   fight?: readonly FightSlot[];
   textRows?: number;
   typeOrder?: readonly OrderKey[];
+  typeOrderLabel?: string;
+  helpLabel?: string;
   status?: Status;
 }
 
@@ -214,7 +216,6 @@ export const FIGHT_SLOT_HEIGHT = 7;
 export const FIGHT_SLOT_COUNT = 20;
 export const FIGHT_HELP_TOP = 164;
 export const FIGHT_HELP_KEY = '?';
-export const FIGHT_HELP_LABEL = 'HELP';
 export const GREY: Colour = [170, 170, 170];
 const COLUMN_WIDTH = COLUMN_RIGHT - COLUMN_X + 1;
 
@@ -243,15 +244,14 @@ export function drawFightCommand(rgba: Uint8ClampedArray, slot: FightSlot, index
   centredLabel(rgba, slot.label, top + 1, lit);
 }
 
-export function drawFightHelp(rgba: Uint8ClampedArray, ink: Colour): void {
+export function drawFightHelp(rgba: Uint8ClampedArray, ink: Colour, label: string): void {
   drawGlyph(rgba, FIGHT_HELP_KEY, COLUMN_X, FIGHT_HELP_TOP - 5, ink, COLUMN_RIGHT);
   for (let row = 0; row < FIGHT_SLOT_HEIGHT; row++)
     for (let x = row === 0 ? COLUMN_X + 6 : COLUMN_X; x <= COLUMN_RIGHT; x++) put(rgba, x, FIGHT_HELP_TOP + row, BUTTON, COLUMN_RIGHT);
-  centredLabel(rgba, FIGHT_HELP_LABEL, FIGHT_HELP_TOP + 1, () => true);
+  centredLabel(rgba, label, FIGHT_HELP_TOP + 1, () => true);
 }
 
 export const TYPE_ORDER_ROW = 22;
-export const TYPE_ORDER_LABEL = 'TYPE ORDER: ';
 const TYPE_ORDER_PER_ROW = 10;
 
 export interface OrderKey {
@@ -260,13 +260,10 @@ export interface OrderKey {
   grey: boolean;
 }
 
-export function drawTypeOrder(rgba: Uint8ClampedArray, keys: readonly OrderKey[], ink: Colour): void {
-  drawText(rgba, TYPE_ORDER_LABEL, 0, TYPE_ORDER_ROW, ink, MESSAGE_COLUMNS);
+export function drawTypeOrder(rgba: Uint8ClampedArray, keys: readonly OrderKey[], ink: Colour, label: string): void {
+  drawText(rgba, label, 0, TYPE_ORDER_ROW, ink, MESSAGE_COLUMNS);
   keys.forEach((entry, n) => {
-    const { x, y } = textPosition(
-      TYPE_ORDER_LABEL.length + 2 * (n % TYPE_ORDER_PER_ROW),
-      TYPE_ORDER_ROW + Math.floor(n / TYPE_ORDER_PER_ROW),
-    );
+    const { x, y } = textPosition(label.length + 2 * (n % TYPE_ORDER_PER_ROW), TYPE_ORDER_ROW + Math.floor(n / TYPE_ORDER_PER_ROW));
     const colour = entry.grey ? GREY : BUTTON;
     const lit = (px: number, py: number): boolean => entry.enabled || (px + py) % 2 === 0;
     drawGlyph(rgba, entry.key.toUpperCase(), x, y, colour, FRAME_WIDTH - 1, lit);
@@ -315,11 +312,11 @@ export function composeFrame(
   );
   if (options.fight) {
     options.fight.forEach((slot, n) => drawFightCommand(rgba, slot, n));
-    drawFightHelp(rgba, text);
+    drawFightHelp(rgba, text, options.helpLabel ?? '');
   } else if (options.dungeon) options.dungeon.forEach((slot, n) => drawDungeonCommand(rgba, slot, n, text));
   else (options.commands ?? []).forEach((slot, n) => drawCommand(rgba, slot, n, text));
   drawIcons(rgba, text);
   if (options.status) drawStatus(rgba, options.status, text);
-  if (options.typeOrder) drawTypeOrder(rgba, options.typeOrder, text);
+  if (options.typeOrder) drawTypeOrder(rgba, options.typeOrder, text, options.typeOrderLabel ?? '');
   return rgba;
 }

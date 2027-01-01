@@ -69,7 +69,7 @@ import { engineStatus } from './liveStatus.ts';
 import { DungeonMachine, type Event as MachineEvent } from '../game/dungeonMachine.ts';
 import { SCREEN_HEIGHT, SCREEN_WIDTH, TacticalBattle } from '../game/tacticalBattle.ts';
 import { endState, loopKey, autosaveDue, type EndState } from './dungeonExplore.ts';
-import { gameContext, lastPromptLine } from './gamepad.ts';
+import { gameContext, lastPromptLine, WALK_COMMANDS } from './gamepad.ts';
 import { setGameContext } from './gamepadView.ts';
 import { keyHint, type HintSituation } from './keyHint.ts';
 import { gameKey } from './keys.ts';
@@ -81,7 +81,20 @@ import { dungeonForEvent } from '../game/dungeonEntrances.ts';
 import { type FighterItem } from '../game/fighters.ts';
 import { CITY_MAP, step, tileAt, type Position } from '../game/world.ts';
 import { createStageView } from './stageView.ts';
+import {
+  commandSlots,
+  composeFrame,
+  FRAME_HEIGHT,
+  FRAME_WIDTH,
+  INK,
+  renderWindow,
+  WINDOW_COLUMNS,
+  WINDOW_ROWS,
+  windowOrigin,
+} from './outdoorFrame.ts';
 import { MAP_PIXELS, renderMap, renderSheet, SHEET_PIXELS } from './render.ts';
+
+const MESSAGE_HISTORY = 20;
 
 const VERSION_NAMES: Record<Version, string> = { dos: 'DOS', 'atari-st': 'Atari ST', c64: 'Commodore 64' };
 
@@ -129,6 +142,16 @@ export function showViewer(
   const versions = element('p', `Versions included: ${data.versions.map((v) => VERSION_NAMES[v]).join(', ')}.`);
   const canvas = element('canvas', '', { width: String(MAP_PIXELS), height: String(MAP_PIXELS), 'aria-label': 'The map' });
   const info = element('p', 'Move over the map to read a square.', { 'aria-live': 'polite', class: 'panel' });
+  const frameCanvas = element('canvas', '', {
+    width: String(FRAME_WIDTH),
+    height: String(FRAME_HEIGHT),
+    class: 'frame',
+    'aria-label': 'The game screen',
+  });
+  frameCanvas.hidden = true;
+  const frameContext = frameCanvas.getContext('2d');
+  if (!frameContext) throw new Error('The browser cannot draw on a canvas');
+  const messages: string[] = [];
   const hint = element('p', '', { class: 'hint' });
   hint.hidden = true;
   const controls = element('div', '', { class: 'controls' });
@@ -178,6 +201,23 @@ export function showViewer(
     zoneLabel.hidden = walk.kind !== 'outdoor';
   };
 
+  const paintFrame = () => {
+    const party = walk.walker;
+    const framed = playing && walk.kind === 'outdoor' && party !== undefined && party.map === play.index && play.delve === undefined;
+    frameCanvas.hidden = !framed;
+    canvas.hidden = framed;
+    if (!framed || !party) return;
+    const tiles = looks[walk.kind][look];
+    const origin = { x: windowOrigin(party.x, WINDOW_COLUMNS, GRID_SIZE - 1), y: windowOrigin(party.y, WINDOW_ROWS, GRID_SIZE - 1) };
+    const image = frameContext.createImageData(FRAME_WIDTH, FRAME_HEIGHT);
+    image.data.set(
+      composeFrame(renderWindow(current(), tiles, origin, party, GRID_SIZE), messages, tiles.set.palette[0], INK, {
+        commands: commandSlots(WALK_COMMANDS),
+      }),
+    );
+    frameContext.putImageData(image, 0, 0);
+  };
+
   const draw = () => {
     const shown = play.delve && walk.kind === 'dungeon' ? { ...current(), tiles: play.delve.raw.map((value) => value & 0x7f) } : current();
     const rgba = renderMap(shown, looks[walk.kind][look], {
@@ -199,6 +239,7 @@ export function showViewer(
       context.strokeStyle = '#ffff00';
       context.strokeRect(play.delve.x * size + 1, play.delve.y * size + 1, size - 2, size - 2);
     }
+    paintFrame();
   };
 
   const delveCanvas = element('canvas', '', { width: String(CGA_WIDTH), height: String(CGA_HEIGHT), 'aria-label': 'The dungeon view' });
@@ -1444,7 +1485,15 @@ export function showViewer(
   const extras: HTMLElement[] = [rulesHeading, rulesControls, rulesTable, battleHeading, battleControls, commandBox, battleLog];
   if (hasFigures) extras.push(sheetHeading, sheetControls, sheetCanvas);
   if (titles.length > 0) extras.push(titleHeading, titleControls, titleCanvas);
-  const stageView = playing ? createStageView(root, [canvas, tacticalCanvas], localStorage) : undefined;
+  const stageView = playing ? createStageView(root, [frameCanvas, canvas, tacticalCanvas], localStorage) : undefined;
+  if (playing && typeof MutationObserver !== 'undefined')
+    new MutationObserver(() => {
+      const text = (info.textContent ?? '').trim();
+      if (!text || text === messages[messages.length - 1]) return;
+      messages.push(text);
+      if (messages.length > MESSAGE_HISTORY) messages.shift();
+      paintFrame();
+    }).observe(info, { childList: true, characterData: true, subtree: true });
   const options = element('details');
   options.append(element('summary', 'Viewer and options'), ...(stageView ? [stageView.selector] : []), controls, ...extras);
   const back = element('button', 'Title', { type: 'button' });

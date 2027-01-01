@@ -10,6 +10,11 @@ import {
   ICON_X,
   ICON_Y,
   dungeonSlotTop,
+  fightSlotTop,
+  FIGHT_HELP_KEY,
+  FIGHT_HELP_TOP,
+  FIGHT_SLOT_HEIGHT,
+  type FightSlot,
   slotTop,
   type CommandSlot,
 } from './outdoorFrame.ts';
@@ -62,6 +67,15 @@ export function dungeonHitTest(point: FramePoint, commands: readonly CommandSlot
   if (point.x >= COLUMN_X && point.x <= COLUMN_RIGHT) {
     const index = commands.findIndex((_, n) => point.y >= dungeonSlotTop(n) && point.y < dungeonSlotTop(n) + SLOT_HEIGHT);
     if (index >= 0) return { kind: 'command', key: commands[index].key };
+  }
+  return iconHit(point);
+}
+
+export function fightHitTest(point: FramePoint, commands: readonly FightSlot[]): FrameHit | undefined {
+  if (point.x >= COLUMN_X && point.x <= COLUMN_RIGHT) {
+    const index = commands.findIndex((_, n) => point.y >= fightSlotTop(n) && point.y < fightSlotTop(n) + FIGHT_SLOT_HEIGHT);
+    if (index >= 0) return { kind: 'command', key: commands[index].key };
+    if (point.y >= FIGHT_HELP_TOP && point.y < FIGHT_HELP_TOP + FIGHT_SLOT_HEIGHT) return { kind: 'command', key: FIGHT_HELP_KEY };
   }
   return iconHit(point);
 }

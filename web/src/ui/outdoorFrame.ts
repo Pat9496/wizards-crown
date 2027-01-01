@@ -55,6 +55,8 @@ export interface Status {
 export interface FrameOptions {
   commands?: readonly CommandSlot[];
   dungeon?: readonly DungeonSlot[];
+  fight?: readonly FightSlot[];
+  textRows?: number;
   status?: Status;
 }
 
@@ -206,6 +208,47 @@ export function drawDungeonCommand(rgba: Uint8ClampedArray, slot: DungeonSlot, i
   for (let n = 0; n < label.length; n++) drawGlyph(rgba, label[n], SLOT_GLYPH_X + n * CELL_WIDTH, top + 6, LABEL, COLUMN_RIGHT);
 }
 
+export const FIGHT_SLOT_FIRST_TOP = 11;
+export const FIGHT_SLOT_HEIGHT = 7;
+export const FIGHT_SLOT_COUNT = 20;
+export const FIGHT_HELP_TOP = 164;
+export const FIGHT_HELP_KEY = '?';
+export const FIGHT_HELP_LABEL = 'HELP';
+export const GREY: Colour = [170, 170, 170];
+const COLUMN_WIDTH = COLUMN_RIGHT - COLUMN_X + 1;
+
+export interface FightSlot extends CommandSlot {
+  enabled: boolean;
+  grey: boolean;
+}
+
+export function fightSlotTop(index: number): number {
+  return FIGHT_SLOT_FIRST_TOP + FIGHT_SLOT_HEIGHT * index;
+}
+
+function centredLabel(rgba: Uint8ClampedArray, label: string, top: number, keep: (x: number, y: number) => boolean): void {
+  const text = label.toUpperCase();
+  const left = COLUMN_X + Math.floor((COLUMN_WIDTH - (CELL_WIDTH * text.length - 1)) / 2);
+  for (let n = 0; n < text.length; n++) drawGlyph(rgba, text[n], left + n * CELL_WIDTH, top, LABEL, COLUMN_RIGHT, keep);
+}
+
+export function drawFightCommand(rgba: Uint8ClampedArray, slot: FightSlot, index: number): void {
+  const top = fightSlotTop(index);
+  const colour = slot.grey ? GREY : BUTTON;
+  const lit = (x: number, y: number): boolean => slot.enabled || (x + y) % 2 === 0;
+  for (let row = 0; row < FIGHT_SLOT_HEIGHT; row++)
+    for (let x = COLUMN_X; x <= COLUMN_RIGHT; x++)
+      if (slot.enabled || (x + top + row) % 2 === 1) put(rgba, x, top + row, colour, COLUMN_RIGHT);
+  centredLabel(rgba, slot.label, top + 1, lit);
+}
+
+export function drawFightHelp(rgba: Uint8ClampedArray, ink: Colour): void {
+  drawGlyph(rgba, FIGHT_HELP_KEY, COLUMN_X, FIGHT_HELP_TOP - 5, ink, COLUMN_RIGHT);
+  for (let row = 0; row < FIGHT_SLOT_HEIGHT; row++)
+    for (let x = row === 0 ? COLUMN_X + 6 : COLUMN_X; x <= COLUMN_RIGHT; x++) put(rgba, x, FIGHT_HELP_TOP + row, BUTTON, COLUMN_RIGHT);
+  centredLabel(rgba, FIGHT_HELP_LABEL, FIGHT_HELP_TOP + 1, () => true);
+}
+
 export function drawIcons(rgba: Uint8ClampedArray, ink: Colour): void {
   ARROWS.forEach((arrow, n) => {
     const left = ICON_X + (n % 3) * ICON_PITCH_X;
@@ -242,10 +285,13 @@ export function composeFrame(
     const from = y * WINDOW_WIDTH * 4;
     rgba.set(window.subarray(from, from + WINDOW_WIDTH * 4), ((WINDOW_Y + y) * FRAME_WIDTH + WINDOW_X) * 4);
   }
-  wrapMessages(messages, MESSAGE_COLUMNS, MESSAGE_ROWS).forEach((line, n) =>
+  wrapMessages(messages, MESSAGE_COLUMNS, options.textRows ?? MESSAGE_ROWS).forEach((line, n) =>
     drawText(rgba, line, 0, MESSAGE_FIRST_ROW + n, text, MESSAGE_COLUMNS),
   );
-  if (options.dungeon) options.dungeon.forEach((slot, n) => drawDungeonCommand(rgba, slot, n, text));
+  if (options.fight) {
+    options.fight.forEach((slot, n) => drawFightCommand(rgba, slot, n));
+    drawFightHelp(rgba, text);
+  } else if (options.dungeon) options.dungeon.forEach((slot, n) => drawDungeonCommand(rgba, slot, n, text));
   else (options.commands ?? []).forEach((slot, n) => drawCommand(rgba, slot, n, text));
   drawIcons(rgba, text);
   if (options.status) drawStatus(rgba, options.status, text);

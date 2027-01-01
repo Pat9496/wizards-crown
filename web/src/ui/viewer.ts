@@ -84,7 +84,8 @@ import { dungeonForEvent } from '../game/dungeonEntrances.ts';
 import { type FighterItem } from '../game/fighters.ts';
 import { CITY_MAP, step, tileAt, type Position } from '../game/world.ts';
 import { createStageView } from './stageView.ts';
-import { dungeonHitTest, frameCoordinates, hitTest } from './frameInput.ts';
+import { dungeonHitTest, fightHitTest, frameCoordinates, hitTest } from './frameInput.ts';
+import { actingSlot, fightFigures, fightSlots, fightText, parseFightLabels, recordName, statusLines, typeOrder } from './fightFrame.ts';
 import { directionKey, dungeonSlots, dungeonStatusLines, parseDungeonLabels } from './dungeonCommands.ts';
 import { partyFigures, pickFigures, renderDungeonWindow } from './dungeonWindow.ts';
 import { frameOf, stateOf } from './dungeonShadow.ts';
@@ -93,6 +94,7 @@ import {
   commandSlots,
   composeFrame,
   type DungeonSlot,
+  type FightSlot,
   FRAME_HEIGHT,
   FRAME_WIDTH,
   INK,
@@ -216,14 +218,46 @@ export function showViewer(
   let dungeonColumn: DungeonSlot[] = [];
   let labelCache: string[] | undefined;
   let figureCache: FigureTiles[] | undefined;
-  const dungeonLabels = (): string[] => {
-    if (labelCache) return labelCache;
+  let fightColumn: FightSlot[] = [];
+  let textxCache: Uint8Array | undefined;
+  const textx = (): Uint8Array => {
+    if (textxCache) return textxCache;
     try {
-      labelCache = images.data ? parseDungeonLabels(new AtariStDisk(images.data).read('WIZARD.DAT/TEXTX.DAT')) : [];
+      textxCache = images.data ? new AtariStDisk(images.data).read('WIZARD.DAT/TEXTX.DAT') : new Uint8Array();
     } catch {
-      labelCache = [];
+      textxCache = new Uint8Array();
     }
-    return labelCache;
+    return textxCache;
+  };
+  const dungeonLabels = (): string[] => (labelCache ??= parseDungeonLabels(textx()));
+  const fightFramed = (): boolean => playing && play.tactical?.phase === 'fight';
+  const paintFightFrame = (battle: TacticalBattle) => {
+    const fighters = battle.fighters();
+    const records = Array.from({ length: 8 }, (_, k) => battle.machine.record(k));
+    const text = fightText(battle.machine.events);
+    const slot = actingSlot(text.name, records.map(recordName));
+    const acting = slot === undefined ? undefined : fighters.find((fighter) => fighter.index === slot);
+    const centre = acting ?? fighters.find((fighter) => fighter.index < 8) ?? { x: play.delve?.x ?? 0, y: play.delve?.y ?? 0 };
+    const monsters = monstersNow();
+    const figures = fightFigures(fighters, records, battle.group, (monster) => monsters[monster]?.stats[18], slot);
+    const tiles = looks.dungeon[Math.min(look, looks.dungeon.length - 1)];
+    const origin = { x: windowOrigin(centre.x, WINDOW_COLUMNS, GRID_SIZE - 1), y: windowOrigin(centre.y, WINDOW_ROWS, GRID_SIZE - 1) };
+    figureCache ??= characterTileSets(images);
+    fightColumn = fightSlots(parseFightLabels(textx()));
+    const lines = text.name === undefined ? text.lines : [...statusLines(text.name, acting), ...typeOrder()];
+    frameCanvas.hidden = false;
+    canvas.hidden = true;
+    const image = frameContext.createImageData(FRAME_WIDTH, FRAME_HEIGHT);
+    image.data.set(
+      composeFrame(
+        renderDungeonWindow(battle.machine.map(), tiles, origin, figures, pickFigures(figureCache, tiles), GRID_SIZE),
+        lines,
+        [0, 0, 0],
+        INK,
+        { fight: fightColumn, textRows: 4 },
+      ),
+    );
+    frameContext.putImageData(image, 0, 0);
   };
   const dungeonFramed = (): boolean => {
     const delve = play.delve;
@@ -257,6 +291,11 @@ export function showViewer(
   };
 
   const paintFrame = () => {
+    if (fightFramed() && play.tactical) {
+      paintFightFrame(play.tactical);
+      stageHooks.repaint();
+      return;
+    }
     if (dungeonFramed()) {
       frameCanvas.hidden = false;
       canvas.hidden = true;
@@ -498,6 +537,11 @@ export function showViewer(
     tacticalCanvas,
     tacticalContext,
     painted: () => stageHooks.repaint(),
+    framed: (battle) => {
+      if (!fightFramed()) return false;
+      paintFightFrame(battle);
+      return true;
+    },
     robbedBox: boxes.robbed,
     delveBox: boxes.delve,
     delveLog,
@@ -953,7 +997,14 @@ export function showViewer(
 
   if (playing)
     frameCanvas.addEventListener('click', (event) => {
-      if (over || play.tactical) return;
+      if (over) return;
+      if (play.tactical) {
+        const spot = fightFramed() ? frameCoordinates(event.clientX, event.clientY, frameCanvas.getBoundingClientRect()) : undefined;
+        const pressed = spot ? fightHitTest(spot, fightColumn) : undefined;
+        const key = pressed?.kind === 'command' ? pressed.key : pressed ? directionKey(pressed.dx, pressed.dy) : undefined;
+        if (key) window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+        return;
+      }
       if (dungeonFramed()) {
         const spot = frameCoordinates(event.clientX, event.clientY, frameCanvas.getBoundingClientRect());
         const pressed = spot ? dungeonHitTest(spot, dungeonColumn) : undefined;

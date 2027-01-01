@@ -24,6 +24,8 @@ const MAP_LOADER_OFFSET = 0x01d9;
 const ENTRY_BASE = 0x7c58;
 const ENTRY_SIZE = 0x32;
 const ENTRY_COUNT = 32;
+const STATE_NONE = 0;
+const STATE_DEAD = 0xff;
 const PARTY_ENTRIES = 8;
 const RECORD_BASE = 0x6df7;
 const RECORD_SIZE = 162;
@@ -57,6 +59,17 @@ export interface TacticalSetup extends Omit<DungeonSetup, 'ask' | 'key' | 'battl
 export interface Fighter {
   monster: number;
   state: number;
+}
+
+export interface FighterView {
+  index: number;
+  id: number;
+  x: number;
+  y: number;
+  state: number;
+  injury: number;
+  bleeding: number;
+  life: number;
 }
 
 export interface TacticalResult {
@@ -100,6 +113,31 @@ export class TacticalBattle {
 
   get phase(): 'setup' | 'fight' | 'camp' | 'done' {
     return this.stage === 'done' ? 'done' : this.stage === 'after' ? 'camp' : this.stage === 'fight' ? 'fight' : 'setup';
+  }
+
+  get group(): BattleGroup {
+    return this.setup.group;
+  }
+
+  fighters(): FighterView[] {
+    const cpu = this.machine.cpu;
+    const found: FighterView[] = [];
+    for (let k = 0; k < ENTRY_COUNT; k++) {
+      const at = ENTRY_BASE + k * ENTRY_SIZE;
+      const state = cpu.read8(DS, at + 3);
+      if (state === STATE_NONE || state === STATE_DEAD) continue;
+      found.push({
+        index: k,
+        id: cpu.read8(DS, at),
+        x: cpu.read8(DS, at + 1),
+        y: cpu.read8(DS, at + 2),
+        state,
+        injury: cpu.read8(DS, at + 5) + cpu.read8(DS, at + 6),
+        bleeding: cpu.read8(DS, at + 7) + cpu.read8(DS, at + 8),
+        life: cpu.read8(DS, at + 9),
+      });
+    }
+    return found;
   }
 
   get finished(): boolean {

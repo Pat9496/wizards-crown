@@ -1,7 +1,6 @@
 import type { Event } from '../game/dungeonMachine.ts';
-import type { BattleGroup, FighterView } from '../game/tacticalBattle.ts';
+import type { FighterView } from '../game/fightView.ts';
 import type { WindowFigure } from './dungeonWindow.ts';
-import { TILE_BYTE } from './dungeonWindow.ts';
 import { FIGHT_SLOT_COUNT, type FightSlot, type OrderKey } from './outdoorFrame.ts';
 
 export const FIGHT_KEYS: readonly string[] = [
@@ -27,7 +26,6 @@ export const FIGHT_KEYS: readonly string[] = [
   'z',
 ];
 
-const PARTY_SLOTS = 8;
 const NAME_BYTES = 20;
 const FIRST_LABEL = 'ATTAK';
 const STATUS_MARKER = 'Injury:';
@@ -99,21 +97,7 @@ export function orderKeys(available?: ReadonlySet<string>): OrderKey[] {
   return FIGHT_KEYS.map((key, n) => ({ key, enabled: available === undefined || available.has(key), grey: n >= FIGHT_SLOT_COUNT / 2 }));
 }
 
-export function fightFigures(
-  fighters: readonly FighterView[],
-  records: readonly Uint8Array[],
-  group: BattleGroup,
-  monsterTile: (monster: number) => number | undefined,
-  active: number | undefined,
-): WindowFigure[] {
-  const figures = fighters.flatMap((fighter): WindowFigure[] => {
-    if (fighter.index < PARTY_SLOTS) {
-      const record = records[fighter.index];
-      return record ? [{ x: fighter.x, y: fighter.y, tile: record[TILE_BYTE], active: fighter.index === active }] : [];
-    }
-    const monster = group.monsters[fighter.id];
-    const tile = monster === undefined ? undefined : monsterTile(monster);
-    return tile === undefined ? [] : [{ x: fighter.x, y: fighter.y, tile, active: false }];
-  });
+export function fightFigures(fighters: readonly FighterView[], active: number | undefined): WindowFigure[] {
+  const figures = fighters.map((fighter) => ({ x: fighter.x, y: fighter.y, tile: fighter.picture, active: fighter.index === active }));
   return [...figures.filter((figure) => !figure.active), ...figures.filter((figure) => figure.active)];
 }

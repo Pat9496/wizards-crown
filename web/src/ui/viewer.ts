@@ -71,6 +71,7 @@ import { createWalkState, type Kind } from './walkState.ts';
 import { engineStatus } from './liveStatus.ts';
 import { DungeonMachine, type Event as MachineEvent } from '../game/dungeonMachine.ts';
 import { SCREEN_HEIGHT, SCREEN_WIDTH, TacticalBattle } from '../game/tacticalBattle.ts';
+import { fighterCommands, readFighters } from '../game/fightView.ts';
 import { endState, loopKey, autosaveDue, type EndState } from './dungeonExplore.ts';
 import { gameContext, lastPromptLine, WALK_COMMANDS } from './gamepad.ts';
 import { setGameContext } from './gamepadView.ts';
@@ -230,20 +231,24 @@ export function showViewer(
     return textxCache;
   };
   const dungeonLabels = (): string[] => (labelCache ??= parseDungeonLabels(textx()));
-  const fightFramed = (): boolean => playing && play.tactical?.phase === 'fight';
-  const paintFightFrame = (battle: TacticalBattle) => {
-    const fighters = battle.fighters();
-    const records = Array.from({ length: 8 }, (_, k) => battle.machine.record(k));
-    const text = fightText(battle.machine.events);
+  const fightMachine = (): DungeonMachine | undefined => {
+    if (!playing) return undefined;
+    if (play.tactical) return play.tactical.phase === 'fight' ? play.tactical.machine : undefined;
+    const delve = play.delve;
+    return delve?.loop && delve.board && walk.kind === 'dungeon' && play.session ? delve.loop.machine : undefined;
+  };
+  const paintFightFrame = (fighting: DungeonMachine) => {
+    const fighters = readFighters(fighting.cpu);
+    const records = Array.from({ length: 8 }, (_, k) => fighting.record(k));
+    const text = fightText(fighting.events);
     const slot = actingSlot(text.name, records.map(recordName));
     const acting = slot === undefined ? undefined : fighters.find((fighter) => fighter.index === slot);
     const centre = acting ?? fighters.find((fighter) => fighter.index < 8) ?? { x: play.delve?.x ?? 0, y: play.delve?.y ?? 0 };
-    const monsters = monstersNow();
-    const figures = fightFigures(fighters, records, battle.group, (monster) => monsters[monster]?.stats[18], slot);
+    const figures = fightFigures(fighters, slot);
     const tiles = looks.dungeon[Math.min(look, looks.dungeon.length - 1)];
     const origin = { x: windowOrigin(centre.x, WINDOW_COLUMNS, GRID_SIZE - 1), y: windowOrigin(centre.y, WINDOW_ROWS, GRID_SIZE - 1) };
     figureCache ??= characterTileSets(images);
-    const available = slot === undefined ? undefined : new Set(battle.commands(slot));
+    const available = slot === undefined ? undefined : new Set(fighterCommands(fighting.cpu, slot));
     fightColumn = fightSlots(parseFightLabels(textx()), available);
     const lines = text.name === undefined ? text.lines : statusLines(text.name, acting);
     frameCanvas.hidden = false;
@@ -251,7 +256,7 @@ export function showViewer(
     const image = frameContext.createImageData(FRAME_WIDTH, FRAME_HEIGHT);
     image.data.set(
       composeFrame(
-        renderDungeonWindow(battle.machine.map(), tiles, origin, figures, pickFigures(figureCache, tiles), GRID_SIZE),
+        renderDungeonWindow(fighting.map(), tiles, origin, figures, pickFigures(figureCache, tiles), GRID_SIZE),
         lines,
         [0, 0, 0],
         INK,
@@ -292,8 +297,9 @@ export function showViewer(
   };
 
   const paintFrame = () => {
-    if (fightFramed() && play.tactical) {
-      paintFightFrame(play.tactical);
+    const fighting = fightMachine();
+    if (fighting) {
+      paintFightFrame(fighting);
       stageHooks.repaint();
       return;
     }
@@ -359,9 +365,10 @@ export function showViewer(
 
   const paintDelve = () => {
     const loop = play.delve?.loop;
-    delveCanvas.hidden = !loop || dungeonFramed();
+    const framed = dungeonFramed() || fightMachine() !== undefined;
+    delveCanvas.hidden = !loop || framed;
     if (!loop) return;
-    if (dungeonFramed()) {
+    if (framed) {
       paintFrame();
       return;
     }
@@ -539,8 +546,8 @@ export function showViewer(
     tacticalContext,
     painted: () => stageHooks.repaint(),
     framed: (battle) => {
-      if (!fightFramed()) return false;
-      paintFightFrame(battle);
+      if (fightMachine() !== battle.machine) return false;
+      paintFightFrame(battle.machine);
       return true;
     },
     robbedBox: boxes.robbed,
@@ -999,8 +1006,8 @@ export function showViewer(
   if (playing)
     frameCanvas.addEventListener('click', (event) => {
       if (over) return;
-      if (play.tactical) {
-        const spot = fightFramed() ? frameCoordinates(event.clientX, event.clientY, frameCanvas.getBoundingClientRect()) : undefined;
+      if (play.tactical || fightMachine()) {
+        const spot = fightMachine() ? frameCoordinates(event.clientX, event.clientY, frameCanvas.getBoundingClientRect()) : undefined;
         const pressed = spot ? fightHitTest(spot, fightColumn) : undefined;
         const key = pressed?.kind === 'command' ? pressed.key : pressed ? directionKey(pressed.dx, pressed.dy) : undefined;
         if (key) window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));

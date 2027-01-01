@@ -8,6 +8,8 @@ import { monsterStats } from '../src/game/model.ts';
 import { withChosenMonsters } from '../src/game/monsterFiles.ts';
 import type { FileSource } from '../src/game/dosEnvironment.ts';
 import { boardShown, robbedIn } from '../src/ui/dungeonExplore.ts';
+import { fighterCommands, readFighters } from '../src/game/fightView.ts';
+import { actingSlot, fightText, recordName } from '../src/ui/fightFrame.ts';
 
 const images = findImages();
 const dos = images.dos;
@@ -903,6 +905,29 @@ describe.skipIf(!dos)('dungeon fights inside the loop', () => {
     expect(watch(press(quick, 0x66))).toBe(false);
     expect(watch(press(quick, 0x79))).toBe(false);
     expect(watch(press(quick, 0x0d))).toBe(false);
+  });
+
+  it('lets the fight frame read the fighters, the acting name and the commands from the loop while the board is up', () => {
+    const loop = fighting({ inline: true, edit: strongParty });
+    press(loop, 0x66);
+    press(loop, KEY_N);
+    const cpu = loop.machine.cpu;
+    const fighters = readFighters(cpu);
+    const party = fighters.filter((fighter) => fighter.index < 8);
+    const monsters = fighters.filter((fighter) => fighter.index >= 8);
+    const starters = data!.startParty.dos!.characters.map((character) => character.record[41]);
+    expect(party.map((fighter) => fighter.picture)).toEqual(starters);
+    expect(monsters.length).toBeGreaterThan(0);
+    expect(monsters.every((fighter) => fighter.picture < 64)).toBe(true);
+    const text = fightText(loop.machine.events);
+    const slot = actingSlot(
+      text.name,
+      Array.from({ length: 8 }, (_, k) => recordName(loop.machine.record(k))),
+    );
+    expect(slot).not.toBeUndefined();
+    const commands = fighterCommands(cpu, slot!);
+    expect(commands).toEqual(expect.arrayContaining(['a', 'd', 'q']));
+    expect(press(loop, 0x3f).events.length).toBeGreaterThan(0);
   });
 
   it('shows the robbery text to the viewer once and only for a party that is robbed', () => {

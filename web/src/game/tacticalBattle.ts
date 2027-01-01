@@ -1,5 +1,6 @@
 import { CGA_PALETTE, type Rgb } from '../data/shapes.ts';
-import { beginFar, callFar, continueFar, type Call } from './dosMachine.ts';
+import { beginFar, continueFar, type Call } from './dosMachine.ts';
+import { fighterCommands, readFighters, type FighterView } from './fightView.ts';
 import { installDosEnvironment, type FileSource } from './dosEnvironment.ts';
 import { DungeonMachine, HOOK_ADDRESSES, type DungeonSetup } from './dungeonMachine.ts';
 
@@ -24,13 +25,6 @@ const MAP_LOADER_OFFSET = 0x01d9;
 const ENTRY_BASE = 0x7c58;
 const ENTRY_SIZE = 0x32;
 const ENTRY_COUNT = 32;
-const COMMAND_CHECK_SEGMENT = 0x090e;
-const COMMAND_CHECK_OFFSET = 0x01dc;
-const COMMAND_LETTERS = 0x2311;
-const COMMAND_COUNT = 21;
-const COMMAND_REFUSED = 0xffff;
-const STATE_NONE = 0;
-const STATE_DEAD = 0xff;
 const PARTY_ENTRIES = 8;
 const RECORD_BASE = 0x6df7;
 const RECORD_SIZE = 162;
@@ -41,6 +35,8 @@ const STEP_LIMIT = 50_000_000;
 const KEY_Y = 0x79;
 const KEY_N = 0x6e;
 const ROBBED_TEXT = 'The characters are robbed.';
+
+export type { FighterView };
 
 export const SCREEN_WIDTH = 320;
 export const SCREEN_HEIGHT = 200;
@@ -64,17 +60,6 @@ export interface TacticalSetup extends Omit<DungeonSetup, 'ask' | 'key' | 'battl
 export interface Fighter {
   monster: number;
   state: number;
-}
-
-export interface FighterView {
-  index: number;
-  id: number;
-  x: number;
-  y: number;
-  state: number;
-  injury: number;
-  bleeding: number;
-  life: number;
 }
 
 export interface TacticalResult {
@@ -120,48 +105,12 @@ export class TacticalBattle {
     return this.stage === 'done' ? 'done' : this.stage === 'after' ? 'camp' : this.stage === 'fight' ? 'fight' : 'setup';
   }
 
-  get group(): BattleGroup {
-    return this.setup.group;
-  }
-
   fighters(): FighterView[] {
-    const cpu = this.machine.cpu;
-    const found: FighterView[] = [];
-    for (let k = 0; k < ENTRY_COUNT; k++) {
-      const at = ENTRY_BASE + k * ENTRY_SIZE;
-      const state = cpu.read8(DS, at + 3);
-      if (state === STATE_NONE || state === STATE_DEAD) continue;
-      found.push({
-        index: k,
-        id: cpu.read8(DS, at),
-        x: cpu.read8(DS, at + 1),
-        y: cpu.read8(DS, at + 2),
-        state,
-        injury: cpu.read8(DS, at + 5) + cpu.read8(DS, at + 6),
-        bleeding: cpu.read8(DS, at + 7) + cpu.read8(DS, at + 8),
-        life: cpu.read8(DS, at + 9),
-      });
-    }
-    return found;
+    return readFighters(this.machine.cpu);
   }
 
   commands(fighter: number): string[] {
-    const cpu = this.machine.cpu;
-    const saved = { r: cpu.r.slice(), s: cpu.s.slice(), ip: cpu.ip, flags: cpu.flags, waiting: cpu.waiting };
-    const letters: string[] = [];
-    try {
-      cpu.waiting = false;
-      for (let command = 0; command < COMMAND_COUNT; command++)
-        if (callFar(cpu, COMMAND_CHECK_SEGMENT, COMMAND_CHECK_OFFSET, [command, fighter]) !== COMMAND_REFUSED)
-          letters.push(String.fromCharCode(cpu.read8(DS, COMMAND_LETTERS + command)).toLowerCase());
-    } finally {
-      cpu.r.set(saved.r);
-      cpu.s.set(saved.s);
-      cpu.ip = saved.ip;
-      cpu.flags = saved.flags;
-      cpu.waiting = saved.waiting;
-    }
-    return letters;
+    return fighterCommands(this.machine.cpu, fighter);
   }
 
   get finished(): boolean {

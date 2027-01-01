@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { findImages } from '../src/data/files.ts';
 import { loadGameData } from '../src/data/load.ts';
 import { DATA_SEGMENT, type Event } from '../src/game/dungeonMachine.ts';
-import { TacticalBattle, type FighterView } from '../src/game/tacticalBattle.ts';
+import type { FighterView } from '../src/game/fightView.ts';
+import { TacticalBattle } from '../src/game/tacticalBattle.ts';
 import { TILE_BYTE } from '../src/ui/dungeonWindow.ts';
 import {
   FIGHT_KEYS,
@@ -164,7 +165,7 @@ describe('recordName', () => {
 });
 
 describe('statusLines', () => {
-  const fighter: FighterView = { index: 1, id: 0x81, x: 3, y: 4, state: 3, injury: 0, bleeding: 12, life: 170 };
+  const fighter: FighterView = { index: 1, id: 0x81, x: 3, y: 4, state: 3, injury: 0, bleeding: 12, life: 170, picture: 4 };
 
   it('prints the injury, bleeding and life in three-character fields', () => {
     expect(statusLines('KULGAN', fighter)).toEqual(['KULGAN', 'INJURY:  0 BLEEDING: 12 LIFE:170']);
@@ -188,26 +189,20 @@ describe('orderKeys', () => {
 });
 
 describe('fightFigures', () => {
-  const records = Array.from({ length: 8 }, (_, k) => {
-    const record = new Uint8Array(0x60);
-    record[TILE_BYTE] = 30 + k;
-    return record;
-  });
-  const group = { monsters: [12, 42], sizes: [2, 2] };
-  const fighter = (index: number, id: number, x: number, y: number): FighterView => ({
+  const fighter = (index: number, picture: number, x: number, y: number): FighterView => ({
     index,
-    id,
+    id: index,
     x,
     y,
     state: 3,
     injury: 0,
     bleeding: 0,
     life: 9,
+    picture,
   });
-  const tile = (monster: number): number | undefined => (monster === 42 ? 26 : monster === 12 ? 61 : undefined);
 
-  it('draws characters with record byte 41 and monsters with the tile of their group slot', () => {
-    const figures = fightFigures([fighter(0, 0x80, 2, 5), fighter(8, 0, 8, 5), fighter(10, 1, 8, 6)], records, group, tile, undefined);
+  it('draws every fighter with its own picture at its square', () => {
+    const figures = fightFigures([fighter(0, 30, 2, 5), fighter(8, 61, 8, 5), fighter(10, 26, 8, 6)], undefined);
     expect(figures).toEqual([
       { x: 2, y: 5, tile: 30, active: false },
       { x: 8, y: 5, tile: 61, active: false },
@@ -215,18 +210,15 @@ describe('fightFigures', () => {
     ]);
   });
 
-  it('puts the acting character last and marks it active', () => {
-    const figures = fightFigures([fighter(0, 0x80, 2, 5), fighter(3, 0x83, 3, 6), fighter(9, 0, 8, 5)], records, group, tile, 0);
+  it('puts the acting fighter last and marks it active', () => {
+    const figures = fightFigures([fighter(0, 30, 2, 5), fighter(3, 33, 3, 6), fighter(9, 61, 8, 5)], 0);
     expect(figures.map((figure) => figure.tile)).toEqual([33, 61, 30]);
     expect(figures.map((figure) => figure.active)).toEqual([false, false, true]);
   });
 
-  it('skips a monster that is not in the group or has no picture', () => {
-    expect(fightFigures([fighter(8, 3, 1, 1), fighter(9, 0, 1, 1)], records, { monsters: [99], sizes: [1] }, tile, undefined)).toEqual([]);
-  });
-
-  it('skips a character without a record', () => {
-    expect(fightFigures([fighter(5, 0x85, 1, 1)], records.slice(0, 2), group, tile, undefined)).toEqual([]);
+  it('marks nobody active when the acting fighter is not on the board', () => {
+    expect(fightFigures([fighter(1, 30, 2, 5)], 4).map((figure) => figure.active)).toEqual([false]);
+    expect(fightFigures([], 0)).toEqual([]);
   });
 });
 
@@ -483,7 +475,6 @@ describe.skipIf(!dos)('TacticalBattle.fighters', () => {
     battle.start();
     battle.press(0x6e);
     expect(battle.phase).toBe('fight');
-    expect(battle.group).toEqual({ monsters: [12, 42], sizes: [2, 2] });
     const fighters = battle.fighters();
     const party = fighters.filter((fighter) => fighter.index < 8);
     const monsters = fighters.filter((fighter) => fighter.index >= 8);
@@ -491,6 +482,8 @@ describe.skipIf(!dos)('TacticalBattle.fighters', () => {
     expect(party.map((fighter) => fighter.id)).toEqual([0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87]);
     expect(party.map((fighter) => [fighter.x, fighter.y])).toEqual(records.map((record) => [record[79], record[80]]));
     expect(party[0].life).toBe(records[0][25]);
+    expect(party.map((fighter) => fighter.picture)).toEqual([4, 8, 2, 5, 6, 10, 9, 20]);
+    expect(monsters.map((fighter) => fighter.picture)).toEqual([61, 61, 26, 26]);
     expect(monsters).toHaveLength(4);
     expect(monsters.map((fighter) => fighter.id).sort()).toEqual([0, 0, 1, 1]);
     expect(fighters.every((fighter) => fighter.state !== 0 && fighter.state !== 0xff)).toBe(true);

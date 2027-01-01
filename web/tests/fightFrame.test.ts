@@ -68,7 +68,7 @@ const LABELS = [
 ];
 const ORDER_LABEL = 'LEAD IN: ';
 const HELP_LABEL = 'AID';
-const WORDS = { injury: 'Hurt:', bleeding: 'Drip:', life: 'Vigor:', typeOrder: 'Lead in (', help: '?=Aid)' };
+const WORDS = { injury: 'Sore:', bleeding: 'Drip:', life: 'Force:', typeOrder: 'Lead in (', help: '?=Aid)' };
 
 const bytesOf = (text: string): Uint8Array => Uint8Array.from(Buffer.from(text, 'latin1'));
 
@@ -126,46 +126,46 @@ describe('fightText', () => {
   const clear: Event = { kind: 'clear' };
 
   it('takes the name after the last clear when the status prompt follows', () => {
-    const events = [clear, text('KOBOLD'), text('  '), text('is dodging.'), clear, text('"ROOK" HAROLD'), text('Hurt:'), text('Vigor:')];
-    expect(fightText(events, 'Hurt:')).toEqual({ name: '"ROOK" HAROLD', lines: [] });
+    const events = [clear, text('CREATURE'), text('  '), text('is dodging.'), clear, text('FIGHTER ONE'), text('Status:'), text('Other:')];
+    expect(fightText(events, 'Status:')).toEqual({ name: 'FIGHTER ONE', lines: [] });
   });
 
   it('joins what was said since the last clear into one line', () => {
-    const events = [clear, text('WIND RIDER'), text('Hurt:'), clear, text('KOBOLD'), text('  '), text('begins to scan.')];
-    expect(fightText(events, 'Hurt:')).toEqual({ name: undefined, lines: ['KOBOLD begins to scan.'] });
+    const events = [clear, text('FIGHTER TWO'), text('Status:'), clear, text('CREATURE'), text('  '), text('begins to scan.')];
+    expect(fightText(events, 'Status:')).toEqual({ name: undefined, lines: ['CREATURE begins to scan.'] });
   });
 
   it('drops control characters and empty texts and ignores other events', () => {
     const events: Event[] = [text('Use quick combat (\u0002y/\u0002n) ?'), { kind: 'question', answer: true }, text(' \u0001 ')];
-    expect(fightText(events, 'Hurt:')).toEqual({ name: undefined, lines: ['Use quick combat (y/n) ?'] });
-    expect(fightText([], 'Hurt:')).toEqual({ name: undefined, lines: [] });
+    expect(fightText(events, 'Status:')).toEqual({ name: undefined, lines: ['Use quick combat (y/n) ?'] });
+    expect(fightText([], 'Status:')).toEqual({ name: undefined, lines: [] });
   });
 
   it('needs the injury marker and not just any other prompt word', () => {
-    expect(fightText([clear, text('WIND RIDER'), text('Vigor:')], 'Hurt:')).toEqual({ name: undefined, lines: ['WIND RIDER Vigor:'] });
-    expect(fightText([clear, text('WIND RIDER'), text('Hurt:')], 'Hurt:')).toEqual({ name: 'WIND RIDER', lines: [] });
+    expect(fightText([clear, text('FIGHTER TWO'), text('Other:')], 'Status:')).toEqual({ name: undefined, lines: ['FIGHTER TWO Other:'] });
+    expect(fightText([clear, text('FIGHTER TWO'), text('Status:')], 'Status:')).toEqual({ name: 'FIGHTER TWO', lines: [] });
   });
 
   it('does not take a lone marker for a status prompt', () => {
-    expect(fightText([clear, text('Hurt:')], 'Hurt:')).toEqual({ name: undefined, lines: ['Hurt:'] });
+    expect(fightText([clear, text('Status:')], 'Status:')).toEqual({ name: undefined, lines: ['Status:'] });
   });
 });
 
 describe('actingSlot', () => {
   it('finds the party slot of the name', () => {
-    expect(actingSlot('WIND RIDER', ['MILES', '', 'WIND RIDER'])).toBe(2);
-    expect(actingSlot('NOBODY', ['MILES'])).toBeUndefined();
-    expect(actingSlot(undefined, ['MILES'])).toBeUndefined();
-    expect(actingSlot('', ['', 'MILES'])).toBeUndefined();
+    expect(actingSlot('FIGHTER TWO', ['FIGHTER THREE', '', 'FIGHTER TWO'])).toBe(2);
+    expect(actingSlot('NOBODY', ['FIGHTER THREE'])).toBeUndefined();
+    expect(actingSlot(undefined, ['FIGHTER THREE'])).toBeUndefined();
+    expect(actingSlot('', ['', 'FIGHTER THREE'])).toBeUndefined();
   });
 });
 
 describe('recordName', () => {
   it('reads the name up to its zero bytes', () => {
     const record = new Uint8Array(40);
-    record.set(bytesOf('  "ROOK" HAROLD'), 0);
+    record.set(bytesOf('  FIGHTER ONE'), 0);
     record[30] = 0x41;
-    expect(recordName(record)).toBe('"ROOK" HAROLD');
+    expect(recordName(record)).toBe('FIGHTER ONE');
     expect(recordName(new Uint8Array(40))).toBe('');
   });
 });
@@ -174,8 +174,8 @@ describe('statusLines', () => {
   const fighter: FighterView = { index: 1, id: 0x81, x: 3, y: 4, state: 3, injury: 0, bleeding: 12, life: 170, picture: 4 };
 
   it('prints the injury, bleeding and life in three-character fields', () => {
-    expect(statusLines('KULGAN', fighter, WORDS)).toEqual(['KULGAN', 'HURT:  0 DRIP: 12 VIGOR:170']);
-    expect(statusLines('KULGAN', { ...fighter, injury: 7, bleeding: 100, life: 5 }, WORDS)[1]).toBe('HURT:  7 DRIP:100 VIGOR:5');
+    expect(statusLines('KULGAN', fighter, WORDS)).toEqual(['KULGAN', 'SORE:  0 DRIP: 12 FORCE:170']);
+    expect(statusLines('KULGAN', { ...fighter, injury: 7, bleeding: 100, life: 5 }, WORDS)[1]).toBe('SORE:  7 DRIP:100 FORCE:5');
     expect(statusLines('KULGAN', undefined, WORDS)).toEqual(['KULGAN']);
     expect(statusLines('KULGAN', fighter, { ...WORDS, bleeding: '' })).toEqual(['KULGAN']);
   });
@@ -517,7 +517,10 @@ describe.skipIf(!dos)('TacticalBattle.fighters', () => {
     expect(party.map((fighter) => [fighter.x, fighter.y])).toEqual(records.map((record) => [record[79], record[80]]));
     expect(party[0].life).toBe(records[0][25]);
     expect(party.map((fighter) => fighter.picture)).toEqual([4, 8, 2, 5, 6, 10, 9, 20]);
-    expect(monsters.map((fighter) => fighter.picture)).toEqual([61, 61, 26, 26]);
+    const records56 = files.read('monsrec.dat');
+    const pictureOf = (record: number): number => records56[record * 56 + 39];
+    expect(monsters.map((fighter) => fighter.picture)).toEqual(monsters.map((fighter) => pictureOf([12, 42][fighter.id])));
+    expect(new Set(monsters.map((fighter) => fighter.picture)).size).toBe(2);
     expect(monsters).toHaveLength(4);
     expect(monsters.map((fighter) => fighter.id).sort()).toEqual([0, 0, 1, 1]);
     expect(fighters.every((fighter) => fighter.state !== 0 && fighter.state !== 0xff)).toBe(true);

@@ -136,7 +136,7 @@ const said = (...lines: string[]): Event[] => lines.map((line) => ({ kind: 'text
 describe('boardShown', () => {
   it('turns on at the prompt of the battle board and stays on while the fight goes on', () => {
     expect(boardShown(false, said('Type order (', '<,>,', '?=Help)'))).toBe(true);
-    expect(boardShown(true, said('"BATTLEAXE" HAROLD', 'Injury:'))).toBe(true);
+    expect(boardShown(true, said('FIGHTER ONE', 'Status:'))).toBe(true);
     expect(boardShown(true, [])).toBe(true);
   });
 
